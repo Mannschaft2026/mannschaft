@@ -84,8 +84,8 @@ public class TimetableChangeService {
     @Transactional
     public TimetableChangeEntity createChange(Long timetableId, CreateChangeData data, Long actorUserId) {
         TimetableEntity timetable = findTimetableOrThrow(timetableId);
-        // 変更系は entity 由来 scope で checkAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
+        // 変更系は entity 由来 scope で ADMIN または MANAGE_TIMETABLE を確認する。
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, timetable.getTeamId(), SCOPE_TEAM, "MANAGE_TIMETABLE");
         // ACTIVE状態チェック（設計書要件: 臨時変更はACTIVEの時間割のみ）
         if (!timetable.isActive()) {
             throw new BusinessException(TimetableErrorCode.TIMETABLE_NOT_ACTIVE);
@@ -138,8 +138,8 @@ public class TimetableChangeService {
     public TimetableChangeEntity updateChange(Long changeId, Long timetableId,
                                                UpdateChangeData data, Long actorUserId) {
         TimetableEntity timetable = findTimetableOrThrow(timetableId);
-        // 変更系は entity 由来 scope で checkAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
+        // 変更系は entity 由来 scope で ADMIN または MANAGE_TIMETABLE を確認する。
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, timetable.getTeamId(), SCOPE_TEAM, "MANAGE_TIMETABLE");
 
         TimetableChangeEntity entity = changeRepository.findByIdAndTimetableId(changeId, timetableId)
                 .orElseThrow(() -> new BusinessException(TimetableErrorCode.CHANGE_NOT_FOUND));
@@ -172,8 +172,8 @@ public class TimetableChangeService {
     @Transactional
     public void deleteChange(Long changeId, Long timetableId, Long actorUserId) {
         TimetableEntity timetable = findTimetableOrThrow(timetableId);
-        // 変更系は entity 由来 scope で checkAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, timetable.getTeamId(), SCOPE_TEAM);
+        // 変更系は entity 由来 scope で ADMIN または MANAGE_TIMETABLE を確認する。
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, timetable.getTeamId(), SCOPE_TEAM, "MANAGE_TIMETABLE");
 
         TimetableChangeEntity entity = changeRepository.findByIdAndTimetableId(changeId, timetableId)
                 .orElseThrow(() -> new BusinessException(TimetableErrorCode.CHANGE_NOT_FOUND));

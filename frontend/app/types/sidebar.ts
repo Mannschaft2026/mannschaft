@@ -28,6 +28,11 @@ export interface SidebarItem {
    * `confirmable-manage` はクイック確認（CMP-261020-1531）: BE の /me/permissions.canManageConfirmable（送信・宛先プレビューの門と同じ値）。
    */
   access?: 'loyalty-operate' | 'scope-admin' | 'scope-admin-or-deputy' | 'confirmable-manage' | 'shift-manage' | 'shift-hourly-rate' | 'content-manage' | 'receipt-manage' | 'shift-budget-view' | 'jobs-manage'
+  /**
+   * サポーター（SUPPORTER）にも出す項目か。付いていない項目はサポーターに出さない（CMP-261226-0029。安否確認だけ）。
+   * 閉鎖・機能の表示設定・モジュールの判定は、付いていてもそのまま掛かる。
+   */
+  supporterAccess?: true
 }
 
 export interface SidebarCategory {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { CorrectionLine } from '~/utils/shiftBudgetCorrection'
 
 /** CMP-260909-2152 締め期間の明細の現在値と「訂正」「取消」（BUDGET_ADMIN のみが描画する）。375px でも収まるカード表示。 */
@@ -35,7 +36,7 @@ const format = (value: number) => value.toLocaleString(locale.value)
           <div class="min-w-0 text-sm">
             <p class="flex flex-wrap items-center gap-2 font-medium">
               <span>{{ t('shiftBudget.uncounted.userLabel', { id: line.userId }) }}</span>
-              <span>{{ line.workDate }}</span>
+              <span>{{ formatNumericLocalDate(line.workDate, locale) }}</span>
               <Tag
                 v-if="line.lineKind === 'ADDED'"
                 :data-testid="`correction-line-added-badge-${line.key}`"

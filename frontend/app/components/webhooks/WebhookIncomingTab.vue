@@ -2,7 +2,8 @@
 import { z } from 'zod'
 import { useForm } from 'vee-validate'
 import { toTypedSchema } from '~/utils/toTypedSchema'
-import type { IncomingWebhook } from '~/types/webhook'
+import { webhookErrorMessage } from '~/utils/webhookErrorMessage'
+import type { IncomingWebhook, IncomingWebhookCreatedResponse } from '~/types/webhook'
 
 const props = defineProps<{
   scopeType: 'ORGANIZATION' | 'TEAM'
@@ -19,7 +20,8 @@ const { formatDate } = useDatetime()
 const incomingWebhooks = ref<IncomingWebhook[]>([])
 const incomingLoading = ref(false)
 const showIncomingDialog = ref(false)
-const incomingTokenVisible = ref<Record<number, boolean>>({})
+const showIncomingResult = ref(false)
+const createdIncoming = ref<IncomingWebhookCreatedResponse | null>(null)
 const incomingDeleting = ref<number | null>(null)
 const showDeleteIncomingConfirm = ref(false)
 const deletingIncoming = ref<IncomingWebhook | null>(null)
@@ -67,6 +69,8 @@ function openCreateIncoming() {
 }
 
 const onSaveIncoming = handleIncomingSubmit(async (values) => {
+  // 連打や変換中の Enter で submit が続けて届いても、保存は1回だけ
+  if (incomingSaving.value) return
   incomingSaving.value = true
   try {
     const allowedIps = values.allowedIps
@@ -75,21 +79,27 @@ const onSaveIncoming = handleIncomingSubmit(async (values) => {
           .map((ip) => ip.trim())
           .filter(Boolean)
       : []
-    await webhookApi.createIncomingWebhook({
+    const { data } = await webhookApi.createIncomingWebhook({
       scopeType: props.scopeType,
       scopeId: await resolveScopeNumericId(props.scopeType, props.scopeId),
       name: values.name,
       description: values.description,
       allowedIps,
     })
-    success(t('webhook.incoming.created'))
+    createdIncoming.value = data
     showIncomingDialog.value = false
+    showIncomingResult.value = true
     await loadIncomingWebhooks()
-  } catch {
-    showError(t('webhook.common.create_failed'))
+  } catch (error) {
+    showError(webhookErrorMessage(error, t('webhook.common.create_failed')))
   } finally {
     incomingSaving.value = false
   }
+})
+
+// 閉じ方（ボタン・Escape）を問わず、閉じたら受信 URL を画面に残さない
+watch(showIncomingResult, (visible) => {
+  if (!visible) createdIncoming.value = null
 })
 
 function confirmDeleteIncoming(wh: IncomingWebhook) {
@@ -113,14 +123,6 @@ async function executeDeleteIncoming() {
   }
 }
 
-function toggleTokenVisibility(id: number) {
-  incomingTokenVisible.value[id] = !incomingTokenVisible.value[id]
-}
-
-function maskToken(token: string) {
-  return token.slice(0, 6) + '••••••••••••'
-}
-
 async function copyToClipboard(text: string) {
   try {
     await navigator.clipboard.writeText(text)
@@ -137,39 +139,27 @@ onMounted(async () => {
 
 <template>
   <div>
-    <div class="mb-4 flex items-center justify-between">
+    <div class="mb-4 flex items-center justify-between gap-3">
       <p class="text-sm text-surface-500">{{ $t('webhook.incoming.intro') }}</p>
-      <Button :label="$t('webhook.common.add')" icon="pi pi-plus" @click="openCreateIncoming" />
+      <Button :label="$t('webhook.common.add')" icon="pi pi-plus" class="shrink-0 whitespace-nowrap" @click="openCreateIncoming" />
     </div>
+
+    <Message severity="info" :closable="false" class="mb-4">
+      {{ $t('webhook.incoming.not_posted_notice') }}
+    </Message>
 
     <PageLoading v-if="incomingLoading" />
 
-    <DataTable v-else :value="incomingWebhooks" data-key="id" striped-rows>
-      <template #empty>
-        <div class="py-8 text-center text-surface-500">{{ $t('webhook.incoming.empty') }}</div>
-      </template>
-      <Column field="name" :header="$t('webhook.common.name')" />
+    <div v-else-if="incomingWebhooks.length === 0" class="py-8 text-center text-surface-500">{{ $t('webhook.incoming.empty') }}</div>
+    <DataTable v-else :value="incomingWebhooks" data-key="id" striped-rows table-class="whitespace-nowrap">
+      <Column :header="$t('webhook.common.name')">
+        <template #body="{ data }">
+          <div class="min-w-40 whitespace-normal break-words">{{ data.name }}</div>
+        </template>
+      </Column>
       <Column :header="$t('webhook.incoming.token')">
         <template #body="{ data }">
-          <div class="flex items-center gap-2">
-            <code class="rounded bg-surface-100 px-2 py-0.5 text-xs dark:bg-surface-800">
-              {{ incomingTokenVisible[data.id] ? data.token : maskToken(data.token) }}
-            </code>
-            <Button
-              :icon="incomingTokenVisible[data.id] ? 'pi pi-eye-slash' : 'pi pi-eye'"
-              text
-              rounded
-              size="small"
-              @click="toggleTokenVisibility(data.id)"
-            />
-            <Button
-              icon="pi pi-copy"
-              text
-              rounded
-              size="small"
-              @click="copyToClipboard(data.token)"
-            />
-          </div>
+          <code class="rounded bg-surface-100 px-2 py-0.5 text-xs dark:bg-surface-800">{{ data.token }}</code>
         </template>
       </Column>
       <Column :header="$t('webhook.common.status')" style="width: 90px">
@@ -187,7 +177,9 @@ onMounted(async () => {
       </Column>
       <Column :header="$t('label.actions')" style="width: 100px">
         <template #body="{ data }">
-          <Button :label="$t('button.delete')" size="small" severity="danger" text @click="confirmDeleteIncoming(data)" />
+          <div class="w-max">
+            <Button :label="$t('button.delete')" size="small" severity="danger" text @click="confirmDeleteIncoming(data)" />
+          </div>
         </template>
       </Column>
     </DataTable>
@@ -197,6 +189,7 @@ onMounted(async () => {
       v-model:visible="showIncomingDialog"
       :header="$t('webhook.incoming.create_title')"
       :style="{ width: '480px' }"
+      :breakpoints="{ '640px': '92vw' }"
       modal
     >
       <form class="flex flex-col gap-4" @submit.prevent="onSaveIncoming">
@@ -227,11 +220,46 @@ onMounted(async () => {
       </form>
     </Dialog>
 
+    <!-- 受信Webhook作成結果（受信 URL はこのときだけ BE から返る） -->
+    <Dialog
+      v-model:visible="showIncomingResult"
+      :header="$t('webhook.incoming.created')"
+      :style="{ width: '560px' }"
+      :breakpoints="{ '640px': '92vw' }"
+      modal
+      :closable="false"
+      :close-on-escape="false"
+    >
+      <div class="flex flex-col gap-4">
+        <Message severity="warn" :closable="false">
+          {{ $t('webhook.incoming.url_warning') }}
+        </Message>
+        <div>
+          <p class="mb-1 text-sm font-medium">{{ $t('webhook.incoming.url') }}</p>
+          <div class="flex items-center gap-2">
+            <code class="flex-1 break-all rounded bg-surface-100 px-3 py-2 text-sm dark:bg-surface-800">
+              {{ createdIncoming?.webhookUrl }}
+            </code>
+            <Button
+              icon="pi pi-copy"
+              severity="secondary"
+              :aria-label="$t('webhook.incoming.copy_url')"
+              @click="copyToClipboard(createdIncoming?.webhookUrl ?? '')"
+            />
+          </div>
+        </div>
+      </div>
+      <template #footer>
+        <Button :label="$t('button.close')" @click="showIncomingResult = false" />
+      </template>
+    </Dialog>
+
     <!-- 受信Webhook削除確認 -->
     <Dialog
       v-model:visible="showDeleteIncomingConfirm"
       :header="$t('webhook.incoming.delete_title')"
       :style="{ width: '400px' }"
+      :breakpoints="{ '640px': '92vw' }"
       modal
     >
       <i18n-t keypath="webhook.incoming.delete_confirm" tag="p" class="mb-4" scope="global">

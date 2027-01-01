@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { PaymentRequestResponse, PaymentRequestStatus } from '~/types/paymentRequest'
 
 definePageMeta({ middleware: 'auth', layout: 'default' })
@@ -88,7 +89,7 @@ function statusLabel(status: PaymentRequestStatus | undefined): string {
               <dt class="text-surface-500">{{ t('payment.membership.paymentRequest.amount') }}</dt>
               <dd class="font-semibold">{{ amountLabel(request) }}</dd>
               <dt class="text-surface-500">{{ t('payment.membership.paymentRequest.due') }}</dt>
-              <dd>{{ request.dueDate || '-' }}</dd>
+              <dd>{{ formatNumericLocalDate(request.dueDate, locale) || '-' }}</dd>
             </dl>
             <Tag
               data-testid="payment-request-status"

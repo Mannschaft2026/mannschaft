@@ -12,7 +12,7 @@ import WebhookOutgoingTab from '~/components/webhooks/WebhookOutgoingTab.vue'
  */
 const { api, notice } = vi.hoisted(() => {
   const names = [
-    'getEndpoints', 'createEndpoint', 'updateEndpoint', 'deleteEndpoint', 'getDeliveries', 'retryDelivery',
+    'getEndpoints', 'createEndpoint', 'updateEndpoint', 'deleteEndpoint', 'testEndpoint', 'getDeliveries', 'retryDelivery',
     'getIncomingWebhooks', 'createIncomingWebhook', 'deleteIncomingWebhook',
     'getApiKeys', 'issueApiKey', 'deleteApiKey',
   ] as const
@@ -27,7 +27,7 @@ mockNuxtImport('useNotification', () => () => notice)
 const endpoint = {
   id: 1, scopeType: 'TEAM', scopeId: 42, name: '通知先', url: 'https://example.com/hook', isActive: true,
   description: null, timeoutMs: 5000, eventTypes: ['team.member.joined', 'team.member.left'], createdAt: '2026-12-01T00:00:00',
-  lastDeliveredAt: null, failureCount: 0, autoDisabledAt: null,
+  deliveryFormat: 'GENERIC', lastDeliveredAt: null, failureCount: 0, autoDisabledAt: null,
 }
 const incoming = { id: 2, name: '受け口', token: 'dummy-token', isActive: false, createdAt: '2026-12-01T00:00:00' }
 const apiKey = { id: 3, name: '連携キー', keyPrefix: 'mft_1', scopePermission: 'READ_ONLY', isActive: true, expiresAt: null, lastUsedAt: null }
@@ -181,9 +181,6 @@ describe('受信Webhook', () => {
 
     await mount(WebhookIncomingTab)
     expect(text()).toContain('無効')
-    await wrapper!.get('button .pi-copy').trigger('click')
-    await flushPromises()
-    expect(notice.error).toHaveBeenLastCalledWith('コピーに失敗しました')
 
     api.deleteIncomingWebhook.mockImplementation(failing)
     await click('削除')
@@ -197,6 +194,15 @@ describe('受信Webhook', () => {
     await wrapper!.get('input[placeholder="例: GitHub連携"]').setValue('新規')
     await submit()
     await vi.waitFor(() => expect(notice.error).toHaveBeenLastCalledWith('作成に失敗しました'))
+
+    api.createIncomingWebhook.mockResolvedValue({
+      data: { ...incoming, webhookUrl: 'https://mannschaft.example/api/v1/webhooks/incoming/dummy-token' },
+    })
+    await submit()
+    await vi.waitFor(() => expect(wrapper!.find('button[aria-label="受信URLをコピー"]').exists()).toBe(true))
+    await wrapper!.get('button[aria-label="受信URLをコピー"]').trigger('click')
+    await flushPromises()
+    expect(notice.error).toHaveBeenLastCalledWith('コピーに失敗しました')
   })
 })
 

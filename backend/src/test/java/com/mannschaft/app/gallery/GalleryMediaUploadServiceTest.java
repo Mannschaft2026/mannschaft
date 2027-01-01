@@ -5,6 +5,8 @@ import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
+import com.mannschaft.app.common.storage.acl.StorageAccessService;
+import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.common.storage.quota.StorageQuotaExceededException;
 import com.mannschaft.app.common.storage.quota.StorageQuotaService;
 import com.mannschaft.app.common.storage.quota.StorageScopeType;
@@ -14,6 +16,7 @@ import com.mannschaft.app.gallery.entity.PhotoAlbumEntity;
 import com.mannschaft.app.gallery.repository.PhotoAlbumRepository;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.gallery.service.GalleryMediaUploadService;
+import com.mannschaft.app.gallery.service.GalleryStorageAcl;
 import com.mannschaft.app.gallery.service.PhotoAlbumService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -58,6 +61,9 @@ class GalleryMediaUploadServiceTest {
     /** CMP-028 Phase B: PhotoAlbumService の可視レベル解決に必要なモック。 */
     @Mock private com.mannschaft.app.common.visibility.MembershipBatchQueryService membershipBatchQueryService;
 
+    @Mock private StorageAccessService storageAccessService;
+    @Mock private StorageAclService storageAclService;
+
     private PhotoAlbumService albumService;
     private GalleryMediaUploadService service;
 
@@ -69,7 +75,8 @@ class GalleryMediaUploadServiceTest {
         albumService = new PhotoAlbumService(albumRepository, galleryMapper, contentVisibilityChecker,
                 accessControlService, membershipBatchQueryService);
         service = new GalleryMediaUploadService(r2StorageService, albumService, storageQuotaService,
-                accessControlService, scopeContentAccessGate);
+                accessControlService, scopeContentAccessGate,
+                new GalleryStorageAcl(storageAccessService, storageAclService), storageAclService);
         // 認可根治戦役 Wave3-B5: 本テストは「アップロード可否」以外（R2Key形式/MIME検証/クォータ）に
         // 主眼があるため、ADMIN 相当として扱い認可チェックを通過させる（lenient: 非対応MIME系テストは
         // validateContentType が先に例外を投げるため本スタブへ到達しない）。
@@ -85,7 +92,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("正常系: PHOTO (image/jpeg) で R2Key 形式が正しい")
         void 写真_jpeg_R2Key形式() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .teamId(10L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -104,7 +111,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("正常系: PHOTO (image/png) で拡張子が png")
         void 写真_png_拡張子() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .teamId(10L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -121,7 +128,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("正常系: ORGANIZATION スコープのアルバム")
         void 組織スコープ_R2Key形式() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .organizationId(20L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -143,7 +150,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("正常系: VIDEO (video/mp4) で R2Key 形式・TTL 15分")
         void 動画_mp4_R2Key形式とTTL() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .teamId(10L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -162,7 +169,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("正常系: VIDEO (video/webm) で拡張子が webm")
         void 動画_webm_拡張子() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .teamId(10L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -179,7 +186,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("正常系: VIDEO (video/quicktime) で拡張子が mov")
         void 動画_quicktime_拡張子() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .teamId(10L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -201,7 +208,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("異常系: PHOTO に非対応MIME (video/mp4) で GALLERY_012 例外")
         void 写真_非対応MIME_例外() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .teamId(10L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -216,7 +223,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("異常系: VIDEO に非対応MIME (image/jpeg) で GALLERY_012 例外")
         void 動画_非対応MIME_例外() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .teamId(10L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -231,7 +238,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("異常系: 非対応MIME (application/pdf) で GALLERY_012 例外")
         void 非対応MIME_pdf_例外() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .teamId(10L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -253,7 +260,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("正常系: fileSize あり → checkQuota が呼ばれる（TEAM スコープ）")
         void fileSize有り_checkQuota呼び出し確認_TEAMスコープ() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .teamId(10L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -271,7 +278,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("正常系: fileSize あり → checkQuota が呼ばれる（ORGANIZATION スコープ）")
         void fileSize有り_checkQuota呼び出し確認_ORGANIZATIONスコープ() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .organizationId(20L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -289,7 +296,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("正常系: fileSize null → checkQuota が呼ばれない（後方互換）")
         void fileSize_null_checkQuota呼ばれない() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .teamId(10L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -306,7 +313,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("異常系: クォータ超過 → GALLERY_014 例外スロー")
         void クォータ超過_GALLERY_014例外() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder()
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID)
                     .teamId(10L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
@@ -328,7 +335,7 @@ class GalleryMediaUploadServiceTest {
         @Test
         @DisplayName("AC-0159-18: アップロードURLは上限を越える在籍者（門が拒否）に発行しない")
         void アップロードURL_上限超過は門が拒否() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder().teamId(10L).title("test").build();
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID).teamId(10L).title("test").build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
             org.mockito.BDDMockito.willThrow(new com.mannschaft.app.common.BusinessException(
                             com.mannschaft.app.common.CommonErrorCode.COMMON_002))

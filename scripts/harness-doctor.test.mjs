@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { chmod, mkdtemp, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import { chmod, mkdtemp, mkdir, readFile, rm, stat, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -26,6 +26,7 @@ async function fixture(t) {
   await mkdir(join(root, 'frontend'));
   await mkdir(join(root, 'backend'));
   await writeFile(join(root, '.githooks', 'pre-commit'), '#!/bin/sh\nexit 0\n');
+  await writeFile(join(root, '.githooks', 'pre-push'), '#!/bin/sh\necho pre-push-refused >&2\nexit 1\n');
   await writeFile(join(root, '.claude', 'hooks', 'block-honjin-git.mjs'), 'hook');
   await writeFile(join(root, '.claude', 'hooks', 'block-honjin-git-core.mjs'), 'hook');
   await writeFile(join(root, 'frontend', 'package.json'), JSON.stringify({ engines: { node: '22.23.2', npm: '10.9.8' } }));
@@ -53,6 +54,9 @@ test('既定実行は読み取り専用で、秘密の環境変数値を出力�
   assert.doesNotMatch(stdout, /secret-value|token-value|password-value/i);
   const result = JSON.parse(stdout);
   assert.equal(result.installAttempted, false);
+  assert.equal(result.hooks.prePush, 'missing');
+  assert.equal(result.prePushInstall, null);
+  await assert.rejects(stat(join(root, '.git', 'hooks', 'pre-push')), { code: 'ENOENT' });
   assert.equal(result.claude.localHook, 'not-configured');
   assert.equal(typeof result.environment.CI, 'boolean');
   assert.equal(result.secretEnvironment.STRIPE_SECRET_KEY, true);
@@ -102,6 +106,71 @@ test('既存の独自pre-commitを上書きせず、再導入は冪等', async (
   assert.equal(await readFile(target, 'utf8'), content);
 });
 
+// Git は実際に動かし、フックに無関係なツールのバージョン取得だけ省く。
+async function checkHooks(root, installHooks = true) {
+  const { diagnose } = await import('./harness-doctor.mjs');
+  return diagnose(root, { installHooks, spawn: () => ({ status: 0, stdout: '', stderr: '' }) });
+}
+
+test('pre-commit 導入済みでも pre-push を補い、実際のローカル push に適用する', async (t) => {
+  const root = await fixture(t);
+  await git(root, ['add', '.githooks']);
+  await git(root, ['commit', '-m', 'fixture']);
+  await git(root, ['init', '--bare', 'remote.git']);
+  const target = join(root, '.git', 'hooks', 'pre-push');
+  const first = JSON.parse((await run(root, '--install-hooks')).stdout);
+  assert.equal(first.hooks.preCommit, 'installed');
+  assert.equal(first.hooks.prePush, 'installed');
+  await rm(target);
+  const fixed = await checkHooks(root);
+  assert.equal(fixed.hookInstall.status, 'already-installed');
+  assert.equal(fixed.prePushInstall.status, 'installed');
+  assert.deepEqual(await readFile(target), await readFile(join(root, '.githooks', 'pre-push')));
+  await assert.rejects(git(root, ['push', './remote.git', 'HEAD:refs/heads/test']), /pre-push-refused/);
+  assert.equal((await checkHooks(root)).prePushInstall.status, 'already-installed');
+});
+
+test('独自 pre-push と外部の共有 hooksPath に書き込まない', async (t) => {
+  const root = await fixture(t);
+  const target = join(root, '.git', 'hooks', 'pre-push');
+  await writeFile(target, '#!/bin/sh\necho custom\n');
+  const conflict = await checkHooks(root);
+  assert.equal(conflict.hooks.prePush, 'custom-hook-conflict');
+  assert.equal(conflict.prePushInstall.status, 'conflict');
+  assert.equal(await readFile(target, 'utf8'), '#!/bin/sh\necho custom\n');
+  if (process.platform !== 'win32') {
+    await rm(target);
+    const original = join(root, 'custom');
+    await writeFile(original, await readFile(join(root, '.githooks', 'pre-push')), { mode: 0o644 });
+    await symlink(original, target);
+    assert.equal((await checkHooks(root)).prePushInstall.status, 'conflict');
+    assert.equal((await stat(original)).mode & 0o111, 0);
+  }
+  const shared = await mkdtemp(join(tmpdir(), 'hooks-shared-'));
+  t.after(() => rm(shared, { recursive: true, force: true }));
+  await git(root, ['config', 'core.hooksPath', shared]);
+  const external = await checkHooks(root);
+  assert.equal(external.prePushInstall.status, 'custom-hooks-path');
+  await assert.rejects(stat(join(shared, 'pre-push')), { code: 'ENOENT' });
+});
+
+test('core.hooksPath=.githooks の pre-push は実行権限を点検し、正本欠落も診断する', async (t) => {
+  const root = await fixture(t);
+  await git(root, ['config', 'core.hooksPath', '.githooks']);
+  const source = join(root, '.githooks', 'pre-push');
+  await chmod(source, 0o644);
+  if (process.platform !== 'win32') {
+    assert.equal((await checkHooks(root, false)).hooks.prePush, 'not-executable');
+  }
+  assert.equal((await checkHooks(root)).hooks.prePush, 'installed');
+  if (process.platform !== 'win32') assert.notEqual((await stat(source)).mode & 0o111, 0);
+  await rm(source);
+  const missing = await checkHooks(root);
+  assert.equal(missing.hooks.prePush, 'source-missing');
+  assert.equal(missing.requiredFiles['.githooks/pre-push'], 'missing');
+  assert.equal(missing.prePushInstall.status, 'source-missing');
+});
+
 test('linked worktreeから共有pre-commitの実行bitを変更しない', async (t) => {
   const root = await fixture(t);
   await writeFile(join(root, 'README.md'), 'fixture\n');
@@ -111,6 +180,7 @@ test('linked worktreeから共有pre-commitの実行bitを変更しない', asyn
   await git(root, ['worktree', 'add', '--detach', linked, 'HEAD']);
   await mkdir(join(linked, '.githooks'), { recursive: true });
   await writeFile(join(linked, '.githooks', 'pre-commit'), '#!/bin/sh\nexit 0\n');
+  await writeFile(join(linked, '.githooks', 'pre-push'), '#!/bin/sh\nexit 1\n');
   const sharedHook = join(root, '.git', 'hooks', 'pre-commit');
   await writeFile(sharedHook, '#!/bin/sh\nexit 0\n');
   await chmod(sharedHook, 0o644);
@@ -127,6 +197,8 @@ test('linked worktreeから共有pre-commitの実行bitを変更しない', asyn
   assert.equal(chmodCalls, 0, 'linked worktreeから共有hookをchmodしない');
   assert.equal(result.hooks.preCommit, 'not-executable');
   assert.equal(result.hookInstall.status, 'outside-worktree');
+  assert.equal(result.prePushInstall.status, 'outside-worktree');
+  await assert.rejects(stat(join(root, '.git', 'hooks', 'pre-push')), { code: 'ENOENT' });
   assert.equal((await stat(sharedHook)).mode, beforeMode);
 });
 

@@ -461,7 +461,6 @@ LOCAL_DATE_TIME_FIELD|com.mannschaft.app.incident.entity.IncidentCommentEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.incident.entity.IncidentEntity|2
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.incident.entity.IncidentStatusHistoryEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.incident.entity.MaintenanceScheduleEntity|1
-LOCAL_DATE_TIME_FIELD|com.mannschaft.app.incident.event.IncidentSlaBreachedEvent|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.incident.service.IncidentCategoryService|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.incident.service.IncidentService|5
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.incident.service.MaintenanceScheduleService|3

@@ -1,8 +1,9 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.todo.security.ViewableTodoScopes;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.common.calendar.CalendarScopeAutoColor;
 import com.mannschaft.app.organization.service.OrganizationService;
-import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.CalendarTodoResponse;
@@ -14,7 +15,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
 import java.util.List;
-import java.util.HashSet;
 import java.util.Map;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -30,7 +30,7 @@ public class TodoCalendarService {
     private final TodoRepository todoRepository;
     private final TeamService teamService;
     private final OrganizationService organizationService;
-    private final MembershipService membershipService;
+    private final TodoAccessGuard todoAccessGuard;
 
     /**
      * 本人が担当する未完了 TODO を全スコープから取得する。
@@ -40,16 +40,9 @@ public class TodoCalendarService {
      * カレンダー月表示での N+1 を防ぐ。</p>
      */
     public List<CalendarTodoResponse> getMyCalendarTodos(Long userId, LocalDate from, LocalDate to) {
-        Set<Long> activeTeamIds = new HashSet<>(
-                membershipService.getActiveTeamIdsIncludingRoleAssignments(userId));
-        Set<Long> activeOrganizationIds = new HashSet<>(
-                membershipService.getActiveOrgIdsIncludingRoleAssignments(userId));
+        ViewableTodoScopes viewable = todoAccessGuard.findViewableAssignedScopes(userId);
         List<TodoEntity> todos = todoRepository.findMyCalendarTodos(userId, from, to).stream()
-                .filter(todo -> switch (todo.getScopeType()) {
-                    case PERSONAL -> todo.getScopeId().equals(userId);
-                    case TEAM -> activeTeamIds.contains(todo.getScopeId());
-                    case ORGANIZATION -> activeOrganizationIds.contains(todo.getScopeId());
-                })
+                .filter(todo -> viewable.contains(todo.getScopeType(), todo.getScopeId()))
                 .toList();
 
         Set<Long> teamIds = scopeIds(todos, TodoScopeType.TEAM);

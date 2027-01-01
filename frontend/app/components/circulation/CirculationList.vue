@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { CirculationDocumentListItem } from '~/types/circulation'
 
 const props = defineProps<{
@@ -12,7 +13,7 @@ const emit = defineEmits<{
   create: []
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { listScopedCirculations, activateCirculation, cancelScopedCirculation, deleteScopedCirculation } = useCirculationApi()
 const confirm = useConfirm()
 const { success } = useNotification()
@@ -39,7 +40,11 @@ const statusOptions = computed(() => [
   ...STATUSES.map(value => ({ label: getStatusLabel(value), value })),
 ])
 
+// 取得が重なることがあるので、最後に始めた取得だけが表示を更新する。
+let latestLoad = 0
+
 async function loadItems() {
+  const load = ++latestLoad
   const scopeAtStart = currentScope.value
   loading.value = true
   error.value = false
@@ -49,15 +54,17 @@ async function loadItems() {
       props.scopeId,
       { status: statusFilter.value },
     )
+    if (load !== latestLoad) return
     items.value = res.data
     loadedScope.value = scopeAtStart
   } catch (e) {
+    if (load !== latestLoad) return
     // 非所属・権限なし（403/404）は共通の「見つかりません」へ（CMP-261125-1108）
     if (markIfDenied(e)) return
     // 失敗はインラインのエラー面（＋再試行）で可視化する。トーストは重複通知になるため出さない。
     error.value = true
   } finally {
-    loading.value = false
+    if (load === latestLoad) loading.value = false
   }
 }
 
@@ -79,6 +86,15 @@ function canActivate(item: CirculationDocumentListItem): boolean {
     && item.status === 'DRAFT' && items.value.some(current => current.id === item.id && current.status === 'DRAFT')
 }
 
+/** 確認文に添付の件数を添える。件数が分からないときは出さない。 */
+function activateMessage(item: CirculationDocumentListItem): string {
+  const message = t('circulation.list.activate.confirm_message', { title: item.title })
+  const count = item.attachmentCount
+  if (count === undefined || count === null) return message
+  if (count === 0) return t('circulation.list.activate.without_attachments', { message })
+  return t('circulation.list.activate.with_attachments', { message, count })
+}
+
 function confirmActivate(item: CirculationDocumentListItem) {
   if (!canActivate(item) || activatingIds.value.has(item.id)) return
   const scope = apiScope.value
@@ -87,7 +103,7 @@ function confirmActivate(item: CirculationDocumentListItem) {
   let accepted = false
   confirm.require({
     header: t('circulation.list.activate.confirm_title'),
-    message: t('circulation.list.activate.confirm_message', { title: item.title }),
+    message: activateMessage(item),
     icon: 'pi pi-send',
     acceptLabel: t('circulation.list.activate.accept'),
     rejectLabel: t('circulation.list.back'),
@@ -160,7 +176,17 @@ function getStatusLabel(status: string): string {
 watch(statusFilter, () => loadItems())
 onMounted(() => loadItems())
 
-defineExpose({ refresh: loadItems })
+/** 作成の途中で残った下書きが必ず見える絞り込みにして、取り直す。 */
+function showDrafts() {
+  if (statusFilter.value !== undefined && statusFilter.value !== 'DRAFT') {
+    // 取り直しは絞り込みの watch が行う。
+    statusFilter.value = undefined
+    return
+  }
+  return loadItems()
+}
+
+defineExpose({ refresh: loadItems, showDrafts })
 </script>
 
 <template>
@@ -210,7 +236,7 @@ defineExpose({ refresh: loadItems })
           <div data-testid="circulation-meta" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-400 [&>span]:whitespace-nowrap">
             <span v-if="item.createdByName">{{ item.createdByName }}</span>
             <span>{{ relativeTime(item.createdAt) }}</span>
-            <span v-if="item.dueDate"><i class="pi pi-clock" /> {{ item.dueDate }}</span>
+            <span v-if="item.dueDate"><i class="pi pi-clock" /> {{ formatNumericLocalDate(item.dueDate, locale) }}</span>
           </div>
         </div>
         <div data-testid="circulation-stamp" class="flex shrink-0 items-baseline gap-1 whitespace-nowrap text-sm sm:block sm:text-right">

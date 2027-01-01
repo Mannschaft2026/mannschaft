@@ -1,0 +1,46 @@
+[
+  {
+    "file": "images/approval.png",
+    "sha256": "56eb2e3b14164dbf0a52e1a85d9af167664ed371257aba2c1874576adfd4e758"
+  },
+  {
+    "file": "images/rejection.png",
+    "sha256": "523f396b4a711b0d8d9c0ff04223c74767ef59b8db077d5c939274333036e132"
+  },
+  {
+    "file": "images/cancel-stable.png",
+    "sha256": "402ecd892ede8248bd4f986bf8a28cb26b12aaf9cd19a02d473122a105e69bdf"
+  },
+  {
+    "file": "images/auto-confirmed.png",
+    "sha256": "961674caae6076e1639ad89ab971bde3cbebe9e12b6c32cf63c71fec4f7a6df8"
+  },
+  {
+    "file": "images/auto-revoked.png",
+    "sha256": "b8f232faca656d1404c75bb67352590ba7e56f6263899563f3547a5c5e44cc0e"
+  },
+  {
+    "file": "images/member.png",
+    "sha256": "fe8b87679191936fae830a27a77fd750845f8eb74e39878ca4c242807cacdfa3"
+  },
+  {
+    "file": "images/outsider.png",
+    "sha256": "7e1d71b450d6afb4794c670bc13d700962f869f598346c6382d1282f7282fd5f"
+  },
+  {
+    "file": "images/resident1-submitted.png",
+    "sha256": "9f320b74d4c1a59a11e94277f544c128c32b1a280b0281bccac83f54a03f3510"
+  },
+  {
+    "file": "images/resident2-reloaded.png",
+    "sha256": "1f8c1cfe747e07c6cfab7ee29a7fc66f2cefc8b38a1a3b8645394124e530da58"
+  },
+  {
+    "file": "images/resident3-reopened.png",
+    "sha256": "5c03f2e298d02f34fb1380cef7eeced4b582c573a16b8b3860512a1f96f381f6"
+  },
+  {
+    "file": "images/resident3-history.png",
+    "sha256": "9079250ace82757c7d9504a7e846402d7241b998db46ec975ad09b0a892a0696"
+  }
+]

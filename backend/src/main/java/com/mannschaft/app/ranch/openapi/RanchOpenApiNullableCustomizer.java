@@ -15,6 +15,7 @@ import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.stereotype.Component;
 
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
@@ -39,7 +40,10 @@ public final class RanchOpenApiNullableCustomizer implements OpenApiCustomizer {
                 if (annotation == null || !annotation.nullable()) continue;
                 var original = schema.getProperties().get(component.getName());
                 if (original == null || hasNullBranch(original)) continue;
-                // 元の$ref/type/enum/formatを別分岐に保つ。$refの兄弟typeではnullを許可できない。
+                // swagger-core 2.2.47以降の3.1 converterはnullableを元schemaのtypesへ"null"として足す。
+                // $refでは{"$ref":..,"type":"null"}（参照先かつnullの積＝実質充足不能）になるため、
+                // null型は元分岐から外し、元の$ref/type/enum/formatを別分岐に保つ。
+                withoutNullType(original);
                 var nullable = new io.swagger.v3.oas.models.media.Schema<>();
                 nullable.addAnyOfItem(original);
                 nullable.addAnyOfItem(new io.swagger.v3.oas.models.media.Schema<>().types(Set.of("null")));
@@ -48,8 +52,15 @@ public final class RanchOpenApiNullableCustomizer implements OpenApiCustomizer {
         }
     }
 
+    private static void withoutNullType(io.swagger.v3.oas.models.media.Schema<?> schema) {
+        if (schema.getTypes() == null || !schema.getTypes().contains("null")) return;
+        Set<String> types = new LinkedHashSet<>(schema.getTypes());
+        types.remove("null");
+        schema.setTypes(types.isEmpty() ? null : types);
+    }
+
+    /** 変換済み（anyOfにnull分岐がある）かだけを見る。types内の"null"は未変換の入力として扱う。 */
     private static boolean hasNullBranch(io.swagger.v3.oas.models.media.Schema<?> schema) {
-        if (schema.getTypes() != null && schema.getTypes().contains("null")) return true;
         return schema.getAnyOf() != null && schema.getAnyOf().stream().anyMatch(branch ->
                 branch.getTypes() != null && branch.getTypes().contains("null"));
     }

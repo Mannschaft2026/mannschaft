@@ -22,6 +22,8 @@ export interface CirculationDocumentListItem {
   stampedCount: number
   createdAt: string
   updatedAt: string
+  /** 添付の件数（BE `DocumentResponse.attachmentCount`）。 */
+  attachmentCount?: number | null
 }
 
 /**
@@ -192,12 +194,12 @@ export interface AddRecipientsRequest {
   }>
 }
 
+/** BE `CreateAttachmentRequest` に一致。fileKey は presign の応答をそのまま渡す。 */
 export interface CreateAttachmentRequest {
-  attachmentType: string
-  fileKey?: string
-  originalFilename?: string
-  fileSize?: number
-  mimeType?: string
+  fileKey: string
+  originalFilename: string
+  fileSize: number
+  mimeType: string
 }
 
 /**

@@ -3,6 +3,7 @@ import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import SearchPage from '~/pages/search/index.vue'
 import type { SearchResponse } from '~/types/search'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 /**
  * F04.6 グローバル検索 /search 画面（CMP-261116-0722 PR-1）の FE-UT。
@@ -20,7 +21,14 @@ const notifyError = vi.fn()
 const route = { params: {}, query: {} as Record<string, string> }
 
 vi.mock('~/composables/useSearchApi', () => ({
-  useSearchApi: () => ({ search }),
+  useSearchApi: () => ({
+    search,
+    // 表示版は要求した時点の画面の開閉と同じ（BE と FE の開閉が一致する場合。食い違いは view-sync.spec.ts）
+    searchWithView: (params: unknown) => {
+      const view = useFeatureFlagStore().closureState === 'open' ? 'OPEN' : 'CLOSED'
+      return Promise.resolve(search(params)).then((data: unknown) => ({ data, view }))
+    },
+  }),
 }))
 mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('useNotification', () => () => ({

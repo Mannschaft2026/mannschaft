@@ -1,5 +1,6 @@
 import os from 'node:os'
 import { defineVitestConfig } from '@nuxt/test-utils/config'
+import type { ConfigEnv } from 'vite'
 import { configDefaults } from 'vitest/config'
 import { ranchClipDevelopmentSpecs } from './vitest.ranch-clips-specs'
 
@@ -22,7 +23,7 @@ import { ranchClipDevelopmentSpecs } from './vitest.ranch-clips-specs'
 const cpuCount = os.cpus().length
 const maxWorkers = cpuCount >= 8 ? '25%' : undefined
 
-export default defineVitestConfig({
+const createConfig = defineVitestConfig({
   test: {
     environment: 'nuxt',
     exclude: [...configDefaults.exclude, ...ranchClipDevelopmentSpecs],
@@ -62,3 +63,13 @@ export default defineVitestConfig({
     },
   },
 })
+
+export default async (env: ConfigEnv) => {
+  const config = await createConfig(env)
+  // Nuxt 4 のインライン化は Vue Test Utils の NuxtLink stub を迂回する。
+  // 単体テストでは通常のコンポーネント描画を使い、インライン化は本番 SSR と E2E で検証する。
+  config.plugins = config.plugins?.filter(
+    plugin => !plugin || !('name' in plugin) || plugin.name !== 'nuxt:nuxt-link-client',
+  )
+  return config
+}

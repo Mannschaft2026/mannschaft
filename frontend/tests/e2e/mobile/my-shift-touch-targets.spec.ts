@@ -29,6 +29,8 @@ async function openShift(page: Page, data = slots) {
       '/api/v1/me/teams': [], '/api/v1/me/organizations': [],
       '/api/v1/settings/nav': { features: [] },
       '/api/v1/feature-flags': [{ flagKey: 'FEATURE_SHIFT_ENABLED', enabled: true }],
+      // app.vue のメンテナンス案内が全画面で状態を取る。通常稼働を返す。
+      '/api/v1/public/maintenance-status': { mode: 'NORMAL', upcoming: [] },
       '/api/v1/dashboard/scope-tabs': { items: [], page: 0, page_size: 20, total_pages: 0, total_count: 0, has_next: false, has_prev: false },
       '/api/v1/settings/appearance': { theme: 'LIGHT', bgColor: '#f3efe0', darkBgColor: '#18181b', seasonalThemeId: null, hideChatPreview: false },
       '/api/v1/notifications/unread-count': { unreadCount: 0 },

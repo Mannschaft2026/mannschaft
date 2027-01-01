@@ -44,6 +44,10 @@ com.mannschaft.app.common.featuregate.ExtendedScopeViewTargets$Target	業務返�
 com.mannschaft.app.common.featuregate.ExtendedScopeViewTargets$HeaderKind	業務返却
 com.mannschaft.app.common.featuregate.ExtendedScopeViewInterceptor	業務返却
 com.mannschaft.app.common.featuregate.ExtendedScopeViewWebConfig	業務返却
+# CMP-261012-2339: @RequireFeature を preHandle で評価する主のゲートと、Aspect と共用する判定部品・登録設定。FeatureFlagService（admin）に委ねるため、同じ featuregate の FeatureGateAspect と同じく業務返却。
+com.mannschaft.app.common.featuregate.FeatureGateEvaluator	業務返却
+com.mannschaft.app.common.featuregate.FeatureGateHandlerInterceptor	業務返却
+com.mannschaft.app.common.featuregate.FeatureGateWebConfig	業務返却
 # CMP-261124-0159 PR-SA: 現在の処理が読み取りの要求（書き込みのメソッド POST / PUT / PATCH / DELETE 以外）かを判定する静的部品。依存は Spring の RequestContextHolder だけで業務パッケージを参照しない。
 com.mannschaft.app.common.ReadRequestContext	kernel
 # CMP-261212-1303: URL パス中の capability（トークン）を伏せる静的部品。依存は JDK だけで業務パッケージを参照しない。
@@ -52,6 +56,8 @@ com.mannschaft.app.common.security.CapabilityUrlPaths	kernel
 com.mannschaft.app.common.OrganizationAdminLock	認可 interface
 # CMP-261207-0834: 掲載申請の画像複製で、複製先の CLAIMED ACL を一括登録する入力と、容量の契約行をロックして一括加算する入力（親クラスと同じ分類）。
 com.mannschaft.app.common.storage.acl.StorageAclService$ClaimedRegistration	業務返却
+# CMP-261227-2202: 発行済みキーの照合結果（台帳に記録した key・所有者・contentType。親クラスと同じ分類）。
+com.mannschaft.app.common.storage.acl.StorageAclService$IssuedKey	業務返却
 com.mannschaft.app.common.storage.quota.StorageQuotaService$UploadUsage	業務返却
 # CMP-261008-1704: FOLLOWERS_ONLY の事前読込結果（AbstractContentVisibilityResolver の内部レコード。親クラスと同じ分類）。
 com.mannschaft.app.common.visibility.AbstractContentVisibilityResolver$FollowContext	業務返却

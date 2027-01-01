@@ -1,5 +1,11 @@
 package com.mannschaft.app.inbox.service.adapter;
 
+import org.junit.jupiter.api.BeforeEach;
+import com.mannschaft.app.todo.service.TodoDueQueryService;
+import com.mannschaft.app.todo.TodoScopeType;
+import com.mannschaft.app.todo.security.AuthorizedTodo;
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.inbox.InboxSourceType;
 import com.mannschaft.app.inbox.service.InboxPriorityNormalizer;
 import com.mannschaft.app.todo.TodoStatus;
@@ -41,10 +47,28 @@ class TodoDueInboxAdapterTest {
 
     private final TodoRepository todoRepository = mock(TodoRepository.class);
     private final TodoAssigneeRepository todoAssigneeRepository = mock(TodoAssigneeRepository.class);
+    private final TodoAccessGuard todoAccessGuard = mock(TodoAccessGuard.class);
     private final InboxPriorityNormalizer normalizer = new InboxPriorityNormalizer();
 
-    private final TodoDueInboxAdapter adapter =
-            new TodoDueInboxAdapter(todoRepository, todoAssigneeRepository, normalizer);
+    private final TodoDueInboxAdapter adapter = new TodoDueInboxAdapter(
+            new TodoDueQueryService(todoRepository, todoAssigneeRepository, todoAccessGuard), normalizer);
+
+    @BeforeEach
+    void allowView() {
+        when(todoAccessGuard.findAuthorized(TodoAction.VIEW, TODO_ID, USER_ID))
+                .thenReturn(Optional.of(new AuthorizedTodo(TODO_ID, TodoScopeType.TEAM, 5L)));
+    }
+
+    @Test
+    @DisplayName("担当・未完了でも、脱退などで見られない TODO → 不可視 false")
+    void assigneeButNotViewable_notVisible() {
+        when(todoAssigneeRepository.existsByTodoIdAndUserId(TODO_ID, USER_ID)).thenReturn(true);
+        when(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID))
+                .thenReturn(Optional.of(todo(TodoStatus.OPEN, LocalDate.now())));
+        when(todoAccessGuard.findAuthorized(TodoAction.VIEW, TODO_ID, USER_ID)).thenReturn(Optional.empty());
+
+        assertThat(adapter.isVisibleTo(USER_ID, TODO_ID)).isFalse();
+    }
 
     @Test
     @DisplayName("sourceType() は TODO_DUE")

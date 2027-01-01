@@ -213,6 +213,7 @@ com.mannschaft.app.common.storage.quota.entity.StorageUsageLogEntity	業務返�
 com.mannschaft.app.common.storage.quota.repository.StoragePlanRepository	業務返却
 com.mannschaft.app.common.storage.quota.repository.StorageSubscriptionRepository	業務返却
 com.mannschaft.app.common.storage.quota.repository.StorageUsageLogRepository	業務返却
+com.mannschaft.app.common.storage.quota.repository.StorageUsageLogRepository$UsageBalance	業務返却
 com.mannschaft.app.common.timezone.TeamTimezoneResolver	業務返却
 com.mannschaft.app.common.timezone.TimezoneContextHolder	kernel
 com.mannschaft.app.common.timezone.UserTimezoneCache	業務返却

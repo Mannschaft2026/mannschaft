@@ -1,10 +1,7 @@
 package com.mannschaft.app.school.service;
 
-import com.fasterxml.jackson.core.JsonProcessingException;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.storage.StorageService;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeRequest;
 import com.mannschaft.app.school.dto.FamilyAttendanceNoticeResponse;
 import com.mannschaft.app.school.dto.FamilyNoticeListResponse;
@@ -14,12 +11,10 @@ import com.mannschaft.app.school.event.FamilyAttendanceNoticeAcknowledgedEvent;
 import com.mannschaft.app.school.event.FamilyAttendanceNoticeSubmittedEvent;
 import com.mannschaft.app.school.repository.FamilyAttendanceNoticeRepository;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.time.Duration;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
@@ -33,20 +28,16 @@ import java.util.List;
  * 本サービスは {@code noticeId} だけを載せたイベントを publish し、実際の通知は
  * {@code SchoolAttendanceNotificationListener}（{@code AFTER_COMMIT}）が行う。
  * reasonDetail は {@link com.mannschaft.app.common.EncryptedStringConverter} で透過的に暗号化される。
- * 添付ファイルは R2 オブジェクトキーとして保存し、取得時に Pre-signed URL を生成する。</p>
+ * 添付ファイルは受け付けない（アップロードの発行口が無く、キーの持ち主を確かめられないため）。
+ * 列と DTO の項目は残るが、指定されたら 400 で断り、応答の添付 URL は常に空にする。</p>
  */
 @Service
 @RequiredArgsConstructor
 @Transactional
-@Slf4j
 public class FamilyAttendanceNoticeService {
 
-    private static final Duration DOWNLOAD_URL_TTL = Duration.ofHours(1);
-
     private final FamilyAttendanceNoticeRepository noticeRepository;
-    private final StorageService storageService;
     private final ApplicationEventPublisher eventPublisher;
-    private final ObjectMapper objectMapper;
 
     // ========================================
     // 保護者: 連絡送信
@@ -56,13 +47,16 @@ public class FamilyAttendanceNoticeService {
      * 保護者が欠席・遅刻連絡を送信する。
      *
      * <p>ACTIVE なケアリンクと送信先への在籍は {@link GuardianSchoolAttendanceFacade} が
-     * 業務トランザクションの外で検証する。</p>
+     * 業務トランザクションの外で検証する。添付キーの拒否はその認可の後に行う。</p>
      *
      * @param submitterUserId 送信者（保護者）のユーザーID
      * @param req             連絡送信リクエスト
      * @return 保存された連絡レスポンス
      */
     FamilyAttendanceNoticeResponse saveAuthorizedNotice(Long submitterUserId, FamilyAttendanceNoticeRequest req) {
+        if (req.getAttachedFileKeys() != null && !req.getAttachedFileKeys().isEmpty()) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
         FamilyAttendanceNoticeEntity entity = FamilyAttendanceNoticeEntity.builder()
                 .teamId(req.getTeamId())
                 .studentUserId(req.getStudentUserId())
@@ -73,7 +67,6 @@ public class FamilyAttendanceNoticeService {
                 .reasonDetail(req.getReasonDetail())
                 .expectedArrivalTime(parseTime(req.getExpectedArrivalTime()))
                 .expectedLeaveTime(parseTime(req.getExpectedLeaveTime()))
-                .attachedFileKeys(serializeFileKeys(req.getAttachedFileKeys()))
                 .appliedToRecord(false)
                 .build();
 
@@ -248,40 +241,9 @@ public class FamilyAttendanceNoticeService {
         return entity;
     }
 
+    /** 添付は受け付けていないため、保存済みのキーがあっても署名せず、添付 URL は常に空で返す。 */
     private FamilyAttendanceNoticeResponse buildResponse(FamilyAttendanceNoticeEntity entity) {
-        List<String> downloadUrls = buildDownloadUrls(entity.getAttachedFileKeys());
-        return FamilyAttendanceNoticeResponse.from(entity, downloadUrls);
-    }
-
-    private List<String> buildDownloadUrls(String fileKeysJson) {
-        if (fileKeysJson == null || fileKeysJson.isBlank()) {
-            return List.of();
-        }
-        List<String> keys = deserializeFileKeys(fileKeysJson);
-        return keys.stream()
-                .map(key -> storageService.generateDownloadUrl(key, DOWNLOAD_URL_TTL))
-                .toList();
-    }
-
-    private String serializeFileKeys(List<String> keys) {
-        if (keys == null || keys.isEmpty()) {
-            return null;
-        }
-        try {
-            return objectMapper.writeValueAsString(keys);
-        } catch (JsonProcessingException e) {
-            log.warn("添付ファイルキーのシリアライズに失敗: {}", e.getMessage());
-            return null;
-        }
-    }
-
-    private List<String> deserializeFileKeys(String json) {
-        try {
-            return objectMapper.readValue(json, new TypeReference<List<String>>() {});
-        } catch (JsonProcessingException e) {
-            log.warn("添付ファイルキーのデシリアライズに失敗: {}", e.getMessage());
-            return List.of();
-        }
+        return FamilyAttendanceNoticeResponse.from(entity, List.of());
     }
 
     private LocalTime parseTime(String timeStr) {

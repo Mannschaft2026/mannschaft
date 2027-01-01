@@ -32,8 +32,8 @@ BASELINE_PREFIX=B BASELINE_VERSION=<基準 SHA の最大版> scripts/migration-b
 
 - MySQL: `mysql:8.0`、`--character-set-server=utf8mb4 --collation-server=utf8mb4_0900_ai_ci --default-time-zone=+00:00 --log_bin_trust_function_creators=1`
   （`SchemaCollationPolicy` と `infra/terraform/modules/data/main.tf` の RDS パラメータグループ、Testcontainers 系テストの起動引数）。
-- Flyway: アプリ組込みと同じ **11.7.2**（Spring Boot 3.5.13 の BOM 管理）を公式 CLI イメージ `flyway/flyway:11.7.2` で実行、`outOfOrder=true`。
-- JDBC ドライバ: **MySQL Connector/J**（BOM 管理の 9.6.0）を Maven Central から取得してマウントする。CLI イメージ同梱の MariaDB ドライバだと接続照合順序が `utf8mb4_unicode_ci` になり、V215 等が `Illegal mix of collations` で落ちる（アプリと挙動が違う）ため。Maven Central が 429 の場合は別ミラーへフォールバックする。
+- Flyway: アプリ組込みと同じ **11.7.2**（Spring Boot 3.5.16 の BOM 管理）を公式 CLI イメージ `flyway/flyway:11.7.2` で実行、`outOfOrder=true`。
+- JDBC ドライバ: **MySQL Connector/J**（アプリと同じ 9.6.0。Boot 3.5.16 の BOM 既定 9.7.0 は CVE のため backend-conventions で 9.6.0 に戻している）を Maven Central から取得してマウントする。CLI イメージ同梱の MariaDB ドライバだと接続照合順序が `utf8mb4_unicode_ci` になり、V215 等が `Illegal mix of collations` で落ちる（アプリと挙動が違う）ため。Maven Central が 429 の場合は別ミラーへフォールバックする。
 
 ## ベースラインの中身
 

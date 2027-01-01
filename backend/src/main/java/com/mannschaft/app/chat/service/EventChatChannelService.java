@@ -1,6 +1,7 @@
 package com.mannschaft.app.chat.service;
 
 import com.mannschaft.app.chat.ChannelType;
+import com.mannschaft.app.chat.ChatErrorCode;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.event.EventScopeType;
@@ -23,12 +24,13 @@ import java.util.Optional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class EventChatChannelService {
 
     private static final String SOURCE_TYPE_EVENT = "EVENT";
 
     private final ChatChannelRepository chatChannelRepository;
+    private final ChatChannelLifecycleAccess channelLifecycleAccess;
+    private final ChatChannelWriteTransaction channelWriteTransaction;
 
     /**
      * イベント専用チャットチャンネルを作成する。
@@ -41,27 +43,22 @@ public class EventChatChannelService {
      * @param title     イベントタイトル（チャンネル名の元となる）
      * @return 作成（または既存）のチャンネルエンティティ
      */
-    @Transactional
     public ChatChannelEntity createForEvent(Long eventId, EventScopeType scopeType, Long scopeId, String title) {
-        // 既に存在する場合は重複作成しない（冪等性）
-        Optional<ChatChannelEntity> existing = chatChannelRepository.findBySourceTypeAndSourceId(SOURCE_TYPE_EVENT, eventId);
-        if (existing.isPresent()) {
-            log.debug("イベント専用チャンネル既存: eventId={}, channelId={}", eventId, existing.get().getId());
-            return existing.get();
-        }
+        var scope = new ChatChannelMutationScope(ChannelType.EVENT_CHAT,
+                scopeType == EventScopeType.TEAM ? scopeId : null,
+                scopeType == EventScopeType.ORGANIZATION ? scopeId : null);
+        long generation = channelLifecycleAccess.captureGeneration(scope);
+        channelLifecycleAccess.requireParentPresent(scope, ChatErrorCode.CHANNEL_NOT_FOUND);
+        return channelWriteTransaction.executeCreation(scope, generation, ChatErrorCode.CHANNEL_NOT_FOUND,
+                () -> chatChannelRepository.findBySourceTypeAndSourceId(SOURCE_TYPE_EVENT, eventId)
+                        .orElseGet(() -> saveChannel(eventId, scope, title)));
+    }
 
-        Long teamId = null;
-        Long organizationId = null;
-        if (scopeType == EventScopeType.TEAM) {
-            teamId = scopeId;
-        } else {
-            organizationId = scopeId;
-        }
-
+    private ChatChannelEntity saveChannel(Long eventId, ChatChannelMutationScope scope, String title) {
         ChatChannelEntity channel = ChatChannelEntity.builder()
                 .channelType(ChannelType.EVENT_CHAT)
-                .teamId(teamId)
-                .organizationId(organizationId)
+                .teamId(scope.teamId())
+                .organizationId(scope.organizationId())
                 .name(title + " チャット")
                 .isPrivate(false)
                 .sourceType(SOURCE_TYPE_EVENT)
@@ -69,7 +66,8 @@ public class EventChatChannelService {
                 .build();
 
         ChatChannelEntity saved = chatChannelRepository.save(channel);
-        log.info("イベント専用チャンネル作成: eventId={}, channelId={}, scopeType={}", eventId, saved.getId(), scopeType);
+        log.info("イベント専用チャンネル作成: eventId={}, channelId={}, scopeType={}",
+                eventId, saved.getId(), scope.lifecycleKind());
         return saved;
     }
 
@@ -97,6 +95,7 @@ public class EventChatChannelService {
      * @param eventId イベントID
      * @return チャンネルエンティティ（存在しない場合は empty）
      */
+    @Transactional(readOnly = true)
     public Optional<ChatChannelEntity> findByEventId(Long eventId) {
         return chatChannelRepository.findBySourceTypeAndSourceId(SOURCE_TYPE_EVENT, eventId);
     }

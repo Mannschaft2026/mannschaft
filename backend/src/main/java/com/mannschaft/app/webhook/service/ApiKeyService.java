@@ -3,10 +3,12 @@ package com.mannschaft.app.webhook.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.webhook.ApiKeyScopePermission;
 import com.mannschaft.app.webhook.WebhookErrorCode;
 import com.mannschaft.app.webhook.entity.ApiKeyEntity;
 import com.mannschaft.app.webhook.repository.ApiKeyRepository;
+import com.mannschaft.app.webhook.repository.WebhookScopeLockRepository;
 import com.mannschaft.app.webhook.util.WebhookInstants;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Pattern;
@@ -15,6 +17,7 @@ import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
@@ -45,6 +48,7 @@ public class ApiKeyService {
     private final PasswordEncoder passwordEncoder;
     private final ApiKeyRepository apiKeyRepository;
     private final AccessControlService accessControlService;
+    private final WebhookScopeLockRepository scopeLockRepository;
 
     // ========================================
     // DTOクラス定義
@@ -125,10 +129,20 @@ public class ApiKeyService {
      * @param req       発行リクエスト
      * @return 発行されたAPIキー情報（rawKey含む）
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public ApiResponse<ApiKeyIssuedResponse> issueApiKey(Long createdBy, IssueApiKeyRequest req) {
-        // 認可: 作成先スコープの ADMIN/DEPUTY_ADMIN のみ発行可能
-        accessControlService.checkAdminOrAbove(createdBy, req.scopeId(), req.scopeType());
+        // 認可: 作成先スコープの ADMIN 本人のみ発行可能
+        WebhookScopeTypes.requireValidInput(req.scopeType(), req.scopeId());
+        accessControlService.checkScopeAdminOnly(createdBy, req.scopeId(), req.scopeType());
+
+        if (req.expiresAt() != null && ApiKeyEntity.isPast(req.expiresAt())) {
+            throw new BusinessException(WebhookErrorCode.WEBHOOK_019);
+        }
+
+        // 上限まで残りわずかなときに作成が重なっても超えないよう、数える前にスコープを占有する
+        if (!scopeLockRepository.lockUntilTransactionEnds(req.scopeType(), req.scopeId())) {
+            throw new BusinessException(CommonErrorCode.COMMON_003);
+        }
 
         // スコープ内APIキー数チェック
         int count = apiKeyRepository.countByScopeTypeAndScopeIdAndDeletedAtIsNull(req.scopeType(), req.scopeId());
@@ -179,12 +193,15 @@ public class ApiKeyService {
      * @return APIキー一覧
      */
     public ApiResponse<List<ApiKeyResponse>> listApiKeys(Long actorUserId, String scopeType, Long scopeId) {
-        // 認可: 一覧取得先スコープの ADMIN/DEPUTY_ADMIN のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, scopeType);
+        // 認可: 一覧取得先スコープの ADMIN 本人のみ閲覧可能（クエリ引数のscopeがそのまま照会対象）
+        WebhookScopeTypes.requireValidInput(scopeType);
+        accessControlService.checkScopeAdminOnly(actorUserId, scopeId, scopeType);
 
         // スコープに紐づくAPIキー一覧を直接取得（論理削除済みを除く）
         List<ApiKeyEntity> entities = apiKeyRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNull(scopeType, scopeId);
         List<ApiKeyResponse> responses = entities.stream()
+                // DB の照合は完全一致でないので、保存済みの表記の違う行を除く
+                .filter(e -> scopeType.equals(e.getScopeType()))
                 .map(e -> toResponse(e, null))
                 .collect(Collectors.toList());
         return ApiResponse.of(responses);
@@ -200,7 +217,8 @@ public class ApiKeyService {
     public void revokeApiKey(Long actorUserId, Long id) {
         // ★BOLA対策: pathのidから対象entityを先にfetchし、entity由来のscopeで認可する
         ApiKeyEntity entity = findApiKeyOrThrow(id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getScopeId(), entity.getScopeType());
+        WebhookScopeTypes.requireValidStored(entity.getScopeType());
+        accessControlService.checkScopeAdminOnly(actorUserId, entity.getScopeId(), entity.getScopeType());
 
         entity.softDelete();
         apiKeyRepository.save(entity);

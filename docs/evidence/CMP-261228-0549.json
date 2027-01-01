@@ -1,0 +1,143 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261228-0549",
+  "scope": "app",
+  "implementation": {
+    "pr": 6804,
+    "sha": "14be3a8643c2bb17f7e01828873e6086df1b938b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "サポート閲覧中は、自分の意見一覧・意見への投票・匿名アンケートの自分の回答が 403 で、投票の応答は投稿者本人でも別人でも同じ",
+      "tests": [
+        {
+          "name": "SupportAccessHttpIT#S15_目安箱の自分の投稿は代理中に見せない・S16_匿名アンケートの回答は代理中に見せない・S16_未回答と不在・S17_投票の応答から投稿者が分からない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessHttpIT.java"
+        },
+        {
+          "name": "実機 spec: サポート閲覧中: 匿名のものは 403 で、画面には説明だけが出る",
+          "evidence": "frontend/tests/e2e/real/anonymity-role-residue.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "サポート閲覧中は、匿名アンケートの結果・チーム別内訳・回答者一覧も、回答の有無・公開設定・立場によらず同じ 403 で、画面は説明だけを出す（検分で追加）",
+      "tests": [
+        {
+          "name": "SupportAccessHttpIT#S18_匿名アンケートの結果は代理中に見せない・S19_匿名アンケートの回答者一覧は代理中に見せない・S20_匿名アンケートの内訳は代理中に見せない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessHttpIT.java"
+        },
+        {
+          "name": "[surveyId].supportAccess.spec: サポート閲覧中の匿名アンケートの詳細",
+          "evidence": "frontend/app/pages/surveys/[surveyId].supportAccess.spec.ts"
+        },
+        {
+          "name": "useSurveyApiSupportAccess.spec",
+          "evidence": "frontend/tests/unit/composables/useSurveyApiSupportAccess.spec.ts"
+        },
+        {
+          "name": "実機 spec: サポート閲覧中（作成者・チームの管理者）",
+          "evidence": "frontend/tests/e2e/real/anonymity-role-residue.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "本人には従来どおり返り、記名アンケートは変わらない",
+      "tests": [
+        {
+          "name": "SupportAccessHttpIT#S16_匿名アンケートの回答は代理中に見せない・S21_記名アンケートは従来どおり",
+          "evidence": "backend/src/test/java/com/mannschaft/app/supportaccess/SupportAccessHttpIT.java"
+        },
+        {
+          "name": "[surveyId].supportAccess.spec: 本人のログインの匿名アンケートの詳細",
+          "evidence": "frontend/app/pages/surveys/[surveyId].supportAccess.spec.ts"
+        },
+        {
+          "name": "実機 spec: 本人のログイン・作成者本人のログイン",
+          "evidence": "frontend/tests/e2e/real/anonymity-role-residue.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "非公開チームの元管理者（在籍行なし・脱退済み）は、意見の一覧が部外者と同じ 403、回答・状態変更・投票が存在しない番号と同じ 404 で、データも変わらない",
+      "tests": [
+        {
+          "name": "FeedbackVisibilityContractIT#非公開チームの元管理者は部外者と同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/FeedbackVisibilityContractIT.java"
+        },
+        {
+          "name": "実機 spec: 非公開チームの元管理者・一覧を開いたまま在籍を失った管理者",
+          "evidence": "frontend/tests/e2e/real/anonymity-role-residue.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "在籍中の管理者・公開チーム・組織は従来どおり",
+      "tests": [
+        {
+          "name": "FeedbackVisibilityContractIT#在籍中の管理者と公開チームと組織は従来どおり",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/FeedbackVisibilityContractIT.java"
+        },
+        {
+          "name": "実機 spec: 在籍中の ADMIN と、公開チーム・組織の管理者は従来どおり。一般メンバー・他チームの管理者・運営・未ログインは拒否",
+          "evidence": "frontend/tests/e2e/real/anonymity-role-residue.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "設計書と権限の文書がそろう（F00 §20.2 規則 9 に目安箱の例外を加える）",
+      "tests": [
+        {
+          "name": "F00 §20.2 規則 9",
+          "evidence": "docs/features/F00_content_visibility_resolver.md"
+        },
+        {
+          "name": "F10.9 §7.2.1",
+          "evidence": "docs/features/F10.9_support_access.md"
+        },
+        {
+          "name": "docs/security/03 §3.7",
+          "evidence": "docs/security/03_role_authority_model.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52607431113
+    },
+    {
+      "runId": 52607431245
+    },
+    {
+      "runId": 52607431159
+    },
+    {
+      "runId": 52607431149
+    },
+    {
+      "runId": 52607431231
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0549/real.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0549/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0549/exploratory.md"
+    }
+  },
+  "regressions": []
+}

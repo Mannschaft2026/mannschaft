@@ -1,0 +1,509 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-0758",
+  "scope": "app",
+  "implementation": {
+    "pr": 6799,
+    "sha": "901a1b44b2fdbc2f763d84f061413e9dae731432"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "作成者・ADMIN・DEPUTY_ADMIN は、チームと組織の両方で下書きに添付を登録でき、件数が合う",
+      "tests": [
+        {
+          "name": "AC-1 下書きに presign → PUT → 登録でき、件数が合い、配布後にあて先が同じ中身を開ける",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadPermissionIT.java"
+        },
+        {
+          "name": "AC-1/AC-7 登録の確定の途中に来た本文更新・あて先の増減・コメントは、添付の件数を古い値へ戻さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadConcurrencyIT.java"
+        },
+        {
+          "name": "実機 項目1・4・5",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "回覧中・完了・取消の回覧への追加は 409 で、何も増えない",
+      "tests": [
+        {
+          "name": "AC-2 下書きでない回覧への presign・登録は 409 CIRCULATION_005 で、何も増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadPermissionIT.java"
+        },
+        {
+          "name": "実機 項目4・6",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "未ログイン 401、読めない人は存在しない回覧と同じ 404、読めるだけの人は 403。判定の順序も固定する",
+      "tests": [
+        {
+          "name": "AC-3 権限表（操作 × チーム/組織 × 利用者 × 下書き/回覧中）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadPermissionIT.java"
+        },
+        {
+          "name": "判定順: 入力（形式・サイズ）と容量より先に、読めない 404・権限 403・状態 409 を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadPermissionIT.java"
+        },
+        {
+          "name": "判定順: 形の検証（1バイト未満・名前なし）は先に 400。存在しない回覧・読めない回覧・回覧中・下書きで応答が同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadPermissionIT.java"
+        },
+        {
+          "name": "実機 項目5",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "11件目・20MB 超・合計50MB 超・0以下・許可外の形式を拒否し、境界ちょうどは通る",
+      "tests": [
+        {
+          "name": "AC-4 11件目は 400 CIRCULATION_024",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-4 10件目は通る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-4 1件 20MB + 1 バイトは 413 CIRCULATION_025",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-4 合計 50MB + 1 バイトは 413 CIRCULATION_026",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-4 0 以下のサイズは 400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-4 許可外の形式（SVG・HTML・zip・動画など）は 400 CIRCULATION_027",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "実機 項目2・6",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実体が無い・大きさや形式が違う・他人や別の回覧のキー・期限切れのキーは拒否し、何も変わらない",
+      "tests": [
+        {
+          "name": "AC-5 実体が無い（PUT していない）登録は 400 CIRCULATION_028",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-5 申告（100 バイト）と実サイズが違う登録は 400 CIRCULATION_028",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-5 presign と違う形式（許可された形式どうし）の登録は 400 CIRCULATION_028",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-5 他人・別の回覧・台帳に無いキーは 404 STORAGE_005、期限切れは 409 STORAGE_007 で、コピーもしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-5 照合の後・コピーの直前に一時側が別サイズへ差し替わったら、登録せず 400 CIRCULATION_028、コピー先も残さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "実機 項目6",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "容量超過は拒否し、登録で使用量が増え、削除で同じ量だけ減る。計上の無い過去の添付では減らない",
+      "tests": [
+        {
+          "name": "AC-6 登録で使用量が増えて記録が残り、添付の削除で同じ量だけ減る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-6 残り容量を1バイト超えると 409 STORAGE_QUOTA_001。URL も保留 ACL も使用量の記録も増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-6 計上の無い過去の添付を消しても使用量は減らない（ID が同じ他機能の計上も取り違えない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-6 新旧の添付が混在する回覧を削除すると、計上済みの分だけ減り、実体は両方消える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "実機 項目6",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "配布開始・取消・削除・登録が同時でも、配布後に添付が増えず、上限を超えず、状態と件数が巻き戻らない",
+      "tests": [
+        {
+          "name": "AC-7 配布開始・取消が確定する直前に来た登録は 409 CIRCULATION_005。状態は巻き戻らず、添付も増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadConcurrencyIT.java"
+        },
+        {
+          "name": "AC-7 回覧の削除が確定する直前に来た登録は 404。回覧は復活せず、添付も使用量も増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadConcurrencyIT.java"
+        },
+        {
+          "name": "AC-7 9件ある回覧へ2件を同時に登録すると、1件だけ通り、もう1件は CIRCULATION_024。10件を超えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadConcurrencyIT.java"
+        },
+        {
+          "name": "AC-7 残り 10MB の回覧へ 6MB を2件同時に登録すると、1件だけ通り、もう1件は CIRCULATION_026",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadConcurrencyIT.java"
+        },
+        {
+          "name": "アリシゼーション 住民3",
+          "evidence": "docs/evidence/CMP-261227-0758-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "保存先の障害は 5xx のまま返し、何も増えない。成否が不明な登録の実体は消さない",
+      "tests": [
+        {
+          "name": "AC-8 登録中の保存先の障害は 5xx のまま返し、何も増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-8 presign で URL を作れなければ 5xx で、保留 ACL も残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-8 応答が失われた登録が未決着なら決着を待ち、コミットされたら実体を残し、ロールバックされたら消す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadUnsettledCommitIT.java"
+        },
+        {
+          "name": "AC-8 先行が束縛済み・未コミットのまま期限を越えたら、再登録は決着を待って結果を決める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadUnsettledCommitIT.java"
+        },
+        {
+          "name": "AC-8 登録が確定した後は、保存先がすべて落ちても 201（5xx なのに登録だけ残ることが無い）。再送も同じ添付を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadObjectLossIT.java"
+        },
+        {
+          "name": "成否を確かめられなければ、何も消さずに元の失敗を返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/service/CirculationAttachmentRegistrationServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "作成画面でファイルを選び・外せ、断る理由を送信前に示す",
+      "tests": [
+        {
+          "name": "上限・形式・同名・名前255字超・0バイトを示し、API を呼ばない",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "10件を超える分は足さない。外せばまた足せる",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目2",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "全件成功で配布が始まり、添付なしの作成は今までどおり",
+      "tests": [
+        {
+          "name": "作成 → 各ファイル(presign→PUT→登録) → 開始の順で呼び、成功表示と一覧更新をする",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "添付なしは今までどおり作成して開始する",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目1",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "途中で失敗したら配布せず、3つの選択肢を示す。再試行は失敗分だけで、回覧を作り直さない",
+      "tests": [
+        {
+          "name": "登録の応答が不明なときは、同じ fileKey で登録だけを送り直す",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "失敗したファイルを外して開始する。登録の結果が不明な分は、同じ一時キーで決着をつけて消してから",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "下書きのまま閉じると、下書きを見せるよう親に知らせる",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "作成の応答が不明なときは自動で送り直さず、一覧を確かめるよう案内する",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目3",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "配布開始だけの失敗は、状態を取り直し、配布開始だけを再試行する",
+      "tests": [
+        {
+          "name": "取り直して DRAFT なら、開始だけを再試行する",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "応答が失われても取り直して ACTIVE なら成功扱いにする",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目3",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "二重送信や途中で閉じる操作で壊れず、後から届いた応答が次のフォームに混ざらない。閉じた後の結果を知らせる",
+      "tests": [
+        {
+          "name": "送信中の連打で二重に作らない",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "送信中に閉じたら次の手順へ進まず、次に開いたフォームに混ざらない",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "送信中に閉じても、件数つきの警告を出す",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "取り直して DRAFT なら、下書き保存を知らせる",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目3・10",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "詳細での追加・削除は下書きの作成者・管理者だけ。別の回覧や古い一覧の応答は混ざらない",
+      "tests": [
+        {
+          "name": "添付0件でも下書きの作成者には追加欄を出し、選ぶと送って一覧に反映する",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.edit.spec.ts"
+        },
+        {
+          "name": "削除は確認してから",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.edit.spec.ts"
+        },
+        {
+          "name": "別の回覧に切り替えた後の応答は混ぜず、続きも送らない",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.edit.spec.ts"
+        },
+        {
+          "name": "古い取得の結果が後から届いても、最新の一覧を上書きしない",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.edit.spec.ts"
+        },
+        {
+          "name": "実機 項目4",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "詳細で状態違いの 409 を受けたら、取り直して表示を合わせる",
+      "tests": [
+        {
+          "name": "%s が拒否されたら取り直して表示を合わせる",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.edit.spec.ts"
+        },
+        {
+          "name": "実機 項目4",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "組織ページの「回覧作成」から組織のメンバーをあて先に作成できる。チームは今までどおり",
+      "tests": [
+        {
+          "name": "「回覧作成」で作成モーダルが組織あてに開き、結果に応じて一覧を更新する",
+          "evidence": "frontend/app/pages/organizations/[slug]/circulation.spec.ts"
+        },
+        {
+          "name": "「回覧作成」で作成モーダルがチームあてに開き、結果に応じて一覧を更新する",
+          "evidence": "frontend/app/pages/teams/[slug]/circulation.spec.ts"
+        },
+        {
+          "name": "組織のメンバーを出し、組織の数値 ID で作成・開始する",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "実機 項目1",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "文言が6言語にあり、キーボードだけで追加・取り外し・再試行ができる",
+      "tests": [
+        {
+          "name": "文言のキーが6言語でそろう",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "追加・取り外し・再試行はフォーカスできる button で、進み具合は読み上げられる",
+          "evidence": "frontend/app/components/circulation/CirculationCreateModal.attachment.spec.ts"
+        },
+        {
+          "name": "%s だけで失敗分を再試行できる",
+          "evidence": "frontend/app/components/circulation/CirculationDetailModal.edit.spec.ts"
+        },
+        {
+          "name": "実機 項目8・9",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "チーム・組織の両方で、画面から付けた添付をあて先の人が開け、中身が一致する。スマホ幅でも使える",
+      "tests": [
+        {
+          "name": "実機 項目1・5・7・13",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "登録後・配布後に同じアップロード URL で上書きしても、渡る中身は変わらない",
+      "tests": [
+        {
+          "name": "AC-19 登録後・配布後に同じアップロード URL で上書きしても、あて先に渡る中身は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-19 登録が確定したら、一時側の実体は消える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-19/AC-20 事前検査を通った2件目が、1件目の登録の後に同じ大きさの別の中身のコピーを終えても、渡る中身は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadObjectLossIT.java"
+        },
+        {
+          "name": "実機 項目6",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "同じキーの再送・同時の登録でも、添付は1件で件数・使用量が増えない",
+      "tests": [
+        {
+          "name": "AC-20 同じ fileKey の再送は、一時側が消えた後でも同じ添付を返し、件数・使用量が増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadLimitIT.java"
+        },
+        {
+          "name": "AC-20 同じ fileKey を同時に登録しても添付は1件で、両方に同じ添付を返し、その実体は残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/circulation/CirculationAttachmentUploadConcurrencyIT.java"
+        },
+        {
+          "name": "実機 項目6",
+          "evidence": "docs/evidence/CMP-261227-0758-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-21",
+      "description": "重要事項説明書からの回覧開始は、失敗したら全体が巻き戻る（既存の動きを保つ）",
+      "tests": [
+        {
+          "name": "配布開始で失敗したら、作成した下書きも残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/disclosure/service/DisclosureCirculationRollbackIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52624031370
+    },
+    {
+      "runId": 52624031310
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6799"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0758-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0758-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "回覧に添付を付ける画面が無く、API は状態・上限・形式・実体・容量を確かめずに登録していた。受け入れテストを先に作り、狙いどおりに失敗することを確かめてから実装した。",
+      "test": "CirculationAttachmentUploadLimitIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/32daa48099bd1948474d518a762eb3974f95b62f",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52624031370"
+    },
+    {
+      "description": "検分で見つかった、応答が失われた登録の後始末が、決着前に登録済みの実体を消し得る不具合。",
+      "test": "CirculationAttachmentUploadUnsettledCommitIT",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/42f56b0cc1359441859b8b78210464e873ae585b",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52624031370"
+    },
+    {
+      "description": "実機で見つかった、失敗の案内が見えない・同じファイルの二重表示・フォーカスの喪失・無効の見た目の4件。",
+      "test": "CirculationDetailModal.edit.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/252e73dad36c7a75c927909cd7d467b3f4517b12",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52624031310"
+    },
+    {
+      "description": "アリシゼーションで見つかった、送信中に閉じると添付が黙って中止されるなど6件。直す前に19件のテストが失敗した。",
+      "test": "CirculationCreateModal.attachment.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/46054d514b5f25cf92259be4c3b6b354eaf45ca5",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52624031310"
+    }
+  ]
+}

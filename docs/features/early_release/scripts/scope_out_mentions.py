@@ -89,6 +89,8 @@ KINDS = (KIND_TEXT, KIND_DYNAMIC, KIND_MARK, KIND_PERMISSION_REF)
 # 陣 A4-7 T13: 当初は「ファイル」を複合語に限っていたため、権限グループ作成ダイアログの注記
 # teamAffiliations.group_form.member_group_notice（「スケジュール・ファイル・投稿の管理など」）を取りこぼし、
 # 閉鎖中に範囲外の語が出た（実機 E2E A47R-09a）。
+# 陣 A4-7 T15: 「札立て」は募集（recruitment・F22.1）の利用者向けの呼び名。「募集」だけでは
+# チーム基本情報の所在地の注記 team.regionCode.help（「地域検索や札立ての初期値に使われます」）を取りこぼした（アリシゼーション）。
 WORDS = {
     "試合": "match", "大会": "tournament", "トーナメント": "tournament", "リーグ": "league-transfers", "移籍": "league-transfers",
     "ファイル共有": "filesharing", "共有ファイル": "filesharing", "ファイルを共有": "filesharing", "ファイル管理": "filesharing",
@@ -97,7 +99,7 @@ WORDS = {
     "サブスク": "billing", "決済": "payment", "支払": "payment", "領収書": "receipt",
     "予約": "reservation", "店舗": "reservation",
     "シフト": "shift", "時給": "shift", "当番": "duties",
-    "求人": "jobmatching", "募集": "recruitment",
+    "求人": "jobmatching", "募集": "recruitment", "札立て": "recruitment",
     "駐車": "parking", "カルテ": "chart", "設備": "equipment", "備品": "equipment", "施設": "facilities",
     "委員会": "committee", "予算": "budget", "ポイントカード": "pointcard", "マーケット": "market", "フリマ": "market",
     "ワークフロー": "workflow", "インシデント": "incident", "時間割": "timetable", "広告": "advertising",

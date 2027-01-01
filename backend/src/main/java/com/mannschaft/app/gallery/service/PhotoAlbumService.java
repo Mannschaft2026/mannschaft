@@ -201,7 +201,7 @@ public class PhotoAlbumService {
      */
     @Transactional
     public AlbumResponse updateAlbum(Long albumId, Long userId, UpdateAlbumRequest request) {
-        PhotoAlbumEntity entity = findAlbumOrThrow(albumId);
+        PhotoAlbumEntity entity = lockAlbumOrThrow(albumId);
         accessControlService.checkAdminOrAbove(userId,
                 resolveScopeId(entity.getTeamId(), entity.getOrganizationId()),
                 resolveScopeType(entity.getTeamId()));
@@ -228,7 +228,7 @@ public class PhotoAlbumService {
      */
     @Transactional
     public void deleteAlbum(Long albumId, Long userId) {
-        PhotoAlbumEntity entity = findAlbumOrThrow(albumId);
+        PhotoAlbumEntity entity = lockAlbumOrThrow(albumId);
         accessControlService.checkAdminOrAbove(userId,
                 resolveScopeId(entity.getTeamId(), entity.getOrganizationId()),
                 resolveScopeType(entity.getTeamId()));
@@ -242,6 +242,12 @@ public class PhotoAlbumService {
      */
     PhotoAlbumEntity findAlbumOrThrow(Long albumId) {
         return albumRepository.findById(albumId)
+                .orElseThrow(() -> new BusinessException(GalleryErrorCode.ALBUM_NOT_FOUND));
+    }
+
+    /** アルバムの行をロックして取得する。枚数を変える処理と、行全体を書き戻す処理が使う。 */
+    PhotoAlbumEntity lockAlbumOrThrow(Long albumId) {
+        return albumRepository.findByIdForUpdate(albumId)
                 .orElseThrow(() -> new BusinessException(GalleryErrorCode.ALBUM_NOT_FOUND));
     }
 

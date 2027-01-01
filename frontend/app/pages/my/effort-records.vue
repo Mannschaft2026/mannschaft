@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * F06.4.1 個人の頑張り記録（PR-1: 個人の記録・集計）。`/my/effort-records`。
  * PR-4: チーム共有ステップ（EffortSharePanel）と共有状態の表示を足し、個人メニューから到達できる。
@@ -39,7 +40,7 @@ import type { EffortOwnerRecord } from '~/composables/useEffortShareApi'
 
 definePageMeta({ middleware: 'auth' })
 
-const { t, te } = useI18n()
+const { t, te, locale } = useI18n()
 const api = useEffortRecordApi()
 const { handleApiError } = useErrorHandler()
 const { success, warn } = useNotification()
@@ -597,7 +598,7 @@ onMounted(async () => {
         <ul v-else class="flex flex-col gap-3" data-testid="effort-list">
           <li v-for="r in records" :key="r.id" class="flex flex-wrap items-center justify-between gap-2 border-b border-surface-200 pb-2 dark:border-surface-700">
             <div class="min-w-0">
-              <div class="text-sm font-semibold">{{ r.recordedOn }} <span class="font-normal text-surface-500">{{ presetName(r.definition ?? {}) }}</span></div>
+              <div class="text-sm font-semibold">{{ formatNumericLocalDate(r.recordedOn, locale) }} <span class="font-normal text-surface-500">{{ presetName(r.definition ?? {}) }}</span></div>
               <div class="break-words text-sm text-surface-600">{{ summaryOf(r) }}</div>
               <div v-if="effortShareStatus(r.share)" class="mt-1 text-xs text-surface-500" :data-testid="`effort-list-share-${r.id}`">
                 {{ t(effortShareStatus(r.share)!.key) }}
@@ -632,7 +633,7 @@ onMounted(async () => {
 
         <div v-if="periodKind !== 'custom'" class="mb-3 flex items-center gap-2">
           <Button icon="pi pi-chevron-left" :aria-label="t('effort.period.prev')" severity="secondary" outlined class="min-h-11 min-w-11" @click="periodOffset--" />
-          <span class="text-sm" data-testid="effort-range">{{ reviewRange?.dateFrom }} - {{ reviewRange?.dateTo }}</span>
+          <span class="text-sm" data-testid="effort-range">{{ formatNumericLocalDate(reviewRange?.dateFrom, locale) }} - {{ formatNumericLocalDate(reviewRange?.dateTo, locale) }}</span>
           <Button icon="pi pi-chevron-right" :aria-label="t('effort.period.next')" severity="secondary" outlined class="min-h-11 min-w-11" @click="periodOffset++" />
         </div>
         <div v-else class="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">

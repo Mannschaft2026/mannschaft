@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type {
   LoyaltyPage,
   LoyaltyAccountSummary,
@@ -27,12 +28,13 @@ export function useTeamLoyaltyApi() {
   async function get<T>(url: string) {
     return (await api<{ data: T }>(url)).data
   }
-  async function post<T>(url: string, body: object, key?: string) {
+  async function post<T>(url: string, body: object, key?: string, options?: typeof AUTOMATIC_WRITE) {
     return (
       await api<{ data: T }>(url, {
         method: 'POST',
         body,
         ...(key ? { headers: { 'Idempotency-Key': key } } : {}),
+        ...options,
       })
     ).data
   }
@@ -83,7 +85,7 @@ export function useTeamLoyaltyApi() {
     redeem: (id: number, body: LoyaltyRedeemBody, key: string) =>
       post<LoyaltyTransaction>(`${team(id)}/redemptions`, body, key),
     bootstrap: (locationToken: string) =>
-      post<LoyaltyBootstrap>('/api/v1/loyalty/self-award-bootstrap/me', { locationToken }),
+      post<LoyaltyBootstrap>('/api/v1/loyalty/self-award-bootstrap/me', { locationToken }, undefined, AUTOMATIC_WRITE),
     selfAward: (id: number, body: LoyaltySelfAwardBody, key: string) =>
       post<LoyaltySelfResult>(`${team(id)}/self-awards`, body, key),
     myRequests: (cursor?: string | null) =>

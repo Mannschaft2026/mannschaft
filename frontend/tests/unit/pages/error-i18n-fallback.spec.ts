@@ -18,6 +18,10 @@ const { clearErrorMock, i18nMode } = vi.hoisted(() => ({
   i18nMode: { value: 'throw' as 'throw' | 'undefined-t' },
 }))
 
+// エラーページはメンテナンス状態を取りに行く。実際に通信すると、失敗の警告がテストの終了後に残る。
+mockNuxtImport('useMaintenanceStatusApi', () => () => ({
+  fetchStatus: () => Promise.resolve({ data: { mode: 'NORMAL', upcoming: [] } }),
+}))
 mockNuxtImport('clearError', () => clearErrorMock)
 mockNuxtImport('useI18n', () => () => {
   if (i18nMode.value === 'throw') throw new Error('i18n is not initialized')

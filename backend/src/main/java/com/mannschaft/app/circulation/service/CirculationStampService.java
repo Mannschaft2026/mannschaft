@@ -157,7 +157,7 @@ public class CirculationStampService {
      */
     @Transactional
     public RecipientResponse skip(Long documentId, Long userId) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId, userId);
+        CirculationDocumentEntity document = lockDocumentOrThrow(documentId, userId);
 
         if (!document.isActive()) {
             throw new BusinessException(CirculationErrorCode.INVALID_DOCUMENT_STATUS);
@@ -224,7 +224,7 @@ public class CirculationStampService {
      */
     @Transactional
     public RecipientResponse correctStamp(Long documentId, Long userId, StampCorrectionRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId, userId);
+        CirculationDocumentEntity document = lockDocumentOrThrow(documentId, userId);
 
         // 文書が ACTIVE / COMPLETED のいずれかでないと訂正できない
         if (!(document.isActive() || document.getStatus() == com.mannschaft.app.circulation.CirculationStatus.COMPLETED)) {
@@ -372,7 +372,7 @@ public class CirculationStampService {
     @Transactional
     public RecipientResponse adminSkipRecipient(Long documentId, Long targetUserId,
                                                 Long adminUserId, AdminSkipRecipientRequest request) {
-        CirculationDocumentEntity document = findDocumentOrThrow(documentId, adminUserId);
+        CirculationDocumentEntity document = lockDocumentOrThrow(documentId, adminUserId);
 
         // per-scope 認可: 対象文書のスコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）のみ許可。
         // scopeId は文書エンティティ由来で解決するため IDOR を防ぐ。
@@ -496,7 +496,21 @@ public class CirculationStampService {
      * 文書を取得する。存在しない場合は例外をスローする。
      */
     private CirculationDocumentEntity findDocumentOrThrow(Long documentId, Long actorUserId) {
-        CirculationDocumentEntity document = documentRepository.findById(documentId)
+        return requireVisible(documentRepository.findById(documentId), actorUserId);
+    }
+
+    /**
+     * 文書の行を悲観ロックして取得する（CMP-261227-0758）。不在・下書きの扱いは {@link #findDocumentOrThrow} と同じ。
+     *
+     * <p>あて先の行を文書の行より先に更新し得る操作（スキップ・訂正）で使う。あて先の増減は文書 → あて先の順に
+     * ロックするので、逆順に取ると同じあて先への操作どうしがデッドロックし得る。</p>
+     */
+    private CirculationDocumentEntity lockDocumentOrThrow(Long documentId, Long actorUserId) {
+        return requireVisible(documentRepository.findByIdForUpdate(documentId), actorUserId);
+    }
+
+    private CirculationDocumentEntity requireVisible(Optional<CirculationDocumentEntity> found, Long actorUserId) {
+        CirculationDocumentEntity document = found
                 .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
         // CMP-261126-2258: 非著者かつ管理権限なしの他人の下書きは不在と同一応答
         // （管理操作は従来どおりこの後の checkAdminOrAbove 等で認可する）

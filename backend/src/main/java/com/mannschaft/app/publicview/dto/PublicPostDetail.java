@@ -7,9 +7,8 @@ import java.time.OffsetDateTime;
  *
  * <p>設計書: docs/features/F19.1_public_pages_identity_disclosure.md §6.3 / §4.3</p>
  *
- * <p>{@code bodyHtml} は HTML サニタイズ済み（既存 BlogPostService が担保する前提）。
- * Phase 1 では blog_posts の {@code body} カラムをそのまま返すが、フロント側で
- * dompurify 等の二段サニタイズを行うこと。</p>
+ * <p>{@code bodyHtml} は名前に反して生 Markdown（blog_posts の {@code body}。メディアのキーは
+ * 署名 URL に解決する）。BE は消毒しないので、消毒は表示側（FE の {@code sanitizeHtml}）が行う。</p>
  *
  * <h2>Defense in Depth - 禁則フィールド（絶対に含めない）</h2>
  * <ul>
@@ -21,7 +20,7 @@ import java.time.OffsetDateTime;
  * @param sourceType   投稿のソース種別（{@code "BLOG_POST"}）
  * @param sourceId     投稿 ID
  * @param title        投稿タイトル
- * @param bodyHtml     投稿本文（HTML サニタイズ済み）
+ * @param bodyHtml     投稿本文（生 Markdown。消毒は表示側が行う）
  * @param author       段階開示済みの投稿者識別
  * @param scope        所属スコープ（チーム / 組織）
  * @param publishedAt  公開日時

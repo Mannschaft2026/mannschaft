@@ -29,9 +29,9 @@
 | I2 | `README.md` のインフラ構成 | `README.md`: EC2、S3 + CloudFront、Lambda | Terraform: ECS、RDS、R2、Cloudflare Tunnel | 是正（R7 の P11 と併せて） |
 | I3 | SSR のときに BE を呼ぶ先 | `docs/security/03_security_headers_and_csp.md`: コンテナの内部名 | Terraform: 公開ドメイン経由 | 上奏。R7 の P6 の論点 |
 | I4 | 公開用の API の基点 | `docs/operations/PRODUCTION_SETUP.md`: 別ドメインの例 | Terraform、`docs/security/03_security_headers_and_csp.md`: 空文字（同一オリジン） | 是正 |
-| I5 | **BE の公開パスと Cloudflare の振り分け** | Cloudflare が BE へ流すのは `/api/` と `/ws` で始まるパスだけ（`infra/terraform/modules/edge/main.tf`） | BE は `/billing/checkout/success`・`/billing/checkout/cancel`・`/billing/portal/return`・`/billing/payment-action/return`（決済からの戻り先）と `/incoming/*`（外部 Webhook の受け口）を、その外に持つ（`config/SecurityConfig.java`） | **起票済み**（台帳 CMP-261117-1220）。このまま本番を構築すると、決済後の戻りと外部 Webhook が BE に届かない疑いがある。案の比較は R7 の P7 |
+| I5 | **BE の公開パスと Cloudflare の振り分け** | Cloudflare が BE へ流すのは `/api/` と `/ws` で始まるパスだけ（`infra/terraform/modules/edge/main.tf`） | BE は `/billing/checkout/success`・`/billing/checkout/cancel`・`/billing/portal/return`・`/billing/payment-action/return`（決済からの戻り先）を、その外に持つ（`config/SecurityConfig.java`）。外部 Webhook の受け口 `/incoming/*` は 2026-12-29 に `/api/v1/webhooks/incoming/*` へ移した（CMP-261225-1346） | **起票済み**（台帳 CMP-261117-1220）。このまま本番を構築すると、決済後の戻りが BE に届かない疑いがある。案の比較は R7 の P7 |
 | I6 | Tunnel の記述 | `docs/architecture/websocket_external_broker_valkey.md`:「IaC・docs に Tunnel の記述は皆無」 | `infra/terraform/modules/edge/main.tf`、`infra/README.md` に記述がある | 是正 |
-| I7 | Spring Boot の版 | `README.md`: 3.3.x | ビルド設定: 3.5.13 | 是正 |
+| I7 | Spring Boot の版 | `README.md`: 3.3.x | ビルド設定: 3.5.13（棚卸し時点。CMP-261225-2113 で 3.5.16 に上げた） | 是正済み（CMP-261225-2113 で README を 3.5.16 に揃えた） |
 | I8 | 依存の自動更新 | `docs/security/04_dependency_and_supply_chain.md`: Dependabot | リポジトリには `.github/dependabot.yml` と `renovate.json` の両方がある | 上奏 |
 | I9 | デプロイの認証 | 方針: OIDC。ロールは Terraform に定義済み（AWS 上の作成状況は未確認） | `backend-deploy.yml`、`frontend-deploy.yml`: 長期キー | 上奏。切り替えの計画は R7 の P5 |
 

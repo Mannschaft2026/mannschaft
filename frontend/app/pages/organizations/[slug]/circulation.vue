@@ -8,7 +8,8 @@ const orgSlug = String(route.params.slug)
 const { isAdminOrDeputy, canManageConfirmable, loadPermissions } = useRoleAccess('organization', orgSlug)
 
 const loading = ref(true)
-const listRef = ref<{ refresh: () => void } | null>(null)
+const listRef = ref<{ refresh: () => void, showDrafts: () => void } | null>(null)
+const createVisible = ref(false)
 const detailVisible = ref(false)
 const selectedDocumentId = ref<number | null>(null)
 const selectedScopeId = ref('')
@@ -39,7 +40,7 @@ onMounted(async () => {
       current-feature="circulation"
       :target-path="`/organizations/${orgSlug}/settings/confirmable-notifications`"
     />
-    <CirculationList ref="listRef" scope-type="ORGANIZATION" :scope-id="orgSlug" :can-manage="isAdminOrDeputy" @select="onSelect" />
+    <CirculationList ref="listRef" scope-type="ORGANIZATION" :scope-id="orgSlug" :can-manage="isAdminOrDeputy" @select="onSelect" @create="createVisible = true" />
     <CirculationDetailModal
       v-model:visible="detailVisible"
       :document-id="selectedDocumentId"
@@ -48,6 +49,13 @@ onMounted(async () => {
       :scope-slug="orgSlug"
       :can-manage="isAdminOrDeputy"
       @stamped="listRef?.refresh()"
+    />
+    <CirculationCreateModal
+      v-model:visible="createVisible"
+      scope-type="organization"
+      :scope-slug="orgSlug"
+      @created="listRef?.refresh()"
+      @draft-saved="listRef?.showDrafts()"
     />
   </div>
 </template>

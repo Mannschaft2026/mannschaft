@@ -1,6 +1,7 @@
 package com.mannschaft.app.webhook.entity;
 
 import com.mannschaft.app.common.BaseEntity;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.webhook.ApiKeyScopePermission;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -15,6 +16,7 @@ import lombok.NoArgsConstructor;
 import lombok.experimental.SuperBuilder;
 import org.hibernate.annotations.SQLRestriction;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 
 /**
@@ -57,6 +59,7 @@ public class ApiKeyEntity extends BaseEntity {
     @Builder.Default
     private int rateLimitPerHour = 1000;
 
+    /** 利用者が選んだ期限の日（0時で保存する）。その日の終わりまで有効なので、時刻ではなく日付で比べる。 */
     private LocalDateTime expiresAt;
 
     private LocalDateTime lastUsedAt;
@@ -88,10 +91,15 @@ public class ApiKeyEntity extends BaseEntity {
     }
 
     /**
-     * 有効期限切れかどうかを返す。
+     * 有効期限切れかどうかを返す。期限の日のうちは有効。
      */
     public boolean isExpired() {
-        return expiresAt != null && expiresAt.isBefore(LocalDateTime.now());
+        return expiresAt != null && isPast(expiresAt.toLocalDate());
+    }
+
+    /** 日本時間の今日より前の日付かどうかを返す。 */
+    public static boolean isPast(LocalDate date) {
+        return date.isBefore(LocalDate.now(UserZoneLocalDateTimeParser.SERVER_ZONE));
     }
 
     /**

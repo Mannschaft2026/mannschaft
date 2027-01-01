@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type {
   TournamentDivision,
   TournamentParticipant,
@@ -14,7 +15,7 @@ import {
 
 definePageMeta({ layout: 'organization', middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const route = useRoute()
 const orgId = String(route.params.slug)
 const tId = Number(route.params.tId)
@@ -413,9 +414,9 @@ onMounted(async () => {
         <div class="mt-1 flex flex-wrap items-center gap-3 text-sm text-surface-500">
           <span v-if="tournament.content?.season">{{ tournament.content.season }}</span>
           <span v-if="tournament.content?.startDate || tournament.content?.endDate">
-            <template v-if="tournament.content?.startDate">{{ tournament.content.startDate }}</template>
+            <template v-if="tournament.content?.startDate">{{ formatNumericLocalDate(tournament.content.startDate, locale) }}</template>
             <template v-if="tournament.content?.startDate && tournament.content?.endDate">〜</template>
-            <template v-if="tournament.content?.endDate">{{ tournament.content.endDate }}</template>
+            <template v-if="tournament.content?.endDate">{{ formatNumericLocalDate(tournament.content.endDate, locale) }}</template>
           </span>
         </div>
         <p v-if="tournament.content?.description" class="mt-2 text-sm text-surface-600">

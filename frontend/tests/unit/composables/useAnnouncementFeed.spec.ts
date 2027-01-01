@@ -198,6 +198,7 @@ describe('useAnnouncementFeed — markAsReadBeforeOpen（#2495）', () => {
     expect(canOpen).toBe(true)
     expect(mockFetch).toHaveBeenLastCalledWith('/api/v1/teams/my-team/announcements/7/read', {
       method: 'POST',
+      userInitiated: false,
     })
     expect(feedApi.feed.value).toHaveLength(1)
     expect(feedApi.feed.value[0]!.isRead).toBe(true)

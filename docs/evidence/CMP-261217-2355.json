@@ -1,0 +1,265 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261217-2355",
+  "scope": "app",
+  "implementation": {
+    "pr": 6963,
+    "sha": "fe7bc0d6bb23172ac0fe2093ae88752e86ee83c4",
+    "note": "陣 A4-7 の実装 PR は複数（T0 #6006・T3a #6014・T6 #6222・T2 #6223・T1 #6235・T4 #6242・T8b #6281・T5 #6330・T8a #6594・T3b＋T11 #6630・T10 #6701・T9 #6697・T12 #6794・T13 #6826・T14 #6831・実機 E2E #6823・T15 #6963）。証拠の形式が実装 PR を 1 本しか持てないため、最終の T15 #6963 を実装 PR とし、ほかは implementationLineage に記録する（ゲートが照合するのは #6963 だけ）。main 上の squash commit は 9497f20cb0523715ae73491b25fc33d2f7c6c77c"
+  },
+  "implementationLineage": {
+    "note": "マージ順。台帳の起票・残件・既知の限界の起票（#5989・#6004・#6703・#6738）は実装ではないので含めない",
+    "prs": [
+      6006,
+      6014,
+      6222,
+      6223,
+      6235,
+      6242,
+      6281,
+      6330,
+      6594,
+      6630,
+      6701,
+      6697,
+      6794,
+      6826,
+      6831,
+      6823,
+      6963
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-A47-1",
+      "description": "表示版（X-Extended-Scope-View）: 対象の GET は開閉を応答ヘッダで返し、保存は要求ヘッダと照合して食い違えば 409 FEATURE_GATE_002、形式不正は 400 FEATURE_GATE_003、権限グループの更新はヘッダ必須（T0・T3b＋T11・T8b）",
+      "tests": [
+        {
+          "name": "ExtendedScopeViewIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/featuregate/ExtendedScopeViewIT.java"
+        },
+        {
+          "name": "PermissionGroupScopeViewIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/PermissionGroupScopeViewIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-A47-2",
+      "description": "機能設定（チーム・組織）: 閉鎖中は範囲外モジュールを一覧から除き、有効化・無効化とも 403 FEATURE_GATE_001 で DB 不変。開放中は従来どおり（T1）",
+      "tests": [
+        {
+          "name": "ModuleExtendedScopeClosureIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/template/ModuleExtendedScopeClosureIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-A47-3",
+      "description": "通知設定: 閉鎖中は範囲外の通知種別を返さず、含む更新は 403（T2）",
+      "tests": [
+        {
+          "name": "NotificationTypePreferenceClosureIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/NotificationTypePreferenceClosureIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-A47-4",
+      "description": "権限グループ・権限カタログ: 閉鎖中は範囲外の名前を返さず、範囲外を含む作成・複製・新規割当・対象ロール変更は 403。保存済みの紐付けは残す。管理用の単件割当・解除は指定した 1 件だけの差分操作（T3a・T3b・T8a）",
+      "tests": [
+        {
+          "name": "PermissionGroupClosureIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/PermissionGroupClosureIT.java"
+        },
+        {
+          "name": "AdminPermissionGroupSingleAssignIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/admin/AdminPermissionGroupSingleAssignIT.java"
+        },
+        {
+          "name": "PermissionExtendedScopeUsageGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/role/PermissionExtendedScopeUsageGuardTest.java"
+        },
+        {
+          "name": "admin の権限グループ画面の閉鎖（permission-groups.closure.spec.ts）",
+          "evidence": "frontend/tests/unit/pages/admin/permission-groups.closure.spec.ts"
+        },
+        {
+          "name": "チームの権限グループ画面の閉鎖",
+          "evidence": "frontend/tests/unit/pages/teams/permission-groups.closure.spec.ts"
+        },
+        {
+          "name": "組織の権限グループ画面の閉鎖",
+          "evidence": "frontend/tests/unit/pages/organizations/permission-groups.closure.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-A47-5",
+      "description": "一般機能の表示設定: 閉鎖中は範囲外キーを応答から除き、含む PUT は 403（SYSTEM_ADMIN も）（T4）",
+      "tests": [
+        {
+          "name": "ScopeFeatureDisplayClosureIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/template/ScopeFeatureDisplayClosureIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-A47-6",
+      "description": "ご利用ガイド・ダッシュボード・チーム基本情報: 閉鎖中・未取得・取得失敗では有料の札・料金の Q&A・プランへの導線・容量の問いと使用量 API・容量カード・予約の補足・札立ての注記を出さず、開放中は従来どおり（T5・T8b・T15）",
+      "tests": [
+        {
+          "name": "ScopeGuideContent.closure.spec.ts",
+          "evidence": "frontend/app/components/ScopeGuideContent.closure.spec.ts"
+        },
+        {
+          "name": "DashboardStorageSummary.spec.ts",
+          "evidence": "frontend/app/components/dashboard/DashboardStorageSummary.spec.ts"
+        },
+        {
+          "name": "TeamDetailInfo.closure.spec.ts",
+          "evidence": "frontend/app/components/team/TeamDetailInfo.closure.spec.ts"
+        },
+        {
+          "name": "scope-guide-closed-wording.spec.ts",
+          "evidence": "frontend/tests/unit/i18n/scope-guide-closed-wording.spec.ts"
+        },
+        {
+          "name": "設定ハブ（pages/settings/index.spec.ts）",
+          "evidence": "frontend/app/pages/settings/index.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-A47-7",
+      "description": "範囲外ルート: 組織の翻訳管理と設定のストレージ画面は範囲外ルートとして閉じ、閉鎖中は直打ちで閉鎖の表示、入口も出さない。モック巡回で開放・閉鎖・取得失敗・「BE は開放・FE は失敗」を固定（T6・T10・T15）",
+      "tests": [
+        {
+          "name": "モック巡回 early-release-closed-links-patrol.spec.ts",
+          "evidence": "frontend/tests/e2e/early-release-closed-links-patrol.spec.ts"
+        },
+        {
+          "name": "scope-admin-closed-links.spec.ts",
+          "evidence": "frontend/tests/unit/components/scope-admin-closed-links.spec.ts"
+        },
+        {
+          "name": "test_page_inventory.py",
+          "evidence": "docs/features/early_release/scripts/test_page_inventory.py"
+        }
+      ]
+    },
+    {
+      "id": "AC-A47-8",
+      "description": "範囲外の言及の番人: 範囲内ページから届く範囲外の語・動的キー・BE 印漏れ・権限名参照を凍結台帳と完全一致させる。閉鎖中も出ていた文言は閉鎖用に差し替える（T9・T12・T13・T15）",
+      "tests": [
+        {
+          "name": "test_scope_out_mentions.py",
+          "evidence": "docs/features/early_release/scripts/test_scope_out_mentions.py"
+        },
+        {
+          "name": "凍結台帳 scope-out-mentions.tsv（scope_out_mentions.py --check）",
+          "evidence": "docs/features/early_release/scope-out-mentions.tsv"
+        }
+      ]
+    },
+    {
+      "id": "AC-A47-9",
+      "description": "横断検索: 閉鎖中は範囲外の種別 FILE を結果・件数・typeCounts・サジェストから外し（type=FILE は 0 件）、FE は開放が確かめられたときだけ「ファイル」のタブ・結果カードを出す（T14）",
+      "tests": [
+        {
+          "name": "SearchTypeExtendedScopeTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/SearchTypeExtendedScopeTest.java"
+        },
+        {
+          "name": "GlobalSearchFileVisibilityIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/GlobalSearchFileVisibilityIT.java"
+        },
+        {
+          "name": "検索画面の開閉の追従（view-sync.spec.ts）",
+          "evidence": "frontend/tests/unit/pages/search/view-sync.spec.ts"
+        },
+        {
+          "name": "検索画面の状態（state-machine.spec.ts）",
+          "evidence": "frontend/tests/unit/pages/search/state-machine.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-A47-10",
+      "description": "実機（実 BE・実 FE・実ブラウザ・モックなし）: 管理者・一般メンバー・他テナント・未ログイン × 閉鎖・開放で、上記の画面に範囲外の表示が出ず、直送は拒否され、開放中は従来どおり出る。アリシゼーションの確定不備 2 件は T15 で是正し、T15 の実機確認も全ロール・閉鎖／開放で合格",
+      "tests": [
+        {
+          "name": "実機 E2E（cmp-261217-2355-a4-7-admin-closure.real.spec.ts 23 件緑・直列 5 回 115 件緑、dashboard-storage 2 件緑）",
+          "evidence": "docs/evidence/CMP-261217-2355-real.md"
+        },
+        {
+          "name": "アリシゼーション（住民 4 体）と T15 の実機確認",
+          "evidence": "docs/evidence/CMP-261217-2355-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52787072599,
+      "note": "実装 PR #6963 head fe7bc0d に対する Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 52787072522,
+      "note": "PR #6963: Frontend — CI (PR Check) success"
+    },
+    {
+      "runId": 52787072712,
+      "note": "PR #6963: Frontend — E2E (PR Check) success"
+    },
+    {
+      "runId": 52787072634,
+      "note": "PR #6963: PR 軽量検査 success（scope_out_mentions.py --check を含む）"
+    },
+    {
+      "runId": 52787072635,
+      "note": "PR #6963: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 52787072560,
+      "note": "PR #6963: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 52787072591,
+      "note": "PR #6963: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 52787072502,
+      "note": "PR #6963: Lighthouse CI success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6963",
+      "note": "T14 #6831 と実機 E2E #6823 は Codex 検分を 5 回で、T9 #6697 は 11 回で打ち切り、最後の直しは未検分（2026-12-29 マスター裁可「検分は最大 5 回まで」。T9 の既知の限界は CMP-261229-1232 に起票済み）。詳細は docs/evidence/CMP-261217-2355-real.md の「検分の打ち切り」"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-2355-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-2355-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "ALIC-A47-1: 閉鎖中もご利用ガイドに「ストレージの上限は？」と使用量の導線が出て、設定のストレージ画面 /settings/storage と設定一覧の入口も残っていた",
+      "test": "ScopeGuideContent.closure.spec.ts・pages/settings/index.spec.ts・DashboardStorageSummary.spec.ts・scope-guide-closed-wording.spec.ts・test_page_inventory.py",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6963",
+      "greenEvidence": "frontend/app/components/ScopeGuideContent.closure.spec.ts"
+    },
+    {
+      "description": "ALIC-A47-2: 閉鎖中もチーム基本情報の所在地の注記に範囲外の募集の語「札立て」が出ていた（番人の範囲外の語に「札立て」が無く取りこぼしていた）",
+      "test": "TeamDetailInfo.closure.spec.ts・test_scope_out_mentions.py（test_札立ても募集の言及として拾う）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/6963",
+      "greenEvidence": "frontend/app/components/team/TeamDetailInfo.closure.spec.ts"
+    }
+  ]
+}

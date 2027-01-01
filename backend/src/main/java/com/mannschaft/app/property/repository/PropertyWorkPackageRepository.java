@@ -1,7 +1,6 @@
 package com.mannschaft.app.property.repository;
 
-import com.mannschaft.app.property.WorkPackageStatus;
-import com.mannschaft.app.property.WorkType;
+import com.mannschaft.app.property.WorkPackageVisibility;
 import com.mannschaft.app.property.entity.PropertyWorkPackageEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -11,6 +10,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDate;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -32,18 +32,6 @@ public interface PropertyWorkPackageRepository
      */
     Page<PropertyWorkPackageEntity> findByScopeTypeAndScopeIdAndDeletedAtIsNull(
             String scopeType, Long scopeId, Pageable pageable);
-
-    /**
-     * スコープ × ステータスでフィルタする。
-     */
-    Page<PropertyWorkPackageEntity> findByScopeTypeAndScopeIdAndStatusAndDeletedAtIsNull(
-            String scopeType, Long scopeId, WorkPackageStatus status, Pageable pageable);
-
-    /**
-     * スコープ × 工事種別でフィルタする。
-     */
-    Page<PropertyWorkPackageEntity> findByScopeTypeAndScopeIdAndWorkTypeAndDeletedAtIsNull(
-            String scopeType, Long scopeId, WorkType workType, Pageable pageable);
 
     /**
      * 居室別履歴。
@@ -125,11 +113,13 @@ public interface PropertyWorkPackageRepository
               AND p.deletedAt IS NULL
               AND p.category IS NOT NULL
               AND p.createdAt >= :since
+              AND p.visibility IN :visibilities
             GROUP BY p.category
             ORDER BY COUNT(p) DESC
             """)
     List<Object[]> aggregateCategoriesSince(
             @Param("scopeType") String scopeType,
             @Param("scopeId") Long scopeId,
-            @Param("since") java.time.LocalDateTime since);
+            @Param("since") java.time.LocalDateTime since,
+            @Param("visibilities") Collection<WorkPackageVisibility> visibilities);
 }

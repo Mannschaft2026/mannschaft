@@ -84,7 +84,11 @@ class PatrolResourcesTest {
     }
 
     private static PatrolRow row(String path) {
-        return new PatrolRow("GET", path, "x.Y#z", "SCOPE_MEMBER", "PATH", "X", "r");
+        return row("GET", path);
+    }
+
+    private static PatrolRow row(String method, String path) {
+        return new PatrolRow(method, path, "x.Y#z", "SCOPE_MEMBER", "PATH", "X", "r");
     }
 
     private PatrolResources build(NoopTx tx, FakeRecorder rec, List<Spec> specs) {
@@ -153,6 +157,26 @@ class PatrolResourcesTest {
         assertThat(res.valueFor(row("/api/v1/surveys/{surveyId}"), "surveyId", "surveys", real)).isEmpty();
         assertThat(res.valueFor(row("/api/v1/something/{unknown}"), "unknown", "something", real)).isEmpty();
         assertThat(res.valueFor(row("/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}"), "surveyId", "surveys", real)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("アンケートの更新（PATCH）は下書きを引き（公開後は 409 SURVEY_004）、参照・締切・子の操作は公開済みを引く（CMP-261230-1144）")
+    void アンケートの更新だけ下書きを引く() {
+        PatrolResources res = build(new NoopTx(), new FakeRecorder(), List.of(
+                new Spec(PatrolResourceKind.SURVEY, EnumSet.of(Holder.TEAM), c -> Made.ofId(41, c.admin())),
+                new Spec(PatrolResourceKind.SURVEY_DRAFT, EnumSet.of(Holder.TEAM), c -> Made.ofId(42, c.admin()))));
+        UrlSpec real = UrlSpec.real();
+        String one = "/api/v1/{scopeType}/{scopeId}/surveys/{surveyId}";
+        assertThat(res.valueFor(row("PATCH", one), "surveyId", "surveys", real)).contains("42");
+        assertThat(PatrolResourceValues.kindFor(row("PATCH", one), "surveyId")).contains(PatrolResourceKind.SURVEY_DRAFT);
+        for (PatrolRow published : List.of(row("GET", one), row("DELETE", one), row("POST", one + "/close"),
+                row("POST", one + "/questions"), row("GET", one + "/respondents"))) {
+            assertThat(res.valueFor(published, "surveyId", "surveys", real)).as(published.key()).contains("41");
+            assertThat(PatrolResourceValues.kindFor(published, "surveyId")).as(published.key()).contains(PatrolResourceKind.SURVEY);
+        }
+        assertThat(res.valueFor(row("POST", one + "/publish"), "surveyId", "surveys", real)).contains("42");
+        // 子資源の存在秘匿の比較は公開済みのまま（下書きは他人には不在扱いで、公開済みに残る応答差が見えなくなる）
+        assertThat(res.privateValueFor(row("PATCH", one), "surveyId", "surveys", real)).contains("41");
     }
 
     @Test

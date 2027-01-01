@@ -109,7 +109,7 @@ class BlogPostDirectWriteScopeManagerIT extends AbstractMySqlIntegrationTest {
     /** 記事 ID を受ける書込系（書込の門を通る経路）。 */
     enum Op {
         PUT(200), DELETE(204), PUBLISH(200), AUTO_SAVE(200), DUPLICATE(201), RESTORE(200),
-        PREVIEW_TOKEN_ISSUE(200), PREVIEW_TOKEN_REVOKE(204), EDIT_SOURCE(200),
+        PREVIEW_TOKEN_ISSUE(200), PREVIEW_TOKEN_REVOKE(200), EDIT_SOURCE(200),
         /** public-visible も書込の門と同じ（閲覧できて書けないときの 403 は PUBLIC_011）。 */
         PUBLIC_VISIBLE(200, "PUBLIC_011");
 

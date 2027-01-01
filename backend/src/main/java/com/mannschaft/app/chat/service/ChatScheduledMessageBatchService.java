@@ -1,10 +1,9 @@
 package com.mannschaft.app.chat.service;
 
 import com.mannschaft.app.admin.batch.BatchEndpoint;
-import com.mannschaft.app.chat.ChatMapper;
 import com.mannschaft.app.chat.dto.MessageResponse;
-import com.mannschaft.app.chat.entity.ChatMessageEntity;
 import com.mannschaft.app.chat.repository.ChatMessageRepository;
+import com.mannschaft.app.chat.repository.ChatMessageRepository.ScheduledMessageCandidate;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
@@ -13,7 +12,6 @@ import lombok.extern.slf4j.Slf4j;
 import net.javacrumbs.shedlock.spring.annotation.SchedulerLock;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashSet;
@@ -36,8 +34,7 @@ public class ChatScheduledMessageBatchService {
     private static final String DEFAULT_SENDER_DISPLAY_NAME = "ユーザー";
 
     private final ChatMessageRepository messageRepository;
-    private final ChatMessagePublisher publisher;
-    private final ChatMapper chatMapper;
+    private final ChatScheduledMessageDispatchService dispatchService;
     /**
      * 配信メッセージに送信者の表示名・アバターを付与するために使用。
      * auth ドメインの UserEntity/UserRepository を直接参照せず、common の {@link NameResolverService} に委譲する
@@ -53,16 +50,13 @@ public class ChatScheduledMessageBatchService {
     // 配信時刻が集中した場合を見込み間隔の 5 倍を上限とする（間隔と同値にすると 1 回の超過で即座に二重配信になるため）
     // 。
     @SchedulerLock(name = "chatScheduledMessageDispatch", lockAtLeastFor = "PT10S", lockAtMostFor = "PT5M")
-    @Transactional
     public void processScheduledMessages() {
         LocalDateTime now = LocalDateTime.now();
-        List<ChatMessageEntity> pending = messageRepository.findPendingScheduledMessages(now);
+        List<ScheduledMessageCandidate> pending = messageRepository.findPendingScheduledCandidates(now);
 
         if (pending.isEmpty()) {
             return;
         }
-
-        log.info("[ChatScheduledMessageBatch] 配信開始: 対象={}件", pending.size());
 
         // N+1 回避: 配信対象全件の senderId を集約し、表示名・アバターを各 1 クエリで一括解決
         Map<Long, MessageResponse.SenderDto> senders = resolveSenders(pending);
@@ -70,33 +64,31 @@ public class ChatScheduledMessageBatchService {
         int successCount = 0;
         int failCount = 0;
 
-        for (ChatMessageEntity message : pending) {
+        for (ScheduledMessageCandidate candidate : pending) {
             try {
-                MessageResponse response = chatMapper.toMessageResponseWithDetails(
-                        message, List.of(), List.of(), senderDtoOf(message.getSenderId(), senders));
-                publisher.publishCreated(message.getChannelId(), response);
-
-                message.markScheduledSent(now);
-                messageRepository.save(message);
-
-                successCount++;
+                if (dispatchService.dispatch(candidate.getId(), candidate.getChannelId(), now,
+                        senderDtoOf(candidate.getSenderId(), senders))) {
+                    successCount++;
+                }
             } catch (Exception e) {
                 failCount++;
                 log.error("[ChatScheduledMessageBatch] 配信失敗: messageId={}, channelId={}",
-                        message.getId(), message.getChannelId(), e);
+                        candidate.getId(), candidate.getChannelId(), e);
             }
         }
 
-        log.info("[ChatScheduledMessageBatch] 完了: 成功={}件, 失敗={}件", successCount, failCount);
+        if (successCount > 0 || failCount > 0) {
+            log.info("[ChatScheduledMessageBatch] 完了: 成功={}件, 失敗={}件", successCount, failCount);
+        }
     }
 
     /**
      * 配信対象メッセージ群の送信者表示情報を一括解決する。
      * common の {@link NameResolverService} に委譲し、表示名・アバターをそれぞれ 1 クエリで取得する。
      */
-    private Map<Long, MessageResponse.SenderDto> resolveSenders(List<ChatMessageEntity> messages) {
+    private Map<Long, MessageResponse.SenderDto> resolveSenders(List<ScheduledMessageCandidate> messages) {
         Set<Long> ids = new LinkedHashSet<>();
-        for (ChatMessageEntity message : messages) {
+        for (ScheduledMessageCandidate message : messages) {
             if (message.getSenderId() != null) {
                 ids.add(message.getSenderId());
             }

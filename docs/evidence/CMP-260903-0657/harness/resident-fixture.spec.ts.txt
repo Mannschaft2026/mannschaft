@@ -1,0 +1,45 @@
+import { test, expect } from '../../../frontend/node_modules/@playwright/test/index.mjs'
+import { writeFileSync } from 'node:fs'
+import path from 'node:path'
+import { createActor, createTeam, joinAsMember, must, RUN, type Actor } from '../../../frontend/tests/e2e/real/helpers/n1p1-world'
+
+const file = (name: string) => path.resolve(__dirname, name)
+type Scope = { slug: string; numericId: number; name: string }
+type Group = { admin: Actor; member: Actor; team: Scope; scheduleId?: number; slotId?: number }
+const actors: Actor[] = []
+const groups: Group[] = []
+const ledger = file('resident-assets.private.json')
+function journal() { writeFileSync(file('resident-world.private.json'), JSON.stringify({ sourceHead: '1181398b169991e1c1656673b615b32f1a21799b', runId: RUN, actors, groups, ledger }, null, 2)) }
+
+test('Root指示のfresh3専用fixtureを独立準備する', async () => {
+  test.setTimeout(480_000)
+  expect(process.env.N1P1_MYSQL_CONTAINER).toBe('cmp0653-real-261230-mysql')
+  expect(process.env.N1P1_MYSQL_DATABASE).toBe('cmp0653_real_261230')
+  expect(process.env.N1P1_VALKEY_CONTAINER).toBe('cmp0653-real-261230-valkey')
+  const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Tokyo' }).format(new Date())
+  for (let n=1; n<=3; n++) {
+    const admin = await createActor(`cmp0657fresh${n}admin`); actors.push(admin); journal()
+    const member = await createActor(`cmp0657fresh${n}member`); actors.push(member); journal()
+    const team = await createTeam(admin, `cmp0657fresh${n}${RUN}`, 'PUBLIC', ledger)
+    const group: Group = { admin, member, team }; groups.push(group); journal()
+    await joinAsMember('teams', admin, team.slug, member)
+    const schedule = await must(admin, 'POST', `/api/v1/shifts/schedules?teamId=${team.numericId}`, { title: `cmp0657住民${n}${RUN}`, startDate: date, endDate: date })
+    group.scheduleId = Number(schedule.data.id); journal()
+    const slot = await must(admin, 'POST', `/api/v1/shifts/schedules/${group.scheduleId}/slots`, { slotDate: date, startTime: '17:00:00', endTime: '18:00:00', requiredCount: 1 })
+    group.slotId = Number(slot.data.id); journal()
+    if (n<3) {
+      await must(admin, 'PATCH', `/api/v1/shifts/slots/${group.slotId}/assignments`, { addUserIds: [n === 1 ? member.id : admin.id], slotVersion: slot.data.version })
+      for (const status of ['COLLECTING','ADJUSTING','PUBLISHED']) await must(admin, 'POST', `/api/v1/shifts/schedules/${group.scheduleId}/transition?status=${status}`)
+      if (n === 2) await must(admin, 'POST', '/api/v1/shifts/swap-requests', { slotId: group.slotId, openCall: true, reason: '合成データの交代依頼' })
+    } else {
+      await must(admin, 'POST', `/api/v1/shifts/schedules/${group.scheduleId}/transition?status=COLLECTING`)
+      await must(member, 'POST', '/api/v1/shifts/requests', { scheduleId: group.scheduleId, slotId: group.slotId, slotDate: date, preference: 'AVAILABLE' })
+      await must(admin, 'POST', `/api/v1/shifts/schedules/${group.scheduleId}/transition?status=ADJUSTING`)
+    }
+    const actor = n === 3 ? admin : member
+    const startUrl = n === 1 ? '/my/shift' : n === 2 ? `/teams/${team.slug}/shifts?tab=swaps` : `/teams/${team.slug}/shifts/${group.scheduleId}/board`
+    const goal = n === 1 ? '自分の勤務の交代を頼みたい' : n === 2 ? '届いた交代依頼を確認して処理したい' : 'チームの割当を見直したい'
+    writeFileSync(file(`resident${n}.private.json`), JSON.stringify({ residentId: n, sourceHead: '1181398b169991e1c1656673b615b32f1a21799b', actor, FE: 'http://localhost:13083', BE: 'http://localhost:18083', teamSlug: team.slug, startUrl, goal }, null, 2))
+  }
+  writeFileSync(file('resident-retention.json'), JSON.stringify({ owner: 'cmp0657_followup_plan_261230', purpose: 'Rootのfresh3独立探索', state: 'prepared-not-explored', sourceHead: '1181398b169991e1c1656673b615b32f1a21799b', actorIds: actors.map(a=>a.id), teamIds: groups.map(g=>g.team.numericId), scheduleIds: groups.map(g=>g.scheduleId), cleanupTrigger: '3住民探索とRoot確認終了後、当担当が合成所有IDだけ後始末。flags/runtimeは環境owner', journal: 'resident-world.private.json' }, null, 2))
+})

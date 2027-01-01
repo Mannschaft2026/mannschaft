@@ -11,6 +11,7 @@ import type {
   CirculationRecipient,
   CirculationAttachmentPresignRequest,
   CirculationAttachmentPresignResponse,
+  CreateAttachmentRequest,
 } from '~/types/circulation'
 
 export function useCirculationApi() {
@@ -119,11 +120,16 @@ export function useCirculationApi() {
     )
   }
 
-  async function createAttachment(documentId: number, body: Record<string, unknown>) {
+  async function createAttachment(documentId: number, body: CreateAttachmentRequest) {
     return api<{ data: CirculationAttachment }>(`/api/v1/circulations/${documentId}/attachments`, {
       method: 'POST',
       body,
     })
+  }
+
+  /** 添付を削除する（BE: DRAFT のみ・作成者かスコープの管理者）。 */
+  async function deleteAttachment(documentId: number, attachmentId: number) {
+    return api(`/api/v1/circulations/${documentId}/attachments/${attachmentId}`, { method: 'DELETE' })
   }
 
   /**
@@ -198,6 +204,7 @@ export function useCirculationApi() {
     getAttachments,
     getCirculationAttachmentDownloadUrl,
     createAttachment,
+    deleteAttachment,
     presignAttachmentUpload,
     getComments,
     createComment,

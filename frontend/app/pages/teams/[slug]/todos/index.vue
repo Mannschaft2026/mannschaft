@@ -41,7 +41,7 @@ onMounted(() => loadPermissions())
       ref="listRef"
       scope-type="team"
       :scope-id="teamSlug"
-      :can-edit="isAdminOrDeputy"
+      :is-admin-or-deputy="isAdminOrDeputy"
       :can-delete="isAdmin"
       @edit="onEdit"
     />

@@ -533,7 +533,12 @@ test('チーム: 機能設定でオンにすると、一般メンバーがメニ
     await expect(supporter.getByRole('button').filter({ hasText: `${mark} open` })).toBeVisible({ timeout: 60_000 })
     for (const title of [`${mark} draft`, `${mark} admin`]) await expect(supporter.getByText(title)).toHaveCount(0)
     await expect(named(supporter, messages('ja', 'kb').common!.new_page!)).toHaveCount(0)
-    await expect(supporter.getByTestId('scope-sidebar-toggle')).toHaveCount(0)
+    // CMP-261226-0029: サポーターのメニューに出るのは安否確認だけ（ナレッジベースの項目は出さない）。安否確認が無効なら空の案内を出す
+    await supporter.getByTestId('scope-sidebar-toggle').click()
+    const supporterMenu = supporter.locator('.p-drawer nav')
+    await expect(supporterMenu.locator('a').or(supporterMenu.getByTestId('scope-sidebar-empty'))).toHaveCount(1, { timeout: 60_000 })
+    await expect(supporterMenu.locator(`a:not([href="/teams/${slug}/safety"])`)).toHaveCount(0)
+    await supporter.keyboard.press('Escape')
     for (const id of hidden) expect((await supporter.request.get(`${base}/pages/${id}`)).status()).toBe(403)
     expect((await supporter.request.post(`${base}/pages`, { data: { title: `${mark} x` } })).status()).toBe(403)
     expect((await supporter.request.patch(`${base}/pages/${shown}`, { data: { title: `${mark} y`, version: 1 } })).status()).toBe(403)

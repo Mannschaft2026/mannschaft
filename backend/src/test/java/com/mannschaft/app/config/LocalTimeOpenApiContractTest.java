@@ -3,6 +3,8 @@ package com.mannschaft.app.config;
 import com.mannschaft.app.reservation.controller.ReservationBusinessHourController;
 import com.mannschaft.app.reservation.controller.ReservationRecurringBlockedTimeController;
 import com.mannschaft.app.reservation.controller.TeamEmergencyClosureController;
+import io.swagger.v3.oas.models.media.JsonSchema;
+import io.swagger.v3.oas.models.media.Schema;
 import io.swagger.v3.oas.models.media.StringSchema;
 import io.swagger.v3.oas.models.parameters.Parameter;
 import org.junit.jupiter.api.Test;
@@ -49,6 +51,37 @@ class LocalTimeOpenApiContractTest {
             }
         }
         assertThat(count).isEqualTo(6);
+    }
+
+    /**
+     * springdoc 2.8.17（swagger-core 2.2.47）の OpenAPI 3.1 生成では、引数のスキーマは type ではなく
+     * types（JSON Schema の型集合）に "string" を持つ。type だけを見ると date-time が付かず、
+     * docs/openapi.json の 6 つの時刻クエリから format が落ちた（CMP-261225-2113 で判明）。
+     */
+    @Test
+    void OpenAPI31形式のstring型にもdateTime形式を付ける() throws Exception {
+        Method method = endpoints().findFirst().orElseThrow();
+        int index = -1;
+        for (int i = 0; i < method.getParameterCount(); i++) {
+            MethodParameter candidate = new MethodParameter(method, i);
+            if (candidate.getParameterType() == LocalTime.class && candidate.hasParameterAnnotation(RequestParam.class)) {
+                index = i;
+                break;
+            }
+        }
+        assertThat(index).isNotNegative();
+        Schema<Object> schema = new JsonSchema();
+        schema.setTypes(new java.util.LinkedHashSet<>(List.of("string")));
+        Parameter result = customize(new Parameter().in("query").schema(schema), new MethodParameter(method, index));
+        assertThat(result.getSchema().getFormat()).isEqualTo("date-time");
+    }
+
+    @Test
+    void OpenAPI31形式でもstring以外の型は変更しない() throws Exception {
+        Schema<Object> schema = new JsonSchema();
+        schema.setTypes(new java.util.LinkedHashSet<>(List.of("integer")));
+        Parameter result = customize(new Parameter().in("query").schema(schema), new MethodParameter(fixture(), 0));
+        assertThat(result.getSchema().getFormat()).isNull();
     }
 
     @ParameterizedTest

@@ -14,5 +14,8 @@ public interface ServiceRecordValueRepository extends JpaRepository<ServiceRecor
 
     List<ServiceRecordValueEntity> findByServiceRecordIdIn(List<Long> serviceRecordIds);
 
+    /** 複数の記録の値をまとめて引く（登録順）。 */
+    List<ServiceRecordValueEntity> findByServiceRecordIdInOrderByIdAsc(List<Long> serviceRecordIds);
+
     void deleteByServiceRecordId(Long serviceRecordId);
 }

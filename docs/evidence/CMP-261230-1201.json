@@ -1,0 +1,175 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-1201",
+  "scope": "app",
+  "implementation": {
+    "pr": 6943,
+    "sha": "b2fd3cf514dc5d3024b802b2a94fd32599b70ee5"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "発行（再発行を含む）の後も、自動保存と保存が 409 にならず続く",
+      "tests": [
+        {
+          "name": "CMP-261230-1201 AC1/AC4: 発行（再発行を含む）の応答の version は毎回 DB と一致し、その version の自動保存が200になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "CMP-261230-1201: 発行の応答の version で保存（PUT）が200になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "AC6: 発行・再発行・無効化の後の自動保存は、それぞれの応答の新しい version を送り、409 にならない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        },
+        {
+          "name": "AC6: %s の後に保存すると、PUT が応答の新しい version を送り、409 にならない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        },
+        {
+          "name": "実機: 発行・再発行・無効化・リンクなしの無効化の後も、自動保存と保存が続く",
+          "evidence": "docs/evidence/CMP-261230-1201/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "無効化の後も自動保存が続く。応答は 200 で、記事の ID と新しい version だけを返す",
+      "tests": [
+        {
+          "name": "CMP-261230-1201 AC2: 無効化は200で postId と version だけを返し、version は DB と一致し、その version の自動保存が200になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "リンクが無い記事を無効化しても、自動保存が続く",
+      "tests": [
+        {
+          "name": "CMP-261230-1201 AC3: リンクが無い記事の無効化も200。version は DB と一致し、続く自動保存が通る（version は必ず1進む）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "間に他者の更新が入っていたら、競合として知らせて止まり、相手の本文を上書きしない",
+      "tests": [
+        {
+          "name": "AC6: %s の応答の version が保持値 + 2 なら競合として通知し、自動保存を止める",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        },
+        {
+          "name": "実機: 別の画面で更新された後の発行・無効化は競合を知らせ、相手の本文を上書きしない",
+          "evidence": "docs/evidence/CMP-261230-1201/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "古い version を送る自動保存は、今までどおり 409 になる",
+      "tests": [
+        {
+          "name": "CMP-261230-1201 AC5: 発行・無効化の前の古い version を送る自動保存は、今までどおり409 CMS_009",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "発行・無効化の通信中は自動保存を重ねず、終わった後に新しい version で送る",
+      "tests": [
+        {
+          "name": "AC7: %s の通信中は自動保存を重ねず、終わった後に新しい version で送る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        },
+        {
+          "name": "%s の通信中は押せず、終われば押せて読み込み直せる",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        },
+        {
+          "name": "PATCH の通信中に始めた保存は、PATCH が終わって version を取り込んだ後に送る",
+          "evidence": "frontend/tests/unit/composables/useBlogEditVersion.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "発行・無効化に失敗したら通知だけを出し、自動保存と表示中のリンクはそのままにする",
+      "tests": [
+        {
+          "name": "AC6: %s の失敗は競合にせずエラー通知だけを出し、自動保存は元の version で続く",
+          "evidence": "frontend/tests/unit/pages/blogEdit.version-wiring.spec.ts"
+        },
+        {
+          "name": "発行に失敗したらリンクを出さずエラーを通知する",
+          "evidence": "frontend/tests/unit/components/BlogPreviewLinkPanel.spec.ts"
+        },
+        {
+          "name": "無効化に失敗したらエラーを通知し、表示中のリンクはそのまま残す",
+          "evidence": "frontend/tests/unit/components/BlogPreviewLinkPanel.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "書込できない者は発行・無効化できず、version も進まない",
+      "tests": [
+        {
+          "name": "CMP-261230-1201 AC8: 発行の応答は no-store のまま。書込できない者の発行・無効化は version を進めない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/cms/BlogPreviewTokenIT.java"
+        },
+        {
+          "name": "実機: 部外者と SYSTEM_ADMIN は、URL 直打ちでも API でも発行・無効化できない",
+          "evidence": "docs/evidence/CMP-261230-1201/real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52867169883
+    },
+    {
+      "runId": 52867169845
+    },
+    {
+      "runId": 52867169900
+    },
+    {
+      "runId": 52867169915
+    },
+    {
+      "runId": 52867169979
+    },
+    {
+      "runId": 52867169876
+    },
+    {
+      "runId": 52867169862
+    },
+    {
+      "runId": 52867169893
+    },
+    {
+      "runId": 52867169863
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1201/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1201/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1201/exploratory.md"
+    }
+  },
+  "regressions": []
+}

@@ -4,6 +4,7 @@ import type { CreditLimitRequestDetailResponse, CreditLimitRequestStatus } from 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 const advertiserApi = useAdvertiserApi()
 const { t } = useI18n()
+const { formatDate } = useDatetime()
 const { success, error: showError } = useNotification()
 
 const requests = ref<CreditLimitRequestDetailResponse[]>([])
@@ -108,7 +109,7 @@ onMounted(load)
         </template>
       </Column>
       <Column field="createdAt" :header="$t('admin_ads.credit_limit_requests.column_created_at')">
-        <template #body="{ data }">{{ data.createdAt?.substring(0, 10) }}</template>
+        <template #body="{ data }">{{ formatDate(data.createdAt) }}</template>
       </Column>
       <Column :header="$t('label.actions')">
         <template #body="{ data }">

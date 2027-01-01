@@ -1,0 +1,61 @@
+{
+  "resident": "b",
+  "persona": "PC低リテラシー・途中中断から戻る人",
+  "head": "1181398b",
+  "startUrl": "http://localhost:13083/my",
+  "scope": "専用合成環境・本人アカウントの画面閲覧のみ",
+  "outcome": "到達",
+  "loginCount": 1,
+  "journey": [
+    {
+      "action": "マイページで「シフト希望・交代履歴」を選択",
+      "result": "/my/shifts に到達。希望履歴と交代申請履歴が同一画面に表示"
+    },
+    {
+      "action": "「戻る」からマイページへ戻り、サイドメニューのカレンダーへ移動して中断",
+      "result": "/calendar に到達"
+    },
+    {
+      "action": "サイドメニュー「マイページ」から「シフト希望・交代履歴」を選択して再開",
+      "result": "同一内容に再到達"
+    },
+    {
+      "action": "履歴画面を再読み込み",
+      "result": "再ログインなしで同一内容を維持"
+    }
+  ],
+  "observed": {
+    "shift": {
+      "date": "2027-01-06",
+      "label": "出勤希望",
+      "memo": "本人の以前提出した希望と分かる備考文が表示"
+    },
+    "exchange": {
+      "status": "承諾待ち",
+      "memo": "本人の以前提出した交代依頼と分かる依頼文が表示",
+      "displayedTimestamp": "2026/12/30 13:08"
+    }
+  },
+  "confusion": [],
+  "limitations": [
+    "交代申請カードで確認できた項目は状態・依頼文・日時。交代対象の勤務日や時間、相手、チームは画面表示から確認できないため、対象勤務との対応は未確認。",
+    "変更を依頼する操作は閲覧目的のため未実行。承諾待ち以外の状態や提出内容の変更は未確認。",
+    "短時間の別画面移動と再読み込みによる復帰のみ。長時間放置・認証期限切れ・端末終了後の復帰は未確認。"
+  ],
+  "evidence": [
+    "01-start.png",
+    "02-history.png",
+    "03-interrupted-at-my.png",
+    "05-away-settled.png",
+    "06-resumed-history.png",
+    "07-refreshed-history.png"
+  ],
+  "safety": {
+    "productSourceRead": false,
+    "acceptanceCriteriaRead": false,
+    "otherResidentRead": false,
+    "databaseOperation": false,
+    "productSourceModified": false,
+    "externalSend": false
+  }
+}

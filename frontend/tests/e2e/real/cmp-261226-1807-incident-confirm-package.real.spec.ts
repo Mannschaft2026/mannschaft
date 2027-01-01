@@ -108,20 +108,19 @@ test.beforeAll(async ({ browser }) => {
   await page.context().close()
 })
 
-for (const { kind, reporterEmail, name, title, description, stored } of [
+for (const { kind, reporterEmail, name, title, description } of [
   {
-    kind: 'teams' as Kind, reporterEmail: MEMBER, name: '件名が & で200字を超えて伸びる',
+    kind: 'teams' as Kind, reporterEmail: MEMBER, name: '& を含む長い件名',
     title: (id: string) => `${id} ${'漏'.repeat(196 - id.length - 1)}&&&`,
     description: '1行目 A & B <調整中>\n2行目',
-    stored: /…$/,
   },
   {
     kind: 'teams' as Kind, reporterEmail: MEMBER, name: '普通の件名',
-    title: (id: string) => `${id} 廊下の照明が切れている`, description: '', stored: /廊下の照明が切れている$/,
+    title: (id: string) => `${id} 廊下の照明が切れている`, description: '',
   },
   {
-    kind: 'organizations' as Kind, reporterEmail: TEAM_ADMIN, name: '件名が & で200字を超えて伸びる',
-    title: (id: string) => `${id} ${'&'.repeat(60)}`, description: 'A & B', stored: /…$/,
+    kind: 'organizations' as Kind, reporterEmail: TEAM_ADMIN, name: '& を含む長い件名',
+    title: (id: string) => `${id} ${'&'.repeat(60)}`, description: 'A & B',
   },
 ]) {
   test(`${kind}: ${name}: 報告者が確認済みにすると、パッケージが1件できる`, async ({ browser }) => {
@@ -140,8 +139,7 @@ for (const { kind, reporterEmail, name, title, description, stored } of [
 
       const created = (await packages(admin, kind, scope)).filter((p) => p.title.startsWith(id))
       expect(created).toHaveLength(1)
-      expect(created[0]!.title).toMatch(stored)
-      expect(created[0]!.title.length).toBeLessThanOrEqual(200)
+      expect(created[0]!.title).toBe(title(id))
 
       // 管理者は物件履歴の画面で見られる
       await open(admin, `/property-history?scope=${kind}&scopeId=${scope.id}`, 'ja')

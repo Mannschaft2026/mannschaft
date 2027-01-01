@@ -38,6 +38,9 @@ export function useSystemAdminApi() {
     deleteMaintenanceSchedule: operations.deleteMaintenanceSchedule,
     activateMaintenanceSchedule: operations.activateMaintenanceSchedule,
     completeMaintenanceSchedule: operations.completeMaintenanceSchedule,
+    // Maintenance Mode
+    getMaintenanceMode: operations.getMaintenanceMode,
+    updateMaintenanceMode: operations.updateMaintenanceMode,
     // Templates
     getSystemTemplates: content.getSystemTemplates,
     createTemplate: content.createTemplate,

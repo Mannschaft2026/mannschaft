@@ -198,6 +198,8 @@ erDiagram
 | `created_by` | `bigint unsigned` | NO | （なし） |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+| `registered_notice_base_at` | `datetime(6)` | YES | NULL | 予定を登録した時刻。登録時の事前通知の基準。NULL は登録時の通知を送らない |
+| `starts_at_decided_at` | `datetime(6)` | YES | NULL | 開始日時を最後に決めた時刻。これ以前に過ぎていた24時間前・1時間前の回は送らない。NULL は十分前とみなす |
 
 ### `notification_delivery_stats`
 

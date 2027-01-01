@@ -42,6 +42,6 @@ public class FamilyAttendanceNoticeRequest {
     /** 早退連絡時の早退予定時刻（HH:mm）。 */
     private String expectedLeaveTime;
 
-    /** 既アップロード済みの R2 オブジェクトキー一覧（添付ファイル）。 */
+    /** 添付ファイルのキー一覧。添付は受け付けていないため、null か空配列以外は 400。 */
     private List<String> attachedFileKeys;
 }

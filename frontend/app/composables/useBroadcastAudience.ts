@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type { ApiResponse } from '~/types/api'
 import type { components } from '~/types/generated'
 import type { BroadcastChannel, BroadcastGroupRange, BroadcastTargetRole } from '~/types/announcement_broadcast'
@@ -66,7 +67,7 @@ export function useBroadcastAudience(orgScopeId: string) {
   async function previewAudience(body: AudiencePreviewRequest): Promise<AudiencePreview> {
     const res = await api<ApiResponse<AudiencePreview>>(
       `/api/v1/organizations/${orgScopeId}/broadcast/audience-preview`,
-      { method: 'POST', body },
+      { method: 'POST', body, ...AUTOMATIC_WRITE },
     )
     return res.data
   }

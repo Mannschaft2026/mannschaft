@@ -1,5 +1,6 @@
 package com.mannschaft.app.actionmemo.service;
 
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.actionmemo.ActionMemoErrorCode;
 import com.mannschaft.app.actionmemo.ActionMemoMetrics;
 import com.mannschaft.app.actionmemo.ActionMemoMood;
@@ -26,7 +27,6 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.role.entity.UserRoleEntity;
-import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.team.entity.TeamEntity;
 import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.timeline.PostScopeType;
@@ -39,7 +39,6 @@ import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatus;
 import com.mannschaft.app.todo.dto.TodoStatusChangeRequest;
 import com.mannschaft.app.todo.entity.TodoEntity;
-import com.mannschaft.app.todo.repository.TodoRepository;
 import com.mannschaft.app.todo.service.TodoService;
 import com.mannschaft.app.todo.service.TodoStatusService;
 import org.junit.jupiter.api.BeforeEach;
@@ -102,7 +101,7 @@ class ActionMemoServicePublishTest {
     private ActionMemoTagLinkRepository tagLinkRepository;
 
     @Mock
-    private TodoRepository todoRepository;
+    private TodoAccessGuard todoAccessGuard;
 
     /** 日ごとの公開記録（CMP-261123-1201）。未スタブなら Optional.empty（記録なし）を返す。 */
     @Mock
@@ -129,9 +128,6 @@ class ActionMemoServicePublishTest {
 
     @Mock
     private TodoStatusService todoStatusService;
-
-    @Mock
-    private UserRoleRepository userRoleRepository;
 
     @Mock
     private TeamRepository teamRepository;
@@ -835,7 +831,7 @@ class ActionMemoServicePublishTest {
             given(memoRepository.findByIdAndUserId(MEMO_ID, USER_ID))
                     .willReturn(Optional.of(workMemo));
             given(permissionScopeQueryService.existsByUserIdAndTeamId(USER_ID, 42L)).willReturn(true);
-            given(todoService.findActiveTitle(42L)).willReturn(Optional.of("重要タスク"));
+            given(todoService.findViewableTitle(42L, USER_ID)).willReturn(Optional.of("重要タスク"));
             given(timelinePostService.saveActionMemoPost(any(), any(), any(), any()))
                     .willReturn(9200L);
             given(memoRepository.save(any(ActionMemoEntity.class)))

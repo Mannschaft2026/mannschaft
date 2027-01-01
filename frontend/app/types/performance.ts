@@ -88,6 +88,32 @@ export interface TeamPerformanceStats {
   period: Required<components['schemas']['Period']>
 }
 
+type MyMetricWire = components['schemas']['MetricSummary']
+type LatestRecordWire = components['schemas']['LatestRecord']
+
+/** 自分の成績の 1 指標（生成型から導く）。BE は記録のある指標だけを返す。画面が使う値だけ必須にする。 */
+export type MyMetricPerformance = Omit<MyMetricWire, 'metricId' | 'name' | 'unit' | 'aggregatedValue' | 'achievementRate' | 'latestRecord'> & {
+  metricId: NonNullable<MyMetricWire['metricId']>
+  name: NonNullable<MyMetricWire['name']>
+  unit: MyMetricWire['unit'] | null
+  /** 指標の集計方法に合った自分の値 */
+  aggregatedValue: NonNullable<MyMetricWire['aggregatedValue']>
+  /** 目標に対する割合（1 で達成）。目標が無いときは null */
+  achievementRate: MyMetricWire['achievementRate'] | null
+  latestRecord: {
+    recordedDate: NonNullable<LatestRecordWire['recordedDate']>
+    value: NonNullable<LatestRecordWire['value']>
+    note: LatestRecordWire['note'] | null
+  } | null
+}
+
+/** 自分の成績の 1 チーム分。 */
+export interface MyTeamPerformance {
+  teamId: number
+  teamName: string
+  metrics: MyMetricPerformance[]
+}
+
 export interface MemberPerformance {
   userId: number
   displayName: string

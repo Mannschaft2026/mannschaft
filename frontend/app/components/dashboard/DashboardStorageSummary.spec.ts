@@ -7,9 +7,10 @@ import type { StorageScopeUsage } from '~/types/storage'
 import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 // 先行リリース A4-2: 既定は導線を出せる側。閉鎖中の挙動は専用ケースで切り替える。
-const routes = vi.hoisted(() => ({ available: true }))
+// ストレージの画面（/settings/storage）は陣 A4-7 T15 で範囲外ルートにしたので、プラン一覧とは別に振る。
+const routes = vi.hoisted(() => ({ available: true, storage: true }))
 mockNuxtImport('useRouteAvailability', () => () => ({
-  isRouteAvailable: () => routes.available,
+  isRouteAvailable: (to: string) => (to === '/settings/storage' ? routes.storage : routes.available),
   filterAvailable: <T>(items: readonly T[]) => [...items],
 }))
 
@@ -79,6 +80,7 @@ beforeEach(() => {
   dashboardStore.selectedTeamId = 'team-a'
   dashboardStore.selectedOrgId = 'org-a'
   routes.available = true
+  routes.storage = true
   // 既存のケースは開放状態に固定する（閉鎖中の挙動は専用ケースで切り替える。陣 A4-7 T5）
   getAnonymousFlags.mockReset().mockResolvedValue([])
   useFeatureFlagStore().closureState = 'open'
@@ -173,6 +175,21 @@ describe('DashboardStorageSummary', () => {
     const dialog = wrapper.get('[role="dialog"]').text()
     expect(dialog).toContain('scopeDashboard.storageSummary.checkStorage')
     expect(dialog).not.toContain('scopeDashboard.storageSummary.viewPlans')
+  })
+
+  it('ストレージの画面へ行けない（閉鎖表に当たる）ときは、詳細リンク・ストレージ確認を出さず、個人のカードを押しても遷移しない（陣 A4-7 T15）', async () => {
+    routes.storage = false
+    getMyStorageUsage.mockResolvedValue([
+      usage('PERSONAL', { usagePercent: 10 }),
+      usage('TEAM', { usagePercent: 90 }),
+    ])
+    const wrapper = await mountSummary()
+    expect(wrapper.find('a[href="/settings/storage"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="storage-card-0"]').trigger('click')
+    expect(navigateTo).not.toHaveBeenCalled()
+    await wrapper.get('[data-testid="storage-card-1"]').trigger('click')
+    const dialog = wrapper.get('[role="dialog"]').text()
+    expect(dialog).not.toContain('scopeDashboard.storageSummary.checkStorage')
   })
 
   it('未設定容量は通常遷移し、カードはキーボード操作可能な44px領域を持つ', async () => {

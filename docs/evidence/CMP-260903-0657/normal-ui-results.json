@@ -1,0 +1,64 @@
+{
+  "campaignId": "CMP-260903-0657",
+  "sourceHead": "1181398b169991e1c1656673b615b32f1a21799b",
+  "owner": "own_history_real_followup_261230",
+  "BE": "http://localhost:18083",
+  "FE": "http://localhost:13083",
+  "normalUi": [
+    {
+      "attempt": 3,
+      "pass": 3,
+      "scope": "ADMIN削除/本人交代作成201取消204/自動割当入口"
+    },
+    {
+      "attempt": 4,
+      "pass": 1,
+      "scope": "本人取消後の安定した取り下げ表示"
+    },
+    {
+      "attempt": 5,
+      "pass": 2,
+      "scope": "交代承諾200→承認200・別依頼却下200、他チーム拒否"
+    },
+    {
+      "attempt": 7,
+      "pass": 3,
+      "scope": "MEMBER枠表示後の管理導線なし/他チーム拒否、1提案の目視確定と実割当1/1、別未確定run破棄204"
+    }
+  ],
+  "cleanup": {
+    "actors": [
+      42,
+      43,
+      44,
+      45
+    ],
+    "scheduleIds": [
+      23,
+      24,
+      25,
+      26,
+      27,
+      28
+    ],
+    "failures": []
+  },
+  "independentExploration": "fresh3目的達成3/3、R1/R2の技術再試行各1回と未確認UXを別記。Root画像採択済み",
+  "strictResponseContract": "既存ShiftDeletedParentConcealmentContractIT等とPR4335正式CIを再利用。UIのない親だけ削除/TX競合/個別code完全一致をUI実施とは主張しない",
+  "limitations": [
+    "SYSTEM_ADMIN単独やghost-adminの新規UI検証は追加せず既存ITを参照",
+    "確定後には破棄導線なし。破棄は別の未確定runで検証"
+  ],
+  "harnessCorrections": [
+    "Windows sandboxのWSL権限拒否→sandbox外の同専用環境",
+    "旧ボタン文言→現行表示チーム内で公開募集",
+    "run作成期待200→Controller正規201",
+    "全提案確定後の破棄期待を撤回し別未確定runへ分離",
+    "再読中画像を最終表示とせず安定表示までassert補強"
+  ],
+  "scopeExclusions": [
+    "CMP-261224-1608 (#6833) 独自の同scope交代拒否追加・別実機完了は今回に含めない",
+    "PR4335の243件/最終CIは旧0657の親不在等の既存証拠として扱い、旧SYSTEM_ADMIN/ghost許可を現行許可の新規証明にしない"
+  ],
+  "currentRuntime": "通常UIは#6833を含む固定1181398b169991e1c1656673b615b32f1a21799bで実施"
+}

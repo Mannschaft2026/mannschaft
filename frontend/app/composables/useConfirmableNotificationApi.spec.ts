@@ -42,7 +42,7 @@ describe('useConfirmableNotificationApi', () => {
 
     await client.previewRecipients('ORGANIZATION', '42', body)
 
-    expect(api).toHaveBeenCalledWith('/api/v1/organizations/42/confirmable-notifications/recipient-preview', { method: 'POST', body })
+    expect(api).toHaveBeenCalledWith('/api/v1/organizations/42/confirmable-notifications/recipient-preview', { method: 'POST', body, userInitiated: false })
   })
 
   it('passes a template default recipient group through create and update', async () => {

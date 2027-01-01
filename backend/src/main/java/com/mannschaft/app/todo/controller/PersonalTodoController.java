@@ -1,5 +1,8 @@
 package com.mannschaft.app.todo.controller;
 
+import com.mannschaft.app.todo.security.AuthorizedTodo;
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoEntry;
 import com.mannschaft.app.todo.service.TodoMutationScope;
 import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import com.mannschaft.app.todo.TodoErrorCode;
@@ -47,29 +50,27 @@ import java.time.LocalDate;
 import java.util.List;
 import java.util.ArrayList;
 import com.mannschaft.app.common.SecurityUtils;
-import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 
 /**
  * 個人TODOコントローラー。全スコープ横断の自分のTODO一覧を提供する。
  *
- * <p><b>認可の所在</b>（認可根治戦役 第1波・個人領域）:</p>
+ * <p><b>認可の所在</b>（正本: {@code docs/security/todo_access_policy_design.md}）:</p>
  * <ul>
- *   <li><b>TODO ID を受け取る EP</b>（詳細・更新・PATCH・削除・復元・子一覧・ステータス・トグル・
- *       進捗率・進捗モード）: {@link TodoAccessGuard} を<b>入口で</b>呼び、対象 TODO の担当者本人
- *       （もしくは自分の個人スコープに属すること）を照合する。担当外・不存在・他スコープはいずれも
- *       404（{@code TODO_010}）にまとめ、TODO ID の存在有無を漏らさない。ガードを共有 Service ではなく
- *       Controller に置くのは、同 Service を使うバッチ・他ドメイン連携を巻き添えにしないため。</li>
- *   <li><b>スコープ級 EP</b>（作成・自分のTODO一覧・ガント）: スコープは常に
- *       {@code SecurityUtils.getCurrentUserId()} で確定した認証主体の ID を用い、リクエストからは
- *       指定できない（自己スコープ）。作成時に指定されたプロジェクト・親TODO・マイルストーンは
- *       {@code TodoService#createTodo} が「自分の個人スコープに属すること」を照合し、
- *       他人のプロジェクト配下への作成を拒む。</li>
+ *   <li><b>TODO ID を受け取る EP</b>: 操作の名前だけを {@link TodoAccessGuard} へ<b>入口で</b>渡す。
+ *       個人の TODO は持ち主（{@code scope_id}）、チーム・組織の TODO は所属中の担当者だけが通る。
+ *       削除・復元は個人の TODO に限る。許されなければ理由によらず 404（{@code TODO_010}）にまとめ、
+ *       TODO ID の存在有無を漏らさない。ガードを共有 Service ではなく Controller に置くのは、
+ *       同 Service を使うバッチ・他ドメイン連携を巻き添えにしないため。</li>
+ *   <li><b>自分の TODO 一覧・カレンダー</b>: 担当している TODO のうち、いま見られるスコープのものだけを返す
+ *       （脱退中・サポーターの間は出さない）。</li>
+ *   <li><b>作成・ガント</b>: スコープは常に {@code SecurityUtils.getCurrentUserId()} で確定した認証主体の ID で、
+ *       リクエストからは指定できない。作成時に指定されたプロジェクト・親TODO・マイルストーンは
+ *       {@code TodoService#createTodo} が「自分の個人スコープに属すること」を照合する。</li>
  * </ul>
  *
- * <p>スコープ級 3 EP は認可番人の呼び出しグラフ判定では拾えないが、構造的に自己スコープで閉じている。
- * 実体を伴わない {@code @PreAuthorize("isAuthenticated()")} を看板として貼ることはせず、
- * 契約テスト {@code TodoPersonalScopeContractIT} で「他ユーザーのデータに到達できないこと」を固定する。</p>
+ * <p>入口と操作の対応は番人 {@code TodoEntryPointAuthorizationGuardTest}、実際の応答は
+ * {@code TodoAccessPolicyMatrixIT} が固定する。</p>
  */
 @RestController
 @RequestMapping("/api/v1/todos")
@@ -90,16 +91,15 @@ public class PersonalTodoController {
     /**
      * 個人TODOを作成する。
      */
-    // 認可の所在: TodoService#createTodo が、リクエストで指定されたプロジェクト・親TODO・
-    // マイルストーンについて「自分の個人スコープに属すること」を照合する（自己スコープ外への
-    // 作成は拒む）。担当者は本メソッド内で必ず作成者自身を含める。
-    @AuthorizedInService
+    // 認可の所在: スコープは呼び出し者自身の個人スコープに固定する（窓口の CREATE）。担当者・プロジェクト・親TODO・
+    // マイルストーンの照合は TodoService#createTodo が行う（他人を担当者に入れる要求は 400）。
     @PostMapping
     @Operation(summary = "個人TODO作成")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
     public ResponseEntity<ApiResponse<TodoResponse>> createPersonalTodo(
             @Valid @RequestBody CreateTodoRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        todoAccessGuard.authorizeScope(TodoAction.CREATE, TodoScopeType.PERSONAL, userId, userId);
         // 個人TODOは作成者を担当者として自動追加（findMyTodosはassignee経由で取得するため）
         List<Long> assigneeIds = new ArrayList<>();
         if (request.getAssigneeIds() != null) {
@@ -126,10 +126,8 @@ public class PersonalTodoController {
     @Operation(summary = "個人TODO詳細取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<TodoResponse>> getPersonalTodo(@PathVariable Long id) {
-        // 認可（Wave6）: 削除・復元・PATCH と同一の担当者照合（担当外は404秘匿）。
-        // getTodo は Team/Org Controller と共有のため、ガードは共有Serviceではなく public 入口に置く。
         Long userId = SecurityUtils.getCurrentUserId();
-        todoAccessGuard.verifyPersonalAssignee(id, userId);
+        todoAccessGuard.authorize(TodoAction.VIEW, id, TodoEntry.personal(), userId);
         return ResponseEntity.ok(todoService.getTodo(id));
     }
 
@@ -142,8 +140,6 @@ public class PersonalTodoController {
     public ResponseEntity<ApiResponse<TodoStatusChangeResponse>> changeStatus(
             @PathVariable Long id,
             @Valid @RequestBody TodoStatusChangeRequest request) {
-        // 認可（Wave6）: Team/Org Controller と同様、status 変更も入口で担当者照合を行う（担当外は404秘匿）。
-        // changeStatus に渡す userId は監査項目・イベント発行用であり、認可判定はこのガードが担う。
         Long userId = SecurityUtils.getCurrentUserId();
         TodoMutationScope mutationScope = authorizeScopedStatusMutation(id, userId);
         return ResponseEntity.ok(todoStatusService.changeStatus(id, request.withMutationScope(mutationScope), userId));
@@ -159,7 +155,6 @@ public class PersonalTodoController {
     public ResponseEntity<ApiResponse<TodoStatusChangeResponse>> toggleTodo(
             @PathVariable Long id,
             @RequestBody ToggleTodoRequest request) {
-        // 認可（Wave6）: status EP の姉妹EP。同一の担当者照合を揃えて敷く（担当外は404秘匿）。
         Long userId = SecurityUtils.getCurrentUserId();
         TodoMutationScope mutationScope = authorizeScopedStatusMutation(id, userId);
         String newStatus = request.completed() ? "COMPLETED" : "OPEN";
@@ -170,7 +165,7 @@ public class PersonalTodoController {
         TodoMutationScope actualScope = todoService.resolveMutationScope(todoId);
         TodoMutationScope mutationScope = writeLifecycleService.readGeneration(
                 actualScope.scopeType(), actualScope.scopeId(), TodoErrorCode.TODO_NOT_FOUND);
-        todoAccessGuard.verifyPersonalAssignee(todoId, userId);
+        todoAccessGuard.authorize(TodoAction.PROGRESS, todoId, TodoEntry.personal(), userId);
         writeLifecycleService.requireLiveScope(mutationScope, TodoErrorCode.TODO_NOT_FOUND);
         return mutationScope;
     }
@@ -186,13 +181,11 @@ public class PersonalTodoController {
     public ResponseEntity<ApiResponse<TodoResponse>> updatePersonalTodo(
             @PathVariable Long id,
             @Valid @RequestBody UpdateTodoRequest request) {
-        // 認可（Wave6）: PATCH（patchTodo）と同一の担当者照合に揃える（担当外は404秘匿）。
-        // updateTodo は Team/Org Controller と共有のため、ガードは共有Serviceではなく public 入口に置く。
         Long userId = SecurityUtils.getCurrentUserId();
         TodoMutationScope actualScope = todoService.resolveMutationScope(id);
         TodoMutationScope mutationScope = writeLifecycleService.readGeneration(
                 actualScope.scopeType(), actualScope.scopeId(), TodoErrorCode.TODO_NOT_FOUND);
-        todoAccessGuard.verifyPersonalAssignee(id, userId);
+        todoAccessGuard.authorize(TodoAction.EDIT, id, TodoEntry.personal(), userId);
         writeLifecycleService.requireLiveScope(mutationScope, TodoErrorCode.TODO_NOT_FOUND);
         return ResponseEntity.ok(todoService.updateTodo(id, request.withMutationScope(mutationScope)));
     }
@@ -204,12 +197,10 @@ public class PersonalTodoController {
     @Operation(summary = "個人TODO削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deletePersonalTodo(@PathVariable Long id) {
-        // 認可: 詳細・更新・PATCH と同一の担当者照合を入口で行う（担当外・不存在はいずれも404秘匿）。
-        // deletePersonalTodo は Service 側でも同一の担当者照合を行うが、認可の所在を
-        // public 入口に明示するためガードを入口に置く（共有Serviceに置くとバッチ等が巻き添えになる）。
+        // チーム・組織の TODO は、作成者・担当者本人でも個人の入口からは消せない（窓口が 404 で断る）。
         Long userId = SecurityUtils.getCurrentUserId();
-        todoAccessGuard.verifyPersonalAssignee(id, userId);
-        todoService.deletePersonalTodo(id, userId);
+        todoAccessGuard.authorize(TodoAction.DELETE, id, TodoEntry.personal(), userId);
+        todoService.deleteTodo(id);
         return ResponseEntity.noContent().build();
     }
 
@@ -220,11 +211,9 @@ public class PersonalTodoController {
     @Operation(summary = "個人TODO復元")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "復元成功")
     public ResponseEntity<ApiResponse<TodoResponse>> restorePersonalTodo(@PathVariable Long id) {
-        // 認可: 削除EPと同一の担当者照合を入口で行う（担当外・不存在はいずれも404秘匿）。
-        // 担当者行は論理削除では消えないため、削除済みTODOに対しても同じ照合が成立する。
         Long userId = SecurityUtils.getCurrentUserId();
-        todoAccessGuard.verifyPersonalAssignee(id, userId);
-        todoService.restorePersonalTodo(id, userId);
+        todoAccessGuard.authorize(TodoAction.RESTORE, id, TodoEntry.personal(), userId);
+        todoService.restoreTodo(id);
         return ResponseEntity.ok(todoService.getTodo(id));
     }
 
@@ -237,9 +226,8 @@ public class PersonalTodoController {
     public ResponseEntity<ApiResponse<TodoResponse>> patchTodo(
             @PathVariable Long id,
             @Valid @RequestBody PatchTodoRequest request) {
-        // 認可: 更新（PUT）EP と同一の担当者照合を入口で行う（担当外・不存在はいずれも404秘匿）。
         Long userId = SecurityUtils.getCurrentUserId();
-        todoAccessGuard.verifyPersonalAssignee(id, userId);
+        todoAccessGuard.authorize(TodoAction.EDIT, id, TodoEntry.personal(), userId);
         return ResponseEntity.ok(todoService.patchTodo(id, userId, request));
     }
 
@@ -280,11 +268,9 @@ public class PersonalTodoController {
     @Operation(summary = "個人TODO子一覧")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<List<TodoResponse>>> getChildTodos(@PathVariable Long id) {
-        // 認可: 親TODOが自分の個人スコープに属することを入口で束縛する（他スコープ・他ユーザーの
-        // TODO ID は 404 秘匿）。進捗率・進捗モード EP と同一のガードに揃える。
         Long userId = SecurityUtils.getCurrentUserId();
-        todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.PERSONAL, userId, userId);
-        return ResponseEntity.ok(todoService.getChildTodos(TodoScopeType.PERSONAL, userId, id));
+        AuthorizedTodo parent = todoAccessGuard.authorize(TodoAction.VIEW, id, TodoEntry.personal(), userId);
+        return ResponseEntity.ok(todoService.getChildTodos(parent.scopeType(), parent.scopeId(), id));
     }
 
     // --- Phase 2: スケジュール連携 ---
@@ -298,7 +284,7 @@ public class PersonalTodoController {
     public ResponseEntity<Void> linkSchedule(
             @PathVariable Long id,
             @Valid @RequestBody LinkScheduleRequest request) {
-        // 認可根治（Wave5 todo硬化B）: PERSONAL は所有権（scopeId=userId）で scope 束縛＋認可（Service 署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long userId = SecurityUtils.getCurrentUserId();
         scheduleLinkService.linkScheduleToTodo(
                 request.getScheduleId(), id, TodoScopeType.PERSONAL, userId, request.getParentId(), userId);
@@ -312,7 +298,7 @@ public class PersonalTodoController {
     @Operation(summary = "個人TODO スケジュール連携解除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "解除成功")
     public ResponseEntity<Void> unlinkSchedule(@PathVariable Long id) {
-        // 認可根治（Wave5 todo硬化B）: PERSONAL は所有権（scopeId=userId）で scope 束縛＋認可（Service 署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long userId = SecurityUtils.getCurrentUserId();
         scheduleLinkService.unlinkScheduleFromTodo(id, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.noContent().build();
@@ -350,11 +336,8 @@ public class PersonalTodoController {
     public ResponseEntity<ApiResponse<TodoResponse>> setProgressRate(
             @PathVariable Long id,
             @Valid @RequestBody ProgressRateRequest request) {
-        // 認可根治（Wave5 早馬）: PERSONAL は所有権（scopeId=userId）で scope 束縛＋認可（404 秘匿）。
-        // setProgressRate は ActionMemoService からも呼ばれる共有メソッドのため、
-        // ガードは共有メソッドではなく public 入口（本 Controller）で敷く。
         Long userId = SecurityUtils.getCurrentUserId();
-        todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.PERSONAL, userId, userId);
+        todoAccessGuard.authorize(TodoAction.PROGRESS, id, TodoEntry.personal(), userId);
         return ResponseEntity.ok(todoService.setProgressRate(id, request.getProgressRate()));
     }
 
@@ -367,9 +350,8 @@ public class PersonalTodoController {
     public ResponseEntity<ApiResponse<TodoResponse>> setProgressMode(
             @PathVariable Long id,
             @Valid @RequestBody ProgressModeRequest request) {
-        // 認可根治（Wave5 早馬）: PERSONAL は所有権（scopeId=userId）で scope 束縛＋認可（404 秘匿）。
         Long userId = SecurityUtils.getCurrentUserId();
-        todoAccessGuard.verifyScopeAndMembership(id, TodoScopeType.PERSONAL, userId, userId);
+        todoAccessGuard.authorize(TodoAction.EDIT, id, TodoEntry.personal(), userId);
         return ResponseEntity.ok(todoService.setProgressMode(id, request.getProgressManual()));
     }
 
@@ -382,7 +364,7 @@ public class PersonalTodoController {
     @Operation(summary = "個人TODO 個人メモ取得")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "取得成功")
     public ResponseEntity<ApiResponse<PersonalMemoResponse>> getPersonalMemo(@PathVariable Long id) {
-        // 認可根治（Wave5 todo硬化B）: PERSONAL は所有権（scopeId=userId）で scope 束縛＋認可（Service 署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long userId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.ok(personalMemoService.getPersonalMemo(
                 id, TodoScopeType.PERSONAL, userId, userId));
@@ -397,7 +379,7 @@ public class PersonalTodoController {
     public ResponseEntity<ApiResponse<PersonalMemoResponse>> upsertPersonalMemo(
             @PathVariable Long id,
             @Valid @RequestBody PersonalMemoRequest request) {
-        // 認可根治（Wave5 todo硬化B）: PERSONAL は所有権（scopeId=userId）で scope 束縛＋認可（Service 署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long userId = SecurityUtils.getCurrentUserId();
         return ResponseEntity.ok(personalMemoService.upsertPersonalMemo(
                 id, TodoScopeType.PERSONAL, userId, userId, request));
@@ -410,7 +392,7 @@ public class PersonalTodoController {
     @Operation(summary = "個人TODO 個人メモ削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deletePersonalMemo(@PathVariable Long id) {
-        // 認可根治（Wave5 todo硬化B）: PERSONAL は所有権（scopeId=userId）で scope 束縛＋認可（Service 署名拡張）。
+        // 認可は Service が窓口（TodoAccessGuard）で行う。
         Long userId = SecurityUtils.getCurrentUserId();
         personalMemoService.deletePersonalMemo(id, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.noContent().build();

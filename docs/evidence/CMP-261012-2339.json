@@ -1,0 +1,230 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261012-2339",
+  "scope": "app",
+  "implementation": {
+    "pr": 6895,
+    "sha": "95fad2ad4876d50b8af888f60351e4f6d55c012c"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-2339-01",
+      "description": "ゲート宣言を preHandle で判定する Interceptor を全パスに登録（順序は表示版 Interceptor の直後）。キーの合成と未知キーの拒否は Aspect と共通の評価部品。Aspect は二重防御として残す",
+      "tests": [
+        {
+          "name": "FeatureGateHandlerInterceptorTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/featuregate/FeatureGateHandlerInterceptorTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2339-02",
+      "description": "シフト表の全11経路で、閉鎖中は正常入力でも不正入力（本文違反・壊れた JSON・非数値 ID・必須クエリ欠落）でも同じ 403 FEATURE_GATE_001",
+      "tests": [
+        {
+          "name": "ShiftScheduleFeatureGateContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleFeatureGateContractIT.java"
+        },
+        {
+          "name": "実機検証",
+          "evidence": "docs/evidence/CMP-261012-2339-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2339-03",
+      "description": "フラグ ON では正常入力が 2xx、不正入力は従来どおり 400 COMMON_001",
+      "tests": [
+        {
+          "name": "ShiftScheduleFeatureGateContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleFeatureGateContractIT.java"
+        },
+        {
+          "name": "実機検証",
+          "evidence": "docs/evidence/CMP-261012-2339-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2339-04",
+      "description": "閉鎖キー・slug Converter・メソッド検証・クラス単位 @Validated の代表経路でも、閉鎖中は 403 が先",
+      "tests": [
+        {
+          "name": "FeatureGatePreHandleOrderIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/featuregate/FeatureGatePreHandleOrderIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2339-05",
+      "description": "ゲート宣言のある全ハンドラの巡回で、閉鎖中の不正入力が全件 403。HEAD のヘッダーは変更前の実測値と一致し、本文を送らない",
+      "tests": [
+        {
+          "name": "FeatureGatePreHandlePatrolIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/featuregate/FeatureGatePreHandlePatrolIT.java"
+        },
+        {
+          "name": "FeatureGateHeadTomcatIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/featuregate/FeatureGateHeadTomcatIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2339-06",
+      "description": "拒否時に Controller 本体・業務 Service・Repository・slug 解決が呼ばれず、業務の更新もない",
+      "tests": [
+        {
+          "name": "ShiftScheduleFeatureGateContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleFeatureGateContractIT.java"
+        },
+        {
+          "name": "FeatureGatePreHandleOrderIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/featuregate/FeatureGatePreHandleOrderIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2339-07",
+      "description": "前段フィルタ（Loyalty の本文上限）・Security の 401 と URL 認可・CORS preflight の順序は変えない",
+      "tests": [
+        {
+          "name": "FeatureGatePreHandleOrderIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/featuregate/FeatureGatePreHandleOrderIT.java"
+        },
+        {
+          "name": "実機検証",
+          "evidence": "docs/evidence/CMP-261012-2339-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2339-08",
+      "description": "既存の IT と番人の期待値を変えずに通る（実装 PR の Backend CI）",
+      "tests": [
+        {
+          "name": "FeatureGateAspectTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/featuregate/FeatureGateAspectTest.java"
+        },
+        {
+          "name": "FeatureGateMethodSecurityOrderTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/featuregate/FeatureGateMethodSecurityOrderTest.java"
+        },
+        {
+          "name": "ApiGateDeclarationGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ApiGateDeclarationGuardTest.java"
+        },
+        {
+          "name": "RequireFeatureInterfaceGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/RequireFeatureInterfaceGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2339-09",
+      "description": "代理閲覧との優先順位: 前段の拒否は SUPPORT_ACCESS_004 のまま、MVC 内の拒否系では閉鎖の 403 が最優先",
+      "tests": [
+        {
+          "name": "FeatureGateSupportAccessPriorityIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/featuregate/FeatureGateSupportAccessPriorityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2339-10",
+      "description": "ON の代表経路でフラグの評価回数と DB 参照を測定して記録（要求内キャッシュは新設しない）",
+      "tests": [
+        {
+          "name": "FeatureGatePreHandleOrderIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/featuregate/FeatureGatePreHandleOrderIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2339-11",
+      "description": "文書: 応答の優先順位を規約・early_release の説明・過去の証拠の注記に反映",
+      "tests": [
+        {
+          "name": "BACKEND 規約",
+          "evidence": "backend/BACKEND_CODING_CONVENTION.md"
+        },
+        {
+          "name": "先行リリースの説明",
+          "evidence": "docs/features/early_release/README.md"
+        },
+        {
+          "name": "機能フラグ設計書",
+          "evidence": "docs/features/F12.2_feature_flag.md"
+        },
+        {
+          "name": "過去の証拠の注記",
+          "evidence": "docs/evidence/CMP-260909-2151.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2339-12",
+      "description": "FE は変更なし（403 FEATURE_GATE_001 の閉鎖表示は既存の契約のまま）。実機の画面で確認",
+      "tests": [
+        {
+          "name": "実機検証",
+          "evidence": "docs/evidence/CMP-261012-2339-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2339-13",
+      "description": "実機: 両フラグを正規 API で切り替え、権限の異なる利用者で閉鎖中の 403・ON の 400・画面の閉鎖表示を確認し、初期値へ戻す",
+      "tests": [
+        {
+          "name": "実機検証",
+          "evidence": "docs/evidence/CMP-261012-2339-real.md"
+        },
+        {
+          "name": "探索",
+          "evidence": "docs/evidence/CMP-261012-2339-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52677843261,
+      "note": "PR #6895 head 95fad2ad: Backend — CI (PR Check) success（Sidebar module reachability だけ skipped）"
+    },
+    {
+      "runId": 52677843331,
+      "note": "PR #6895 head 95fad2ad: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 52677843297,
+      "note": "PR #6895 head 95fad2ad: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 52677843190,
+      "note": "PR #6895 head 95fad2ad: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 52677843234,
+      "note": "PR #6895 head 95fad2ad: PR 軽量検査 success"
+    },
+    {
+      "runId": 52677843245,
+      "note": "PR #6895 head 95fad2ad: Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6895"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261012-2339-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261012-2339-exploratory.md"
+    }
+  },
+  "regressions": []
+}

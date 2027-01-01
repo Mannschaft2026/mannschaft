@@ -1,5 +1,6 @@
 package com.mannschaft.app.search.service;
 
+import com.mannschaft.app.common.featuregate.ExtendedScopeView;
 import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.search.SearchContributor;
@@ -45,6 +46,11 @@ import java.util.concurrent.atomic.AtomicInteger;
  *   <li>Contributor は種別単位で並列に呼び、{@value #TIMEOUT_MILLIS} ms で打ち切る。例外・タイムアウトは
  *       その種別だけを {@code timedOutTypes} に入れて 0 件扱いにし、他種別の結果と件数は返す。</li>
  *   <li>{@code typeCounts} と結果は同じ Contributor の同一述語から出す（取得後フィルタで件数を作らない）。</li>
+ *   <li><b>範囲外の閉鎖</b>（先行リリース 戦役 CMP-261201-2347 陣 A4-7 T14）: 範囲外が閉じている間
+ *       （{@link ExtendedScopeView#current()} が CLOSED。応答ヘッダ {@code X-Extended-Scope-View} と同じ判定）は、範囲外の種別（{@link SearchType#isExtendedScope()}。FILE）の
+ *       Contributor を呼ばず、結果・件数・{@code typeCounts} のキー・{@code meta.total}・サジェストのどれにも出さない。
+ *       {@code type} で範囲外の種別を指定されても 400 にはせず、該当なし（0 件）として扱う。判定は要求ごとに 1 回だけ行い、
+ *       Contributor ごとには書かない（範囲外の印は {@link SearchType} の 1 か所。番人 {@code SearchTypeExtendedScopeTest}）。</li>
  * </ul>
  *
  * <p><b>{@code @Transactional} を付けない理由</b>: 種別ごとに別スレッドで各ドメインの読み取りトランザクションを
@@ -72,11 +78,13 @@ public class GlobalSearchQueryService {
     private final Map<SearchType, SearchContributor> contributors;
     private final SearchViewerResolver viewerResolver;
     private final SearchHistoryService searchHistoryService;
+    private final ExtendedScopeView extendedScopeView;
     private final ThreadPoolExecutor executor;
 
     public GlobalSearchQueryService(List<SearchContributor> contributorBeans,
                                     SearchViewerResolver viewerResolver,
-                                    SearchHistoryService searchHistoryService) {
+                                    SearchHistoryService searchHistoryService,
+                                    ExtendedScopeView extendedScopeView) {
         Map<SearchType, SearchContributor> byType = new EnumMap<>(SearchType.class);
         for (SearchContributor contributor : contributorBeans) {
             SearchContributor previous = byType.put(contributor.type(), contributor);
@@ -87,6 +95,7 @@ public class GlobalSearchQueryService {
         this.contributors = byType;
         this.viewerResolver = viewerResolver;
         this.searchHistoryService = searchHistoryService;
+        this.extendedScopeView = extendedScopeView;
         this.executor = new ThreadPoolExecutor(8, 64, 60L, TimeUnit.SECONDS,
                 new ArrayBlockingQueue<>(512), new SearchThreadFactory(), new ThreadPoolExecutor.AbortPolicy());
     }
@@ -114,19 +123,28 @@ public class GlobalSearchQueryService {
         SearchViewer viewer = viewerResolver.resolve(userId);
         boolean scopeVisible = criteria.scopeType() == null
                 || viewer.hasScope(criteria.scopeType(), criteria.scopeId());
+        // 範囲外の開閉は要求ごとに 1 回だけ読み、件数・結果・種別一覧を同じ判定で絞る（途中で切り替わっても混ざらない）。
+        // 表示版（ExtendedScopeView）から読むので、応答ヘッダ X-Extended-Scope-View と絞り込みは同じ判定になる
+        // （FE は食い違いを知って公開フラグを取り直す。陣 A4-7 T14）
+        boolean extendedScopeOpen = extendedScopeView.current().isOpen();
+        List<SearchType> availableTypes = request.orderedTypes().stream()
+                .filter(type -> type.isAvailable(extendedScopeOpen))
+                .toList();
 
         Map<SearchType, TypeResult> outcomes = scopeVisible
-                ? runContributors(request, viewer)
+                ? runContributors(availableTypes, request, viewer)
                 : Map.of();
 
         Map<SearchType, Long> typeCounts = new EnumMap<>(SearchType.class);
         for (SearchType type : SearchType.values()) {
-            typeCounts.put(type, 0L);
+            if (type.isAvailable(extendedScopeOpen)) {
+                typeCounts.put(type, 0L);
+            }
         }
         List<SearchHit> results = new ArrayList<>();
         List<SearchType> timedOut = new ArrayList<>();
         Map<SearchType, Long> elapsedMillis = new LinkedHashMap<>();
-        for (SearchType type : request.orderedTypes()) {
+        for (SearchType type : availableTypes) {
             TypeResult outcome = outcomes.get(type);
             if (outcome == null) {
                 continue;
@@ -150,7 +168,8 @@ public class GlobalSearchQueryService {
         GlobalSearchResponse.Meta meta;
         if (request.detail()) {
             SearchType type = request.orderedTypes().get(0);
-            long total = typeCounts.get(type);
+            // 閉鎖中に範囲外の種別だけを指定された場合は typeCounts にキーが無い（該当なし＝0 件）
+            long total = typeCounts.getOrDefault(type, 0L);
             int totalPages = (int) Math.min(Integer.MAX_VALUE, (total + request.size() - 1) / request.size());
             meta = new GlobalSearchResponse.Meta(
                     GlobalSearchResponse.ViewMode.DETAIL, total, request.page(), request.size(), totalPages);
@@ -159,9 +178,9 @@ public class GlobalSearchQueryService {
             meta = new GlobalSearchResponse.Meta(GlobalSearchResponse.ViewMode.OVERVIEW, total, 0, OVERVIEW_LIMIT, 0);
         }
 
-        log.info("グローバル検索: queryHash={}, viewMode={}, scopeVisible={}, timedOutTypes={}, elapsedMsByType={},"
-                        + " totalMs={}", queryHash(criteria.query()), meta.viewMode(), scopeVisible, timedOut,
-                elapsedMillis, (System.nanoTime() - started) / 1_000_000);
+        log.info("グローバル検索: queryHash={}, viewMode={}, scopeVisible={}, extendedScopeOpen={}, timedOutTypes={},"
+                        + " elapsedMsByType={}, totalMs={}", queryHash(criteria.query()), meta.viewMode(), scopeVisible,
+                extendedScopeOpen, timedOut, elapsedMillis, (System.nanoTime() - started) / 1_000_000);
 
         return new GlobalSearchResponse(
                 new GlobalSearchResponse.Data(List.copyOf(results), typeCounts, criteria.query(),
@@ -186,10 +205,15 @@ public class GlobalSearchQueryService {
         }
         if (items.size() < limit) {
             SearchViewer viewer = viewerResolver.resolve(userId);
+            boolean extendedScopeOpen = extendedScopeView.current().isOpen();
             SearchCriteria criteria = new SearchCriteria(prefix, List.of(prefix), null, null, null, null, null,
                     UserZoneLocalDateTimeParser.requestZone());
             Map<SearchType, Future<List<SearchHit>>> futures = new EnumMap<>(SearchType.class);
             for (SearchType type : SUGGEST_ENTITY_TYPES) {
+                if (!type.isAvailable(extendedScopeOpen)) {
+                    // 候補の種別は範囲内だけだが、検索本体と同じ閉鎖の判定を通す（後から範囲外の種別を足しても漏れない）
+                    continue;
+                }
                 SearchContributor contributor = contributors.get(type);
                 if (contributor == null) {
                     continue;
@@ -211,10 +235,11 @@ public class GlobalSearchQueryService {
         return new SearchSuggestionResponse(items.stream().limit(limit).toList());
     }
 
-    private Map<SearchType, TypeResult> runContributors(GlobalSearchRequest request, SearchViewer viewer) {
+    private Map<SearchType, TypeResult> runContributors(List<SearchType> types, GlobalSearchRequest request,
+                                                        SearchViewer viewer) {
         Map<SearchType, Future<TypeResult>> futures = new EnumMap<>(SearchType.class);
         Map<SearchType, TypeResult> outcomes = new EnumMap<>(SearchType.class);
-        for (SearchType type : request.orderedTypes()) {
+        for (SearchType type : types) {
             SearchContributor contributor = contributors.get(type);
             if (contributor == null) {
                 // 後続 PR で実装される種別。該当なしとして 0 件を返す（タイムアウト扱いにはしない）。

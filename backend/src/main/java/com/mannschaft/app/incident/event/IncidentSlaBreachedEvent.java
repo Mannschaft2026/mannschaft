@@ -3,41 +3,22 @@ package com.mannschaft.app.incident.event;
 import com.mannschaft.app.common.event.BaseEvent;
 import lombok.Getter;
 
-import java.time.LocalDateTime;
+import java.util.List;
 
 /**
  * インシデントSLA超過イベント。
- * インシデントの対応期限が超過したときに発行される。
+ *
+ * <p>1回のバッチで超過を検出した全件を、1つのイベントにまとめて運ぶ。超過フラグは1回しか立たず再送されないため、
+ * 件数分のイベントを出すと、非同期プールの待ち行列（100件）を超えた分の通知が失われる。</p>
  */
 @Getter
 public class IncidentSlaBreachedEvent extends BaseEvent {
 
-    /** インシデントID */
-    private final Long incidentId;
+    /** 超過したインシデントのID（1件以上） */
+    private final List<Long> incidentIds;
 
-    /** スコープ種別（TEAM / ORGANIZATION） */
-    private final String scopeType;
-
-    /** スコープID */
-    private final Long scopeId;
-
-    /** インシデントタイトル */
-    private final String title;
-
-    /** SLA期限 */
-    private final LocalDateTime slaDeadline;
-
-    /** 担当者ユーザーID（未アサインの場合はnull） */
-    private final Long assigneeId;
-
-    public IncidentSlaBreachedEvent(Long incidentId, String scopeType, Long scopeId,
-                                    String title, LocalDateTime slaDeadline, Long assigneeId) {
+    public IncidentSlaBreachedEvent(List<Long> incidentIds) {
         super();
-        this.incidentId = incidentId;
-        this.scopeType = scopeType;
-        this.scopeId = scopeId;
-        this.title = title;
-        this.slaDeadline = slaDeadline;
-        this.assigneeId = assigneeId;
+        this.incidentIds = List.copyOf(incidentIds);
     }
 }

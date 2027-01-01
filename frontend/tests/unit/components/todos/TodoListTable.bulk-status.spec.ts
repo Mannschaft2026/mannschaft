@@ -19,6 +19,7 @@ vi.mock('~/composables/useScopeNotFound', () => ({ useScopeNotFound: () => ({ ma
 vi.mock('primevue/useconfirm', () => ({ useConfirm: () => ({ require: vi.fn() }) }))
 vi.mock('~/composables/useUndoToast', () => ({ useUndoToast: () => ({ showUndoToast: vi.fn() }) }))
 vi.mock('~/composables/useDatetime', () => ({ useDatetime: () => ({ userTimezone: ref('UTC') }) }))
+vi.mock('~/stores/useAuthStore', () => ({ useAuthStore: () => ({ currentUser: { id: 1 } }) }))
 
 const todoRows = [
   { id: 1, content: { title: 'TODO 1' }, assignees: [] },
@@ -115,7 +116,7 @@ describe('TodoListTable bulk status change', () => {
 
 async function mountTable() {
   return mount(TodoListTable, {
-    props: { scopeType: 'team', scopeId: 'team-1', canEdit: true, canDelete: false },
+    props: { scopeType: 'team', scopeId: 'team-1', isAdminOrDeputy: true, canDelete: false },
     global: {
       plugins: [i18n],
       stubs: {

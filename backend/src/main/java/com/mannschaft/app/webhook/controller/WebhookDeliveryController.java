@@ -4,6 +4,7 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
+import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.webhook.service.WebhookDeliveryService;
 import com.mannschaft.app.webhook.service.WebhookDeliveryService.DeliveryLogResponse;
 import lombok.RequiredArgsConstructor;
@@ -20,6 +21,7 @@ import org.springframework.web.bind.annotation.RestController;
  * Outgoing Webhook の配信ログ照会・リトライAPIを提供する。
  */
 @RequireFeature("FEATURE_EXTENDED_SCOPE_ENABLED")
+@SupportAccessDenied
 @RestController
 @RequestMapping("/api/webhooks")
 @RequiredArgsConstructor
@@ -30,7 +32,7 @@ public class WebhookDeliveryController {
 
     /**
      * エンドポイントに紐づく配信ログ一覧をページネーション付きで取得する。
-     * 認可: ADMIN / DEPUTY_ADMIN（MANAGE_INTEGRATION権限）
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      *
      * @param endpointId 対象エンドポイントID
      * @param page       ページ番号（0始まり、省略時0）
@@ -48,7 +50,7 @@ public class WebhookDeliveryController {
 
     /**
      * 失敗した配信の再送を受け付ける（同じ配信ログを送信待ちに戻す）。失敗以外の配信・無効な宛先は409。
-     * 認可: ADMIN
+     * 認可: スコープの ADMIN 本人のみ（DEPUTY_ADMIN・SYSTEM_ADMIN は不可）
      *
      * @param id 再送対象の配信ログID
      */

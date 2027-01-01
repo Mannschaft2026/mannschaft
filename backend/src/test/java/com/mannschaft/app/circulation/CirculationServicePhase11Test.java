@@ -1,6 +1,6 @@
 package com.mannschaft.app.circulation;
 
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserStatusLookupService;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.circulation.dto.DocumentResponse;
 import com.mannschaft.app.circulation.dto.DocumentStatusResponse;
@@ -85,7 +85,7 @@ class CirculationServicePhase11Test {
     private ApplicationEventPublisher applicationEventPublisher;
 
     @Mock
-    private UserRepository userRepository;
+    private UserStatusLookupService userStatusLookupService;
 
     @Mock
     private AuditLogService auditLogService;
@@ -366,8 +366,7 @@ class CirculationServicePhase11Test {
                     .documentId(DOCUMENT_ID).userId(51L).sortOrder(1).build();
             given(recipientRepository.findByDocumentIdOrderBySortOrderAsc(DOCUMENT_ID))
                     .willReturn(List.of(r1, r2));
-            given(userRepository.findMemberSummaryById(50L)).willReturn(Optional.empty());
-            given(userRepository.findMemberSummaryById(51L)).willReturn(Optional.empty());
+            given(userStatusLookupService.findDisplayNames(List.of(50L, 51L))).willReturn(java.util.Map.of(50L, "受信者"));
 
             DocumentStatusResponse result = circulationService.getDocumentStatus(DOCUMENT_ID, ACTOR_ID);
 
@@ -375,6 +374,8 @@ class CirculationServicePhase11Test {
             assertThat(result.getDocumentStatus()).isEqualTo("ACTIVE");
             assertThat(result.getRecipients()).hasSize(2);
             assertThat(result.getRecipients().get(0).getUserId()).isEqualTo(50L);
+            assertThat(result.getRecipients().get(0).getDisplayName()).isEqualTo("受信者");
+            assertThat(result.getRecipients().get(1).getDisplayName()).isNull();
             assertThat(result.getRecipients().get(0).getStampStatus()).isEqualTo("PENDING");
         }
 
@@ -513,8 +514,6 @@ class CirculationServicePhase11Test {
                 given(documentRepository.findReadableByScope(
                         eq("TEAM"), eq(SCOPE_ID), any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).willReturn(page);
                 given(circulationMapper.toDocumentResponse(entity)).willReturn(mockResponse());
-                // userRepository は createdByName 充填で呼ばれる（解決不要なら empty）
-                given(userRepository.findMemberSummaryById(anyLong())).willReturn(Optional.empty());
 
                 Page<DocumentResponse> result = circulationService.listDocuments(
                         "TEAM", SCOPE_ID, null, PageRequest.of(0, 10));

@@ -44,7 +44,9 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3911);   // 3911 = 3910 + CMP-261105-0350 所属チームの共有コルクボード一覧1本。
+                .isEqualTo(3921);   // 3921 = 3912 + 割引購入 GET/confirm 2本と運営 API 7本（全て宣言済み）
+                                    //   （同クラスはクラス単位の閉鎖キーで宣言済み。0|5 → 0|6）。
+                                    // 3911 = 3910 + CMP-261105-0350 所属チームの共有コルクボード一覧1本。
                                     // 3910 = 3898 (main) + CMP Z-B サポート閲覧 supportaccess の12本（運営側 SystemAdminSupportAccessController 7本・本人側
                                     //   MySupportAccessController 5本。全て @AlwaysReachable(CORE) を宣言済みで未宣言増加0。0|7・0|5）。
                                     // 3898 = 3895 + CMP-261224-2207 稼働モードの取得・切替と公開状態の3本

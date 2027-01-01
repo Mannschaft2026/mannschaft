@@ -84,6 +84,9 @@ class TeamProjectControllerTest {
     @Mock
     private MessageSource messageSource;
 
+    @Mock
+    private com.mannschaft.app.todo.security.TodoAccessGuard todoAccessGuard;
+
     @InjectMocks
     private TeamProjectController controller;
 

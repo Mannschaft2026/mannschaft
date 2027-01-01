@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { MilestoneCompletionMode, MilestoneResponse } from '~/types/project'
 import type { TodoResponse } from '~/types/todo'
 import { normalizeProjectRelatedTodo } from '~/utils/projectRelatedTodo'
@@ -34,7 +35,7 @@ const emit = defineEmits<{
 const projectApi = useProjectApi()
 const notification = useNotification()
 const { success: showSuccess, error: showError, warn: showWarn } = notification
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 // マイルストーンID毎のローカル TODO 配列（Optimistic UI 管理）
 // props.todos は親から渡される全体。ここではマイルストーン単位でグルーピングしてローカル保持する。
@@ -256,7 +257,7 @@ async function onDrop(ms: MilestoneResponse, toIndex: number) {
                 />
               </div>
               <p v-if="ms.dueDate" class="mt-1 text-xs text-surface-500">
-                {{ $t('project.due_date') }}: {{ ms.dueDate }}
+                {{ $t('project.due_date') }}: {{ formatNumericLocalDate(ms.dueDate, locale) }}
               </p>
               <p
                 v-if="ms.lockedTodoCount > 0"
@@ -368,7 +369,7 @@ async function onDrop(ms: MilestoneResponse, toIndex: number) {
               {{ todo.content?.title }}
             </span>
             <span v-if="todo.schedule?.dueDate" class="text-xs text-surface-500">
-              {{ todo.schedule?.dueDate }}
+              {{ formatNumericLocalDate(todo.schedule?.dueDate, locale) }}
             </span>
           </div>
         </div>

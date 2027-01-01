@@ -5,6 +5,9 @@ import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.storage.R2StorageService;
+import com.mannschaft.app.common.storage.acl.StorageAccessService;
+import com.mannschaft.app.common.storage.acl.StorageAclDownloadRequest;
+import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.common.storage.quota.StorageFeatureType;
 import com.mannschaft.app.common.storage.quota.StorageQuotaService;
 import com.mannschaft.app.common.storage.quota.StorageScopeType;
@@ -15,6 +18,7 @@ import com.mannschaft.app.gallery.repository.PhotoAlbumRepository;
 import com.mannschaft.app.gallery.repository.PhotoRepository;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.gallery.service.PhotoAlbumService;
+import com.mannschaft.app.gallery.service.GalleryStorageAcl;
 import com.mannschaft.app.gallery.service.PhotoService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -62,6 +66,9 @@ class PhotoServiceTest {
     /** CMP-028 Phase B: PhotoAlbumService の可視レベル解決に必要なモック。 */
     @Mock private com.mannschaft.app.common.visibility.MembershipBatchQueryService membershipBatchQueryService;
 
+    @Mock private StorageAccessService storageAccessService;
+    @Mock private StorageAclService storageAclService;
+
     private PhotoAlbumService albumService;
     private PhotoService service;
 
@@ -71,7 +78,15 @@ class PhotoServiceTest {
                 accessControlService, membershipBatchQueryService);
         service = new PhotoService(photoRepository, albumRepository, albumService,
                 galleryMapper, r2StorageService, eventPublisher, storageQuotaService, accessControlService,
-                scopeContentAccessGate);
+                scopeContentAccessGate, new GalleryStorageAcl(storageAccessService, storageAclService),
+                storageAclService, storageAccessService);
+    }
+
+    /** 保存先台帳に発行済みのキーがあり、実体も置かれている状態。 */
+    private void givenIssuedAndStored(String key) {
+        given(storageAclService.requireIssued(eq(key), eq(USER_ID), any(), any())).willReturn(
+                new StorageAclService.IssuedKey(key, USER_ID, "image/jpeg"));
+        given(r2StorageService.objectExists(key)).willReturn(true);
     }
 
     private static final Long ALBUM_ID = 1L;
@@ -101,9 +116,9 @@ class PhotoServiceTest {
         @Test
         @DisplayName("異常系: ファイルサイズ超過でGALLERY_005例外")
         void アップロード_サイズ超過_例外() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder().teamId(1L).title("a")
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID).teamId(1L).title("a")
                     .allowMemberUpload(true).build();
-            given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
+            given(albumRepository.findByIdForUpdate(ALBUM_ID)).willReturn(Optional.of(album));
 
             UploadPhotosRequest.PhotoItem item = new UploadPhotosRequest.PhotoItem(
                     "key1", "file.jpg", 101L * 1024 * 1024, "image/jpeg", null, null, null); // 101MB
@@ -118,17 +133,18 @@ class PhotoServiceTest {
         @Test
         @DisplayName("正常系: PHOTO タイプでエンティティ保存される")
         void アップロード_写真_正常() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder().teamId(1L).title("a").photoCount(0)
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID).teamId(1L).title("a").photoCount(0)
                     .allowMemberUpload(true).build();
-            given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
+            given(albumRepository.findByIdForUpdate(ALBUM_ID)).willReturn(Optional.of(album));
             given(albumRepository.sumPhotoCountByTeamId(1L)).willReturn(0);
 
             PhotoEntity savedEntity = PhotoEntity.builder()
-                    .albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/photo-uuid.jpg")
+                    .id(PHOTO_ID).albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/photo-uuid.jpg")
                     .originalFilename("test.jpg").mediaType(GalleryMediaType.PHOTO)
                     .processingStatus(GalleryProcessingStatus.READY).build();
             given(photoRepository.save(any(PhotoEntity.class))).willReturn(savedEntity);
 
+            givenIssuedAndStored("gallery/TEAM/1/album-1/photo-uuid.jpg");
             UploadPhotosRequest.PhotoItem item = new UploadPhotosRequest.PhotoItem(
                     "gallery/TEAM/1/album-1/photo-uuid.jpg", "test.jpg", 1024L, "image/jpeg",
                     null, "PHOTO", null);
@@ -142,14 +158,14 @@ class PhotoServiceTest {
         @Test
         @DisplayName("正常系: VIDEO タイプでストレージ確認後保存される")
         void アップロード_動画_正常() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder().teamId(1L).title("a").photoCount(0)
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID).teamId(1L).title("a").photoCount(0)
                     .allowMemberUpload(true).build();
-            given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
+            given(albumRepository.findByIdForUpdate(ALBUM_ID)).willReturn(Optional.of(album));
             given(albumRepository.sumPhotoCountByTeamId(1L)).willReturn(0);
-            given(r2StorageService.objectExists("gallery/TEAM/1/album-1/video-uuid.mp4")).willReturn(true);
+            givenIssuedAndStored("gallery/TEAM/1/album-1/video-uuid.mp4");
 
             PhotoEntity savedEntity = PhotoEntity.builder()
-                    .albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/video-uuid.mp4")
+                    .id(PHOTO_ID).albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/video-uuid.mp4")
                     .originalFilename("test.mp4").mediaType(GalleryMediaType.VIDEO)
                     .processingStatus(GalleryProcessingStatus.PENDING).build();
             given(photoRepository.save(any(PhotoEntity.class))).willReturn(savedEntity);
@@ -172,11 +188,16 @@ class PhotoServiceTest {
         @DisplayName("正常系: 写真が削除されイベントが発行される")
         void 削除_正常_イベント発行() {
             PhotoEntity entity = PhotoEntity.builder()
-                    .albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/photo-uuid.jpg")
+                    .id(PHOTO_ID).albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/photo-uuid.jpg")
                     .originalFilename("test.jpg").build();
-            given(photoRepository.findById(PHOTO_ID)).willReturn(Optional.of(entity));
-            given(albumRepository.findById(ALBUM_ID)).willReturn(
-                    Optional.of(PhotoAlbumEntity.builder().teamId(1L).title("a").photoCount(1).build()));
+            given(photoRepository.findAlbumIdById(PHOTO_ID)).willReturn(Optional.of(ALBUM_ID));
+            given(photoRepository.findByIdForUpdate(PHOTO_ID)).willReturn(Optional.of(entity));
+            given(albumRepository.findByIdForUpdate(ALBUM_ID)).willReturn(
+                    Optional.of(PhotoAlbumEntity.builder().id(ALBUM_ID).teamId(1L).title("a").photoCount(1).build()));
+            // 本体のキーが台帳と一致する写真
+            given(storageAccessService.filterClaimedContentBoundRequests(any())).willAnswer(call ->
+                    call.<List<StorageAclDownloadRequest>>getArgument(0).stream()
+                            .filter(request -> request.fileKey() != null).toList());
 
             service.deletePhoto(PHOTO_ID, USER_ID);
 
@@ -187,7 +208,7 @@ class PhotoServiceTest {
         @Test
         @DisplayName("異常系: 写真不在でGALLERY_002例外")
         void 削除_不在_例外() {
-            given(photoRepository.findById(PHOTO_ID)).willReturn(Optional.empty());
+            given(photoRepository.findAlbumIdById(PHOTO_ID)).willReturn(Optional.empty());
             assertThatThrownBy(() -> service.deletePhoto(PHOTO_ID, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
@@ -202,10 +223,10 @@ class PhotoServiceTest {
         @DisplayName("異常系: ダウンロード不許可でGALLERY_004例外")
         void ダウンロード_不許可_例外() {
             PhotoEntity entity = PhotoEntity.builder()
-                    .albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/photo-uuid.jpg")
+                    .id(PHOTO_ID).albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/photo-uuid.jpg")
                     .originalFilename("t.jpg").build();
             given(photoRepository.findById(PHOTO_ID)).willReturn(Optional.of(entity));
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder().teamId(1L).title("a").allowDownload(false).build();
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID).teamId(1L).title("a").allowDownload(false).build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
 
             assertThatThrownBy(() -> service.getPhotoDownloadUrl(PHOTO_ID, USER_ID))
@@ -224,18 +245,19 @@ class PhotoServiceTest {
         @Test
         @DisplayName("正常系: uploadPhotos でrecordUploadが呼ばれる（TEAMスコープ）")
         void uploadPhotos_recordUpload_呼び出し確認_TEAMスコープ() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder().teamId(1L).title("a").photoCount(0)
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID).teamId(1L).title("a").photoCount(0)
                     .allowMemberUpload(true).build();
-            given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
+            given(albumRepository.findByIdForUpdate(ALBUM_ID)).willReturn(Optional.of(album));
             given(albumRepository.sumPhotoCountByTeamId(1L)).willReturn(0);
 
             PhotoEntity savedEntity = PhotoEntity.builder()
-                    .albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/photo-uuid.jpg")
+                    .id(PHOTO_ID).albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/photo-uuid.jpg")
                     .originalFilename("test.jpg").fileSize(512L * 1024)
                     .mediaType(GalleryMediaType.PHOTO)
                     .processingStatus(GalleryProcessingStatus.READY).build();
             given(photoRepository.save(any(PhotoEntity.class))).willReturn(savedEntity);
 
+            givenIssuedAndStored("gallery/TEAM/1/album-1/photo-uuid.jpg");
             UploadPhotosRequest.PhotoItem item = new UploadPhotosRequest.PhotoItem(
                     "gallery/TEAM/1/album-1/photo-uuid.jpg", "test.jpg", 512L * 1024,
                     "image/jpeg", null, "PHOTO", null);
@@ -252,12 +274,13 @@ class PhotoServiceTest {
         @DisplayName("正常系: deletePhoto でrecordDeletionが呼ばれる（TEAMスコープ）")
         void deletePhoto_recordDeletion_呼び出し確認_TEAMスコープ() {
             PhotoEntity entity = PhotoEntity.builder()
-                    .albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/photo-uuid.jpg")
+                    .id(PHOTO_ID).albumId(ALBUM_ID).r2Key("gallery/TEAM/1/album-1/photo-uuid.jpg")
                     .originalFilename("test.jpg").fileSize(1024L * 1024)
                     .uploadedBy(USER_ID).build();
-            given(photoRepository.findById(PHOTO_ID)).willReturn(Optional.of(entity));
-            given(albumRepository.findById(ALBUM_ID)).willReturn(
-                    Optional.of(PhotoAlbumEntity.builder().teamId(1L).title("a").photoCount(1).build()));
+            given(photoRepository.findAlbumIdById(PHOTO_ID)).willReturn(Optional.of(ALBUM_ID));
+            given(photoRepository.findByIdForUpdate(PHOTO_ID)).willReturn(Optional.of(entity));
+            given(albumRepository.findByIdForUpdate(ALBUM_ID)).willReturn(
+                    Optional.of(PhotoAlbumEntity.builder().id(ALBUM_ID).teamId(1L).title("a").photoCount(1).build()));
 
             service.deletePhoto(PHOTO_ID, USER_ID);
 
@@ -270,12 +293,13 @@ class PhotoServiceTest {
         @DisplayName("正常系: deletePhoto でrecordDeletionが呼ばれる（ORGANIZATIONスコープ）")
         void deletePhoto_recordDeletion_呼び出し確認_ORGANIZATIONスコープ() {
             PhotoEntity entity = PhotoEntity.builder()
-                    .albumId(ALBUM_ID).r2Key("gallery/ORGANIZATION/2/album-1/photo-uuid.jpg")
+                    .id(PHOTO_ID).albumId(ALBUM_ID).r2Key("gallery/ORGANIZATION/2/album-1/photo-uuid.jpg")
                     .originalFilename("test.jpg").fileSize(2048L * 1024)
                     .uploadedBy(USER_ID).build();
-            given(photoRepository.findById(PHOTO_ID)).willReturn(Optional.of(entity));
-            given(albumRepository.findById(ALBUM_ID)).willReturn(
-                    Optional.of(PhotoAlbumEntity.builder().organizationId(2L).title("a").photoCount(1).build()));
+            given(photoRepository.findAlbumIdById(PHOTO_ID)).willReturn(Optional.of(ALBUM_ID));
+            given(photoRepository.findByIdForUpdate(PHOTO_ID)).willReturn(Optional.of(entity));
+            given(albumRepository.findByIdForUpdate(ALBUM_ID)).willReturn(
+                    Optional.of(PhotoAlbumEntity.builder().id(ALBUM_ID).organizationId(2L).title("a").photoCount(1).build()));
 
             service.deletePhoto(PHOTO_ID, USER_ID);
 
@@ -289,7 +313,7 @@ class PhotoServiceTest {
     class MembersOnlyCap {
 
         private void givenTeamAlbum() {
-            PhotoAlbumEntity album = PhotoAlbumEntity.builder().teamId(1L).title("a")
+            PhotoAlbumEntity album = PhotoAlbumEntity.builder().id(ALBUM_ID).teamId(1L).title("a")
                     .allowDownload(true).allowMemberUpload(true).build();
             given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(album));
         }
@@ -329,6 +353,7 @@ class PhotoServiceTest {
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("COMMON_002"));
             verify(r2StorageService, org.mockito.Mockito.never()).generateDownloadUrl(any(), any());
+            verify(storageAccessService, org.mockito.Mockito.never()).generateDownloadUrlsForList(any(), any());
         }
 
         @Test
@@ -347,7 +372,8 @@ class PhotoServiceTest {
         @Test
         @DisplayName("AC-0159-18: 書き込み（メディア登録）は書き込み用の別名で在籍を確認する")
         void アップロード_書き込み用の別名で在籍確認() {
-            givenTeamAlbum();
+            given(albumRepository.findByIdForUpdate(ALBUM_ID)).willReturn(Optional.of(PhotoAlbumEntity.builder()
+                    .id(ALBUM_ID).teamId(1L).title("a").allowMemberUpload(true).build()));
             org.mockito.BDDMockito.willThrow(new BusinessException(
                             com.mannschaft.app.common.CommonErrorCode.COMMON_002))
                     .given(scopeContentAccessGate).checkMembershipForWrite(USER_ID, 1L, "TEAM");
