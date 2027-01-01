@@ -1,5 +1,6 @@
 package com.mannschaft.app.parking;
 
+import com.mannschaft.app.parking.entity.RegisteredVehicleEntity;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -237,12 +238,17 @@ class ParkingScopeContractIT extends AbstractMySqlIntegrationTest {
         @DisplayName("正当ADMINの申請承認は200")
         void 正当ADMINの申請承認は200() throws Exception {
             Long spaceId = insertParkingSpace("TEAM", teamAId, "APP-03", "ACCEPTING", adminAId);
-            Long appId = insertParkingApplication(spaceId, memberAId, 1L, "PENDING");
+            RegisteredVehicleEntity vehicle = RegisteredVehicleEntity.builder()
+                    .userId(memberAId).vehicleType(VehicleType.CAR)
+                    .plateNumber(new byte[]{1}).plateNumberHash(java.util.UUID.randomUUID().toString()).build();
+            em.persist(vehicle);
+            Long appId = insertParkingApplication(spaceId, memberAId, vehicle.getId(), "PENDING");
 
             setAuthentication(adminAId);
             mockMvc.perform(patch("/api/v1/teams/{teamId}/parking/applications/{id}/approve", teamAId, appId))
                     .andExpect(status().isOk())
-                    .andExpect(jsonPath("$.data.status").value("APPROVED"));
+                    .andExpect(jsonPath("$.data.status").value("APPROVED"))
+                    .andExpect(jsonPath("$.data.assignmentId").isNumber());
         }
 
         @Test
