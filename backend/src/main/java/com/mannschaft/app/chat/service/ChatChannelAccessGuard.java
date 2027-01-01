@@ -63,11 +63,11 @@ import java.util.Set;
  * 利用者として扱い、拒否は不在と同一応答にする（部外者と同一応答・存在オラクルを残さない）。公開側のチームでは挙動を変えない。
  * 閲覧述語 {@link #canViewChannel(ChatChannelEntity, Long)} は STOMP の購読認可とも共有する。</p>
  *
- * <h2>SYSTEM_ADMIN は閲覧・存在秘匿で部外者と同一（CMP-261227-2127・docs/security/03_role_authority_model.md §3.6）</h2>
- * <p>閲覧の述語・存在を知り得るかの判定・親チーム上限は、SYSTEM_ADMIN かどうかを見ない。チャンネルにもスコープにも
- * 属さない SYSTEM_ADMIN には、部外者と同じ応答（不在と同一）を返す。モデレーション削除
- * （{@link #canModerateMessages}）・チャンネル管理（{@link #requireChannelAdminAccess}）・問い合わせ設定
- * （{@link #requireInquiryChannelAdmin}）の SYSTEM_ADMIN の許可は未撤去で、別課題で扱う。</p>
+ * <h2>SYSTEM_ADMIN は部外者と同一（CMP-261227-2127・CMP-261229-2358・docs/security/03_role_authority_model.md §3.6）</h2>
+ * <p>閲覧の述語・存在を知り得るかの判定・親チーム上限、モデレーション削除（{@link #canModerateMessages}）・
+ * チャンネル管理（{@link #requireChannelAdminAccess}）・問い合わせ設定（{@link #requireInquiryChannelAdmin}）は、
+ * いずれも SYSTEM_ADMIN かどうかを見ない。チャンネルにもスコープにも属さない SYSTEM_ADMIN には、部外者と同じ応答
+ * （不在と同一）を返す。スコープの ADMIN を兼ねる人は、その ADMIN として従来どおり通る。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -697,9 +697,6 @@ public class ChatChannelAccessGuard {
      * スコープを持たない村ロビー・大会チャットは、閲覧できる OWNER のみ（閲覧できない人には不在と同一）。
      */
     void requireChannelAdminAccess(ChatChannelEntity channel, Long userId) {
-        if (accessControlService.isSystemAdmin(userId)) {
-            return;
-        }
         if (channel.getTeamId() != null || channel.getOrganizationId() != null) {
             if (hasScopeChatManagementAccess(channel, userId)) {
                 return;
@@ -722,16 +719,14 @@ public class ChatChannelAccessGuard {
      * F10.7: 問い合わせチャンネル設定の per-scope 認可を保証する。
      *
      * <p>コントローラーの {@code @PreAuthorize("hasRole('ADMIN')")} は per-scope 判定にならないため、
-     * 当該チャンネルが属するチームの ADMIN / DEPUTY_ADMIN、または SYSTEM_ADMIN を要求する。
+     * 当該チャンネルが属するチームの ADMIN、または MANAGE_CHAT を持つ DEPUTY_ADMIN を要求する
+     * （SYSTEM_ADMIN かどうかは見ない。CMP-261229-2358）。
      * 存在を知り得ない利用者（他チーム・他人の DM 等）への拒否は不在と同一応答にする。</p>
      *
      * @throws BusinessException 存在を知り得ない利用者なら {@link ChatErrorCode#CHANNEL_NOT_FOUND}、
      *                           知り得るが権限が不足する場合は {@link CommonErrorCode#COMMON_002}
      */
     void requireInquiryChannelAdmin(ChatChannelEntity channel, Long userId) {
-        if (accessControlService.isSystemAdmin(userId)) {
-            return;
-        }
         if (channel.getTeamId() != null
                 && accessControlService.hasAdminOrPermissionInScope(userId, channel.getTeamId(), "TEAM", "MANAGE_CHAT")) {
             return;
@@ -768,7 +763,7 @@ public class ChatChannelAccessGuard {
     /**
      * メッセージ削除の認可（F04.2 §5「メッセージ削除権限」・§2 対象ロール）を保証する。
      *
-     * <p>許可主体: 投稿者本人 / SYSTEM_ADMIN / チャンネルの OWNER・ADMIN / チャンネルのスコープ（チーム・組織）の ADMIN
+     * <p>許可主体: 投稿者本人 / チャンネルの OWNER・ADMIN / チャンネルのスコープ（チーム・組織）の ADMIN
      * または MANAGE_CHAT を持つ DEPUTY_ADMIN。</p>
      *
      * <p>DEPUTY_ADMIN は {@code MANAGE_CHAT} の明示付与がある場合だけ許可する。
@@ -795,9 +790,6 @@ public class ChatChannelAccessGuard {
     boolean canModerateMessages(ChatChannelEntity channel, Long userId) {
         if (userId == null) {
             return false;
-        }
-        if (accessControlService.isSystemAdmin(userId)) {
-            return true;
         }
         var member = memberRepository.findByChannelIdAndUserId(channel.getId(), userId);
         if (member.isPresent()) {
