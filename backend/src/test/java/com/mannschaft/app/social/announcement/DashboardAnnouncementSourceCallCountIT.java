@@ -70,6 +70,15 @@ import static org.mockito.Mockito.doAnswer;
  *       「1 回の呼び出しにつき入口の SQL が 1 本」は各試験の冒頭で較正する（同じ入口を 2 回呼んで 2 回と数えること）。
  *       0 回の主張（部品の経路・filterAnnouncementGated の下）は入口の SQL に限らず、そのメソッドのフレームの下の SQL が 1 本も
  *       無いことで確かめる。</li>
+ *   <li>SQL で数える範囲の限界: SQL を出さない形の呼び出し（getRoleName の scopeType {@code "PLATFORM"}、snapshotForUser の
+ *       userId {@code null}）は数えられない。filterAnnouncementGated の下の 0 回は、引数・スレッドに依らず
+ *       {@code AnnouncementDelegatedAccessGuardArchTest.S7GatedFilterReachability}（バイトコードの到達可能性。合成と、呼び出し側が
+ *       渡す所有スコープの役割の関数から推移的に到達するどのメソッドも isSystemAdmin・getRoleName・existsSystemAdminByUserId・
+ *       RoleResolver の役割の解決・snapshotForUser を呼ばない）で立証する。本試験の SQL による回数はその補強と、新旧の比較・
+ *       部品の経路の回数（いずれも実際に SQL を出す形の呼び出し）に使う。役割の解決は spy で数えるので引数の形に依らない。</li>
+ *   <li>スタック付きの記録はテストのスレッドだけ。別スレッド（ウィジェットの並行取得の executor）の SQL は全スレッドの捕捉から
+ *       このスレッドの分を除いて本数だけ取り、SYSTEM_ADMIN の照会と利用者の有効の照会の本数が新旧で同じことを確かめる。spy の
+ *       呼び出しはテストのスレッドで起きること（別スレッドなら red）を確かめる。</li>
  *   <li>SYSTEM_ADMIN の照会（{@code existsSystemAdminByUserId} の SQL）は、SQL の発行時のスタックで、<b>F00 の内部</b>
  *       （スタックに {@code MembershipBatchQueryService#snapshotForUser} がある）とそれ以外に分ける。</li>
  * </ul>
@@ -283,6 +292,9 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
                 .as("部品の経路の外の SYSTEM_ADMIN の照会（新経路＝旧経路）").isEqualTo(before.sysAdminSqlStacks().size());
         assertThat(after.cachedRoleCalls()).as("キャッシュ付きの resolveViewerRole（新経路＝旧経路）")
                 .isEqualTo(before.cachedRoleCalls());
+        // 別スレッド（ウィジェットの並行取得）の管理者判定・snapshot の入口の SQL も新旧で同じ（スタックが取れないので本数で比べる）
+        assertThat(after.offThread()).as("別スレッドの SYSTEM_ADMIN の照会・利用者の有効の照会（新経路＝旧経路）")
+                .isEqualTo(before.offThread());
         assertThat(legacy.passed).as("部品に渡った件数").isEqualTo(expectedFeeds);
     }
 
@@ -396,11 +408,12 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
     }
 
     private record Observed(List<Call> calls, List<List<String>> sysAdminSqlStacks, long cachedRoleCalls,
-                            List<SqlAt> sqls) {
+                            List<SqlAt> sqls, Map<String, Long> offThread) {
         String summary() {
             return calls.stream().collect(Collectors.groupingBy(
                     c -> c.method() + (c.through(COMPONENT) ? "(部品)" : ""), java.util.TreeMap::new, Collectors.counting()))
-                    + " SYSTEM_ADMIN照会=" + sysAdminSqlStacks.size() + " resolveViewerRole=" + cachedRoleCalls;
+                    + " SYSTEM_ADMIN照会=" + sysAdminSqlStacks.size() + " resolveViewerRole=" + cachedRoleCalls
+                    + " 別スレッド=" + offThread;
         }
     }
 
@@ -412,14 +425,24 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
         calls.clear();
         long cachedBefore = cachedRoleInvocations();
         List<SqlAt> sqls = new ArrayList<>();
+        int globalBefore = SqlIntentCounter.totalCount();
         try (var capture = SqlIntentCounter.captureCurrentThread(sql -> sqls.add(new SqlAt(sql, currentStack())))) {
             page.run();
         }
+        // 全スレッドの捕捉（スタックは無い）から、このスレッドの分を除いたものが別スレッド（集計の executor 等）の SQL
+        List<String> global = SqlIntentCounter.capturedSqls();
+        List<String> offThread = new ArrayList<>(global.subList(globalBefore, global.size()));
+        sqls.forEach(q -> offThread.remove(q.sql()));
+        System.out.println("AC-1620-13(g1) 別スレッドの SQL=" + offThread.size() + " / このスレッドの SQL=" + sqls.size());
+        Map<String, Long> offThreadCounts = new java.util.TreeMap<>();
+        offThreadCounts.put("SYSTEM_ADMIN照会", offThread.stream().filter(q -> new SqlAt(q, List.of()).systemAdmin()).count());
+        offThreadCounts.put("利用者の有効の照会",
+                offThread.stream().filter(q -> new SqlAt(q, List.of()).activeUserCount()).count());
         List<List<String>> sysAdmin = sqls.stream().filter(SqlAt::systemAdmin).map(SqlAt::stack).toList();
         List<Call> observedCalls = new ArrayList<>(calls);
         sqls.stream().map(SqlAt::asCall).filter(Objects::nonNull).forEach(observedCalls::add);
         return new Observed(List.copyOf(observedCalls), sysAdmin, cachedRoleInvocations() - cachedBefore,
-                List.copyOf(sqls));
+                List.copyOf(sqls), offThreadCounts);
     }
 
     private long cachedRoleInvocations() {
