@@ -112,6 +112,8 @@ class ChatChannelFacadeTest {
         given(teamLifecycleQuery.readCommittedState(TEAM_ID)).willReturn(Optional.of(new ScopeClosureState(false, 0L)));
         given(channelWriteTransaction.execute(any(), any(), any()))
                 .willAnswer(invocation -> invocation.<Supplier<?>>getArgument(2).get());
+        given(channelWriteTransaction.executeUnread(any(), any(), any()))
+                .willAnswer(invocation -> invocation.<Supplier<?>>getArgument(2).get());
         facade = new ChatChannelFacade(channelService, memberService, guard, derivedNameResolver,
                 new ChatChannelLifecycleAccess(scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery),
                 channelWriteTransaction);

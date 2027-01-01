@@ -85,6 +85,9 @@ class ChatMessageServiceTest {
     @Mock
     private com.mannschaft.app.common.DomainEventPublisher domainEventPublisher;
 
+    @Mock
+    private org.springframework.context.ApplicationEventPublisher eventPublisher;
+
     /** F17.1 Phase 3: VILLAGE_LOBBY での postedAs 検証。 */
     @Mock
     private PostingIdentityService postingIdentityService;

@@ -51,8 +51,10 @@ public class ChatMemberBatchQueryService {
         if (userId == null || channelIds == null || channelIds.isEmpty()) {
             return result;
         }
-        for (ChatChannelMemberEntity m : chatChannelMemberRepository.findByUserIdAndChannelIdIn(userId, channelIds)) {
-            result.putIfAbsent(m.getChannelId(), m.getUnreadCount());
+        List<ChatChannelMemberEntity> members = chatChannelMemberRepository.findByUserIdAndChannelIdIn(userId, channelIds);
+        Map<Long, Integer> unreadCounts = chatChannelMemberRepository.effectiveUnreadCounts(members);
+        for (ChatChannelMemberEntity member : members) {
+            result.putIfAbsent(member.getChannelId(), unreadCounts.getOrDefault(member.getId(), 0));
         }
         return result;
     }
@@ -198,9 +200,9 @@ public class ChatMemberBatchQueryService {
                 .filter(java.util.Objects::nonNull).distinct().toList();
         Set<Long> excluded = new HashSet<>(channelAccessGuard.findChannelIdsBeyondTeamContentCap(userId, channelIds));
         excluded.addAll(channelAccessGuard.findUnviewableNonGatedChannelIds(userId, channelIds));
-        return memberships.stream()
-                .filter(member -> !excluded.contains(member.getChannelId()))
-                .mapToLong(ChatChannelMemberEntity::getUnreadCount)
-                .sum();
+        List<ChatChannelMemberEntity> visible = memberships.stream()
+                .filter(member -> !excluded.contains(member.getChannelId())).toList();
+        return chatChannelMemberRepository.effectiveUnreadCounts(visible).values().stream()
+                .mapToLong(Integer::longValue).sum();
     }
 }

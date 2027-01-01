@@ -65,13 +65,17 @@ public class JobChatService {
                 .build();
         ChatChannelEntity savedChannel = channelRepository.save(channel);
 
+        Long initialUnreadBoundary = channelMemberRepository.isUnreadCutoverActive() ? 0L : null;
+
         channelMemberRepository.save(ChatChannelMemberEntity.builder()
                 .channelId(savedChannel.getId())
+                .lastReadSequence(initialUnreadBoundary)
                 .userId(contract.getRequesterUserId())
                 .role(ChannelMemberRole.OWNER)
                 .build());
         channelMemberRepository.save(ChatChannelMemberEntity.builder()
                 .channelId(savedChannel.getId())
+                .lastReadSequence(initialUnreadBoundary)
                 .userId(contract.getWorkerUserId())
                 .role(ChannelMemberRole.MEMBER)
                 .build());

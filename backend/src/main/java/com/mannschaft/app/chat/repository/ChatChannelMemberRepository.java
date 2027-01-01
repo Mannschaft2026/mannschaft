@@ -13,7 +13,7 @@ import java.util.Optional;
 /**
  * チャンネルメンバーリポジトリ。
  */
-public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMemberEntity, Long> {
+public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMemberEntity, Long>, ChatUnreadCountRepository {
 
     /**
      * チャンネルのメンバー一覧を取得する。
@@ -132,13 +132,50 @@ public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMe
     int deleteByUserIdAndOrganizationScopeChannels(@Param("userId") Long userId,
                                                    @Param("organizationId") Long organizationId);
 
-    /**
-     * 指定ユーザーの指定チャンネル群における未読件数の合計を返す（F10.7 業務アラート用）。
-     */
-    @Query("SELECT COALESCE(SUM(m.unreadCount), 0) FROM ChatChannelMemberEntity m " +
-           "WHERE m.userId = :userId AND m.channelId IN :channelIds")
-    int sumUnreadCountByUserIdAndChannelIds(@Param("userId") Long userId,
-                                            @Param("channelIds") List<Long> channelIds);
+    interface UnreadCount {
+        Long getMemberId();
+        Long getChannelId();
+        int getUnreadCount();
+    }
+
+    /** 認可済み参加行から、応答作成に使う未読数を一括取得する。 */
+    default java.util.Map<Long, Integer> effectiveUnreadCounts(List<ChatChannelMemberEntity> members) {
+        if (members.isEmpty()) return java.util.Map.of();
+        java.util.Map<Long, Integer> result = new java.util.HashMap<>();
+        for (UnreadCount count : findEffectiveUnreadCounts(members.stream()
+                .map(ChatChannelMemberEntity::getId).toList())) {
+            result.put(count.getMemberId(), count.getUnreadCount());
+        }
+        return result;
+    }
+
+    /** commit後通知の候補IDだけを取り、全参加者エンティティのロードを避ける。 */
+    @Query("SELECT m.userId FROM ChatChannelMemberEntity m WHERE m.channelId = :channelId")
+    List<Long> findUserIdsByChannelId(@Param("channelId") Long channelId);
+
+    /** マーカー行は明示切替の運用でのみ作る。無い間は旧writerとの互換を保つ。 */
+    @Query(value = "SELECT id FROM chat_unread_cutover WHERE id = 1 FOR SHARE", nativeQuery = true)
+    Optional<Long> findUnreadCutoverIdForShare();
+
+    default boolean isUnreadCutoverActive() {
+        return findUnreadCutoverIdForShare().isPresent();
+    }
+
+    /** 旧動作でも限定UPDATEにし、bulk送信後に古いmanaged状態から0更新が省かれないようにする。 */
+    @Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE chat_channel_members SET unread_count = 0, last_read_at = :readAt "
+            + "WHERE channel_id = :channelId AND user_id = :userId "
+            + "AND NOT EXISTS (SELECT 1 FROM chat_unread_cutover WHERE id = 1)", nativeQuery = true)
+    int markLegacyRead(@Param("channelId") Long channelId, @Param("userId") Long userId,
+                       @Param("readAt") java.time.LocalDateTime readAt);
+
+    /** チャンネル行のロック下で既読境界を前進させ、旧分は終了する。旧上限値は変更しない。 */
+    @Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE chat_channel_members SET last_read_sequence = "
+            + "GREATEST(COALESCE(last_read_sequence, 0), :sequence), last_read_at = :readAt "
+            + "WHERE channel_id = :channelId AND user_id = :userId", nativeQuery = true)
+    int markSequenceRead(@Param("channelId") Long channelId, @Param("userId") Long userId,
+                         @Param("sequence") long sequence, @Param("readAt") java.time.LocalDateTime readAt);
 
     /**
      * チャンネル内の「送信者以外」全メンバーの {@code unread_count} を一括インクリメントする
@@ -155,9 +192,10 @@ public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMe
      * @param senderId  送信者ユーザーID（このユーザーの unread_count は増やさない）
      * @return 更新された行数
      */
-    @Modifying
-    @Query("UPDATE ChatChannelMemberEntity m SET m.unreadCount = m.unreadCount + 1 " +
-           "WHERE m.channelId = :channelId AND m.userId <> :senderId")
+    @Modifying(flushAutomatically = true)
+    @Query(value = "UPDATE chat_channel_members SET unread_count = unread_count + 1 "
+            + "WHERE channel_id = :channelId AND user_id <> :senderId "
+            + "AND NOT EXISTS (SELECT 1 FROM chat_unread_cutover WHERE id = 1)", nativeQuery = true)
     int incrementUnreadCountForOthers(@Param("channelId") Long channelId, @Param("senderId") Long senderId);
 
     /**
