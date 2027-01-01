@@ -142,6 +142,6 @@ public class ContactHandleService {
             return false;
         }
         return !userBlockRepository.existsByBlockerIdAndBlockedId(viewerId, target.getId())
-                && !userBlockRepository.existsByBlockedIdAndBlockerId(target.getId(), viewerId);
+                && !userBlockRepository.existsByBlockedIdAndBlockerId(viewerId, target.getId());
     }
 }
