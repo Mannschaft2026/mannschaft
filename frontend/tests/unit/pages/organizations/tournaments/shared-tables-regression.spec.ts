@@ -134,4 +134,23 @@ describe('ログイン後の対戦表（共通部品へ切り出した後も同�
     expect(buttons.every(b => b.attributes('disabled') !== undefined)).toBe(true)
     w.unmount()
   })
+
+  it('節が複数・部門が複数: 節の番号の昇順（同じ番号は部門の順）に並ぶ（トーナメントは 1回戦=1 … 決勝=回戦数。CMP-261216-1827）', async () => {
+    apiMock.mockResolvedValue({ data: [] })
+    getDivisions.mockResolvedValue({ data: [{ id: 11, name: '1部' }, { id: 12, name: '2部' }] })
+    getParticipants.mockResolvedValue({ data: [] })
+    const md = (id: number, divisionId: number, n: number, name: string) => ({
+      id, divisionId, matchdayNumber: n, name, scheduledDate: null, status: 'SCHEDULED',
+      matches: [{ id: id * 10, participants: {}, score: {}, info: { status: 'SCHEDULED' } }],
+    })
+    getMatchdays.mockImplementation(async (_o: string, _t: number, divId: number) => ({
+      // 応答の順に依らず番号で並べることを確かめるため、1部は番号の降順で返す
+      data: divId === 11 ? [md(503, 11, 3, '決勝'), md(502, 11, 2, '準決勝'), md(501, 11, 1, '1回戦')] : [md(601, 12, 1, '第1節')],
+    }))
+    const w = await mountSuspended(FixturesPage)
+    await flush()
+    const headings = w.findAll('[data-testid="tournament-matchday-results"] h2').map(h => h.findAll('span').map(s => s.text()).join(' / '))
+    expect(headings).toEqual(['Round 1 / 1部', 'Round 1 / 2部', 'Round 2 / 1部', 'Round 3 / 1部'])
+    w.unmount()
+  })
 })
