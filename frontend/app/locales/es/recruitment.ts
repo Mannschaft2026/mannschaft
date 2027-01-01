@@ -214,8 +214,8 @@ export default {
         "message": "No podemos confirmar si ya te has inscrito, por lo que la inscripción y la cancelación no están disponibles. Vuelve a cargar."
       },
       "manageAccessError": {
-        "title": "No se pudo comprobar si puedes gestionar esta convocatoria",
-        "message": "No podemos confirmar tu permiso de gestión, por lo que retirar la convocatoria y gestionar a los participantes no están disponibles. Vuelve a cargar."
+        "message": "No se pudo cargar el menú de gestión.",
+        "retry": "Volver a cargar"
       },
       "backToList": "Volver a las convocatorias",
       "notFound": {

@@ -214,8 +214,8 @@ export default {
         "message": "We can't confirm whether you have applied, so applying and cancelling are unavailable. Please reload."
       },
       "manageAccessError": {
-        "title": "Could not check whether you can manage this listing",
-        "message": "We can't confirm your management permission, so withdrawing the listing and managing participants are unavailable. Please reload."
+        "message": "Couldn't load the management menu.",
+        "retry": "Reload"
       },
       "backToList": "Back to listings",
       "notFound": {

@@ -1,11 +1,11 @@
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, watch } from 'vue'
 import type {
   RecruitmentDistributionTargetType,
   RecruitmentListingResponse,
   RecruitmentParticipantResponse,
 } from '~/types/recruitment'
-import { getLoadErrorHttpStatus, isScopeNotFound } from '~/utils/loadError'
+import { getApiErrorCode, getLoadErrorHttpStatus, isScopeNotFound } from '~/utils/loadError'
 import { canPublishToRecruitmentTargets, canSaveRecruitmentTargets, getRecruitmentVisibilityKey } from '~/utils/recruitmentDistribution'
 
 definePageMeta({ key: route => route.path })
@@ -52,18 +52,39 @@ const savedTargetsReady = computed(() => !!listing.value
 const draftCanPublish = computed(() => listing.value?.status === 'DRAFT'
   && (!scopedDraft.value || canManageTargets.value))
 
+/**
+ * 募集管理の門が「管理できない」と答えた拒否か。在籍者で権限なし・公開中の募集の部外者は 403 COMMON_002、
+ * 非公開の募集の部外者は 404 RECRUITMENT_001（F03.11 §9.1）。それ以外の 403/404（機能の閉鎖・サポートアクセスの拒否など）は
+ * 門の答えではないので、判定の失敗として扱う。
+ */
+function isManageGateDenial(error: unknown): boolean {
+  const status = getLoadErrorHttpStatus(error)
+  const code = getApiErrorCode(error)
+  return (status === 403 && code === 'COMMON_002') || (status === 404 && code === 'RECRUITMENT_001')
+}
+
+// 別の募集に切り替わったら前の募集の判定を捨てる（同じ募集の再取得では結果が出るまで前の値を保つ）
+watch(listingId, () => {
+  canManageTargets.value = false
+  targetsError.value = null
+})
+
 async function loadTargets() {
   if (!scopedListing.value || !isSignedIn.value || targetsLoading.value) return
+  const requestedId = listingId.value
   targetsLoading.value = true
-  targetsError.value = null
-  canManageTargets.value = false
   try {
-    const result = await api.getDistributionTargets(listingId.value)
+    const result = await api.getDistributionTargets(requestedId)
+    if (requestedId !== listingId.value) return
     savedTargets.value = result.data.map(target => target.targetType)
     targets.value = [...savedTargets.value]
+    targetsError.value = null
     canManageTargets.value = true
   } catch (e) {
-    if (!isScopeNotFound(e)) targetsError.value = e
+    if (requestedId !== listingId.value) return
+    // 門の否定も想定外の失敗も、管理できると確かめられないので管理操作は出さない（失敗は表示して再読み込みを促す）
+    canManageTargets.value = false
+    targetsError.value = isManageGateDenial(e) ? null : e
   } finally {
     targetsLoading.value = false
   }
@@ -79,7 +100,7 @@ async function saveTargets() {
     success(t('recruitment.management.targetsSaved'))
   } catch (e) {
     handleApiError(e)
-    if (isScopeNotFound(e)) canManageTargets.value = false
+    if (isManageGateDenial(e)) canManageTargets.value = false
   } finally {
     targetsSaving.value = false
   }
@@ -295,16 +316,27 @@ onMounted(() => load())
       @retry="loadParticipation"
     />
 
-    <!-- 管理できないまま判定の取得に失敗したとき（下書き以外。下書きは配信対象の枠に出す）。 -->
-    <DashboardErrorState
+    <!--
+      管理できるかの判定の取得に失敗したとき（下書き以外。下書きは配信対象の枠に出す）。管理者でない申込者も見るので、
+      中立の文言で、申込の導線より目立たない小さな表示にする（エラーは隠さない）。
+    -->
+    <p
       v-if="!scopedDraft && scopedListing && targetsError"
-      :error="targetsError"
-      :title="t('recruitment.detail.manageAccessError.title')"
-      :message="t('recruitment.detail.manageAccessError.message')"
-      :show-retry="true"
-      testid="recruitment-manage-access-error"
-      @retry="loadTargets"
-    />
+      class="mt-3 flex flex-wrap items-center gap-2 text-sm text-surface-500"
+      role="status"
+      data-testid="recruitment-manage-access-error"
+    >
+      <span>{{ t('recruitment.detail.manageAccessError.message') }}</span>
+      <button
+        type="button"
+        class="inline-flex min-h-11 items-center text-primary hover:underline disabled:opacity-50"
+        :disabled="targetsLoading"
+        data-testid="recruitment-manage-access-error-retry"
+        @click="loadTargets"
+      >
+        {{ t('recruitment.detail.manageAccessError.retry') }}
+      </button>
+    </p>
 
     <!-- 募集の管理者（個人札は札主）の応募者管理。謝礼の決済確認は支払者本人の申込導線に置く。 -->
     <RecruitmentParticipantManager

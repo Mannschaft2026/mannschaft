@@ -214,8 +214,8 @@ export default {
         "message": "Wir können nicht prüfen, ob Sie sich angemeldet haben. Anmelden und Stornieren sind daher nicht verfügbar. Bitte laden Sie neu."
       },
       "manageAccessError": {
-        "title": "Es konnte nicht geprüft werden, ob Sie diese Ausschreibung verwalten dürfen",
-        "message": "Wir können Ihre Verwaltungsberechtigung nicht prüfen. Das Zurückziehen der Ausschreibung und die Teilnehmerverwaltung sind daher nicht verfügbar. Bitte laden Sie neu."
+        "message": "Das Verwaltungsmenü konnte nicht geladen werden.",
+        "retry": "Neu laden"
       },
       "backToList": "Zurück zu den Ausschreibungen",
       "notFound": {
