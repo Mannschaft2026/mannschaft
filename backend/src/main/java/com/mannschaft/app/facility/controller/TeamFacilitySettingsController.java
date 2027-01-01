@@ -7,6 +7,7 @@ import com.mannschaft.app.facility.dto.FacilitySettingsResponse;
 import com.mannschaft.app.facility.dto.FacilityStatsResponse;
 import com.mannschaft.app.facility.dto.UpdateSettingsRequest;
 import com.mannschaft.app.facility.service.FacilityAccessGuard;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard;
 import com.mannschaft.app.facility.service.FacilitySettingsService;
 import com.mannschaft.app.facility.service.FacilityStatsService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,6 +37,7 @@ public class TeamFacilitySettingsController {
     private final FacilitySettingsService settingsService;
     private final FacilityStatsService statsService;
     private final FacilityAccessGuard accessGuard;
+    private final FacilityAdminAccessGuard adminAccessGuard;
 
     /**
      * 施設予約設定を取得する。
@@ -59,8 +61,8 @@ public class TeamFacilitySettingsController {
     public ResponseEntity<ApiResponse<FacilitySettingsResponse>> updateSettings(
             @PathVariable Long teamId,
             @Valid @RequestBody UpdateSettingsRequest request) {
-        accessGuard.requireScopeAdmin(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
-        FacilitySettingsResponse response = settingsService.updateSettings(SCOPE_TYPE, teamId, request);
+        var scope = adminAccessGuard.requireScopeAdmin(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        FacilitySettingsResponse response = settingsService.updateSettings(scope, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

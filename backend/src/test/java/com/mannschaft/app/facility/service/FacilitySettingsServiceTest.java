@@ -1,5 +1,9 @@
 package com.mannschaft.app.facility.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard.AuthorizedScope;
+
 import com.mannschaft.app.facility.FacilityMapper;
 import com.mannschaft.app.facility.dto.FacilitySettingsResponse;
 import com.mannschaft.app.facility.dto.UpdateSettingsRequest;
@@ -35,6 +39,9 @@ class FacilitySettingsServiceTest {
     @Mock
     private FacilityMapper facilityMapper;
 
+    @Mock
+    private ScopeLifecycleLockService scopeLifecycleLockService;
+
     @InjectMocks
     private FacilitySettingsService settingsService;
 
@@ -44,6 +51,7 @@ class FacilitySettingsServiceTest {
 
     private static final String SCOPE_TYPE = "TEAM";
     private static final Long SCOPE_ID = 1L;
+    private static final AuthorizedScope AUTHORIZED_SCOPE = new AuthorizedScope(ScopeLifecycleKind.valueOf(SCOPE_TYPE), SCOPE_ID, 0L);
 
     private FacilitySettingsEntity createSettingsEntity() {
         return FacilitySettingsEntity.builder()
@@ -122,7 +130,7 @@ class FacilitySettingsServiceTest {
             given(facilityMapper.toSettingsResponse(entity)).willReturn(mock(FacilitySettingsResponse.class));
 
             // When
-            FacilitySettingsResponse result = settingsService.updateSettings(SCOPE_TYPE, SCOPE_ID, request);
+            FacilitySettingsResponse result = settingsService.updateSettings(AUTHORIZED_SCOPE, request);
 
             // Then
             assertThat(result).isNotNull();
@@ -141,7 +149,7 @@ class FacilitySettingsServiceTest {
             given(facilityMapper.toSettingsResponse(entity)).willReturn(mock(FacilitySettingsResponse.class));
 
             // When
-            FacilitySettingsResponse result = settingsService.updateSettings(SCOPE_TYPE, SCOPE_ID, request);
+            FacilitySettingsResponse result = settingsService.updateSettings(AUTHORIZED_SCOPE, request);
 
             // Then
             assertThat(result).isNotNull();
@@ -162,7 +170,7 @@ class FacilitySettingsServiceTest {
                     .willReturn(mock(FacilitySettingsResponse.class));
 
             // When
-            FacilitySettingsResponse result = settingsService.updateSettings(SCOPE_TYPE, SCOPE_ID, request);
+            FacilitySettingsResponse result = settingsService.updateSettings(AUTHORIZED_SCOPE, request);
 
             // Then
             assertThat(result).isNotNull();

@@ -5,6 +5,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.common.visibility.VisibilityErrorCode;
@@ -23,11 +24,12 @@ import com.mannschaft.app.organization.repository.OrganizationCustomFieldReposit
 import com.mannschaft.app.organization.repository.OrganizationOfficerRepository;
 import com.mannschaft.app.organization.repository.OrganizationRepository;
 import com.mannschaft.app.organization.service.OrganizationExtendedProfileService;
+import com.mannschaft.app.organization.service.OrganizationExtendedProfileWriter;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -78,8 +80,18 @@ class OrganizationExtendedProfileServiceTest {
     @Mock
     private ContentVisibilityChecker contentVisibilityChecker;
 
-    @InjectMocks
+    @Mock
+    private ScopeLifecycleLockService lifecycleLockService;
+
     private OrganizationExtendedProfileService service;
+
+    @BeforeEach
+    void setUp() {
+        var writer = new OrganizationExtendedProfileWriter(organizationRepository, officerRepository, customFieldRepository,
+                lifecycleLockService);
+        service = new OrganizationExtendedProfileService(organizationRepository, officerRepository, customFieldRepository,
+                accessControlService, auditLogService, writer, lifecycleLockService, contentVisibilityChecker);
+    }
 
     // ========================================
     // getProfile

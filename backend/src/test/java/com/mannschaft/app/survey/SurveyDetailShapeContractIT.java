@@ -23,6 +23,8 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -86,8 +88,17 @@ class SurveyDetailShapeContractIT extends AbstractMySqlIntegrationTest {
     private Long publishedSurveyTeamAId;
     private Long draftSurveyTeamBId;
 
+    @Autowired private PlatformTransactionManager transactionManager;
+    private SurveyCommittedScopes scopes;
+
+    @AfterTransaction
+    void removeCommittedScopes() {
+        scopes.removeAll();
+    }
+
     @BeforeEach
     void setUp() {
+        scopes = new SurveyCommittedScopes(transactionManager, em);
         teamAId = insertTeam("SVSHAPE チームA", TEAM_A_SLUG);
         teamBId = insertTeam("SVSHAPE チームB", TEAM_B_SLUG);
 
@@ -547,15 +558,6 @@ class SurveyDetailShapeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("slug", slug)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
-                .setParameter("slug", slug)
-                .getSingleResult()).longValue();
+        return scopes.insertTeam(name, slug);
     }
 }

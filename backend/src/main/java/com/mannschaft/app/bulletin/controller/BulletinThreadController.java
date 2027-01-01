@@ -7,6 +7,7 @@ import com.mannschaft.app.bulletin.dto.ThreadResponse;
 import com.mannschaft.app.bulletin.dto.UpdateThreadRequest;
 import com.mannschaft.app.bulletin.service.BulletinScopeIdResolver;
 import com.mannschaft.app.bulletin.service.BulletinThreadService;
+import com.mannschaft.app.bulletin.service.BulletinThreadWriteFacade;
 import com.mannschaft.app.bulletin.service.BulletinReadFacade;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
@@ -40,6 +41,7 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 public class BulletinThreadController {
 
     private final BulletinThreadService threadService;
+    private final BulletinThreadWriteFacade threadWrites;
     private final com.mannschaft.app.bulletin.service.BulletinThreadWriteAuthor writeAuthor;
     private final com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck writePrecheck;
     private final com.mannschaft.app.bulletin.service.BulletinThreadAuthorMasker authorMasker;
@@ -123,7 +125,7 @@ public class BulletinThreadController {
             @Valid @RequestBody CreateThreadRequest request) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        ThreadResponse response = threadService.createThread(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), request);
+        ThreadResponse response = threadWrites.createThread(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -141,9 +143,8 @@ public class BulletinThreadController {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         Long userId = SecurityUtils.getCurrentUserId();
-        var withdrawn = writeAuthor.prepare(() -> writePrecheck.scoped(type, resolvedScopeId, threadId, userId, com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck.Operation.EDIT, false, null));
-        ThreadResponse response = threadService.updateThread(type, resolvedScopeId, threadId, userId, request);
-        return ResponseEntity.ok(ApiResponse.of(writeAuthor.mask(response, withdrawn)));
+        ThreadResponse response = threadWrites.updateThread(type, resolvedScopeId, threadId, userId, request);
+        return ResponseEntity.ok(ApiResponse.of(response));
     }
 
     /**

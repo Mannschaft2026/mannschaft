@@ -1,5 +1,8 @@
 package com.mannschaft.app.facility.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard.AuthorizedFacility;
+
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.facility.DayType;
 import com.mannschaft.app.facility.FacilityErrorCode;
@@ -32,6 +35,7 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class FacilityRuleService {
 
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final FacilityUsageRuleRepository usageRuleRepository;
     private final FacilityTimeRateRepository timeRateRepository;
     private final FacilityMapper facilityMapper;
@@ -50,7 +54,9 @@ public class FacilityRuleService {
      * 利用ルールを更新する。
      */
     @Transactional
-    public UsageRuleResponse updateUsageRule(Long facilityId, UpdateUsageRuleRequest request) {
+    public UsageRuleResponse updateUsageRule(AuthorizedFacility facility, UpdateUsageRuleRequest request) {
+        facility.scope().lock(scopeLifecycleLockService);
+        Long facilityId = facility.facilityId();
         FacilityUsageRuleEntity entity = usageRuleRepository.findByFacilityId(facilityId)
                 .orElseThrow(() -> new BusinessException(FacilityErrorCode.USAGE_RULE_NOT_FOUND));
 
@@ -89,7 +95,9 @@ public class FacilityRuleService {
      * 時間帯別料金を一括置換する。
      */
     @Transactional
-    public List<TimeRateResponse> replaceTimeRates(Long facilityId, UpdateTimeRatesRequest request) {
+    public List<TimeRateResponse> replaceTimeRates(AuthorizedFacility facility, UpdateTimeRatesRequest request) {
+        facility.scope().lock(scopeLifecycleLockService);
+        Long facilityId = facility.facilityId();
         timeRateRepository.deleteByFacilityId(facilityId);
 
         List<FacilityTimeRateEntity> newEntities = new ArrayList<>();

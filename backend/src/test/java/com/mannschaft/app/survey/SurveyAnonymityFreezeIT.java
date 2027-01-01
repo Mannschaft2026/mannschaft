@@ -23,6 +23,8 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -73,8 +75,17 @@ class SurveyAnonymityFreezeIT extends AbstractMySqlIntegrationTest {
     private Long orgAdminId;
     private Long orgDeputyId;
 
+    @Autowired private PlatformTransactionManager transactionManager;
+    private SurveyCommittedScopes scopes;
+
+    @AfterTransaction
+    void removeCommittedScopes() {
+        scopes.removeAll();
+    }
+
     @BeforeEach
     void setUp() {
+        scopes = new SurveyCommittedScopes(transactionManager, em);
         teamAId = insertTeam("SVFREEZE チームA", TEAM_A_SLUG);
         Long teamBId = insertTeam("SVFREEZE チームB", TEAM_B_SLUG);
         orgOId = insertOrganization("SVFREEZE 組織O", ORG_O_SLUG);
@@ -349,22 +360,10 @@ class SurveyAnonymityFreezeIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name).setParameter("slug", slug).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
-                .setParameter("slug", slug).getSingleResult()).longValue();
+        return scopes.insertTeam(name, slug);
     }
 
     private Long insertOrganization(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name).setParameter("slug", slug).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE slug = :slug")
-                .setParameter("slug", slug).getSingleResult()).longValue();
+        return scopes.insertOrganization(name, slug);
     }
 }

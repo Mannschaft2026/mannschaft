@@ -27,6 +27,7 @@ import com.mannschaft.app.reservation.entity.ReservationBlockedTimeEntity;
 import com.mannschaft.app.reservation.entity.ReservationEntity;
 import com.mannschaft.app.reservation.entity.ReservationLineEntity;
 import com.mannschaft.app.reservation.entity.ReservationMenuEntity;
+import com.mannschaft.app.reservation.entity.ReservationMenuLineEntity;
 import com.mannschaft.app.reservation.entity.ReservationNotificationRecipientEntity;
 import com.mannschaft.app.reservation.entity.ReservationRecurringBlockedTimeEntity;
 import com.mannschaft.app.reservation.entity.ReservationSlotEntity;
@@ -119,6 +120,122 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
     @Autowired private TeamService lifecycleTeamService;
     @Autowired private ReservationBusinessHourController lifecycleBusinessHourController;
     @Autowired private ReservationSlotGenerationService lifecycleSlotGenerationService;
+
+    private enum MenuMutation {
+        CREATE("insert into reservation_menus", 201, "変更後:0:1"),
+        UPDATE("update reservation_menus", 200, "変更後:0:0"),
+        DELETE("update reservation_menus", 200, "変更前:1:1");
+
+        private final String dml;
+        private final int status;
+        private final String persistedMenu;
+
+        MenuMutation(String dml, int status, String persistedMenu) {
+            this.dml = dml;
+            this.status = status;
+            this.persistedMenu = persistedMenu;
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(MenuMutation.class)
+    @DisplayName("CMP-261004-1821 予約メニューの認可後に親削除がcommitしたら403でメニューと提供可否行は不変")
+    void scopeLifecycle_メニューの削除先行を拒否する(MenuMutation mutation) throws Exception {
+        BlockLifecycleFixture fixture = committedBlockFixture();
+        AtomicBoolean deleted = new AtomicBoolean();
+        try {
+            Long lineId = seedMenuLine(fixture);
+            UUID menuId = seedLifecycleMenu(fixture, mutation, lineId);
+            List<String> before = lifecycleMenuSnapshot(fixture);
+            MvcResult result;
+            try (var capture = SqlIntentCounter.captureCurrentThread(sql -> {
+                String normalized = sql.toLowerCase(Locale.ROOT).stripLeading();
+                if ((normalized.startsWith(mutation.dml)
+                        || normalized.startsWith("insert into scope_lifecycle_locks"))
+                        && deleted.compareAndSet(false, true)) {
+                    TransactionTemplate deletion = new TransactionTemplate(lifecycleTransactionManager);
+                    deletion.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+                    deletion.executeWithoutResult(status ->
+                            lifecycleTeamService.deleteTeam(fixture.team(), fixture.actor()));
+                }
+            })) {
+                result = changeLifecycleMenu(fixture, mutation, menuId, "変更後", lineId);
+            }
+            assertThat(deleted).as("既存管理認可を通過した書込SQL直前に親削除をcommitした").isTrue();
+            assertForbidden(result, "削除済みチームへの予約メニュー操作");
+            assertThat(lifecycleMenuSnapshot(fixture)).isEqualTo(before);
+            assertLifecycleParentDeleted(fixture);
+        } finally {
+            cleanBlockFixture(fixture);
+        }
+    }
+
+    @ParameterizedTest
+    @EnumSource(MenuMutation.class)
+    @DisplayName("CMP-261004-1821 予約メニュー保存先行では実削除接続が共通行をcommitまで待つ")
+    void scopeLifecycle_メニューの保存先行では親削除を待たせる(MenuMutation mutation) throws Exception {
+        BlockLifecycleFixture fixture = committedBlockFixture();
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            Long lineId = seedMenuLine(fixture);
+            UUID menuId = seedLifecycleMenu(fixture, mutation, lineId);
+            MvcResult result = ScopeLifecycleRaceTestSupport.businessBeforeDeletion(executor,
+                    lifecycleTransactionManager, em,
+                    sql -> sql.stripLeading().startsWith(mutation.dml),
+                    () -> changeLifecycleMenu(fixture, mutation, menuId, "変更後", lineId),
+                    () -> lifecycleTeamService.deleteTeam(fixture.team(), fixture.actor()));
+            assertThat(result.getResponse().getStatus()).as(body(result)).isEqualTo(mutation.status);
+            assertThat(lifecycleMenuSnapshot(fixture)).containsExactly(mutation.persistedMenu);
+            assertLifecycleParentDeleted(fixture);
+        } finally {
+            cleanBlockFixture(fixture);
+        }
+    }
+
+    private Long seedMenuLine(BlockLifecycleFixture fixture) {
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> lineRepository.saveAndFlush(
+                ReservationLineEntity.builder().teamId(fixture.team()).name("競合試験ライン").build()).getId());
+    }
+
+    private UUID seedLifecycleMenu(BlockLifecycleFixture fixture, MenuMutation mutation, Long lineId) {
+        if (mutation == MenuMutation.CREATE) {
+            return null;
+        }
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> {
+            ReservationMenuEntity menu = menuRepository.saveAndFlush(ReservationMenuEntity.builder()
+                    .teamId(fixture.team()).name("変更前").durationMinutes(60).displayOrder(1)
+                    .createdBy(fixture.actor()).build());
+            em.persist(ReservationMenuLineEntity.builder().menuId(menu.getId()).lineId(lineId).build());
+            return menu.getId();
+        });
+    }
+
+    private MvcResult changeLifecycleMenu(BlockLifecycleFixture fixture, MenuMutation mutation, UUID menuId,
+                                          String name, Long lineId) {
+        String path = "/api/v1/teams/" + fixture.team() + "/reservation-menus";
+        MockHttpServletRequestBuilder request = switch (mutation) {
+            case CREATE -> json(post(path), "{\"name\":\"" + name
+                    + "\",\"durationMinutes\":60,\"lineIds\":[" + lineId + "]}");
+            case UPDATE -> json(patch(path + "/" + menuId), "{\"name\":\"" + name + "\",\"lineIds\":[]}");
+            case DELETE -> delete(path + "/" + menuId);
+        };
+        try {
+            return mockMvc.perform(request.with(authentication(new UsernamePasswordAuthenticationToken(
+                            fixture.actor().toString(), null, List.of())))).andReturn();
+        } catch (Exception failure) {
+            throw new IllegalStateException("実HTTPの予約メニュー操作に失敗", failure);
+        }
+    }
+
+    private List<String> lifecycleMenuSnapshot(BlockLifecycleFixture fixture) {
+        return new TransactionTemplate(lifecycleTransactionManager).execute(status -> {
+            List<?> rows = em.createNativeQuery("""
+                    SELECT CONCAT(m.name, ':', IF(m.deleted_at IS NULL, 0, 1), ':',
+                                  (SELECT COUNT(*) FROM reservation_menu_lines l WHERE l.menu_id = m.id))
+                    FROM reservation_menus m WHERE m.team_id=:id
+                    """).setParameter("id", fixture.team()).getResultList();
+            return rows.stream().map(String.class::cast).toList();
+        });
+    }
 
     private enum BlockMutation {
         CREATE("insert into reservation_blocked_times", 201),
@@ -372,6 +489,13 @@ class ReservationManagePermissionContractIT extends AbstractMySqlIntegrationTest
                 em.createNativeQuery("DELETE FROM reservation_slots WHERE team_id=:id")
                         .setParameter("id", fixture.team()).executeUpdate();
                 em.createNativeQuery("DELETE FROM reservation_slot_templates WHERE team_id=:id")
+                        .setParameter("id", fixture.team()).executeUpdate();
+                em.createNativeQuery("""
+                        DELETE l FROM reservation_menu_lines l
+                        INNER JOIN reservation_menus m ON m.id = l.menu_id
+                        WHERE m.team_id=:id
+                        """).setParameter("id", fixture.team()).executeUpdate();
+                em.createNativeQuery("DELETE FROM reservation_menus WHERE team_id=:id")
                         .setParameter("id", fixture.team()).executeUpdate();
                 em.createNativeQuery("DELETE FROM reservation_lines WHERE team_id=:id")
                         .setParameter("id", fixture.team()).executeUpdate();

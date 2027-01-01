@@ -1,7 +1,9 @@
 package com.mannschaft.app.reservation.service;
 
-import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.security.HtmlSanitizer;
 import com.mannschaft.app.reservation.ReservationErrorCode;
@@ -55,7 +57,7 @@ public class ReservationMenuService {
     private final ReservationMenuLineRepository menuLineRepository;
     private final ReservationLineRepository lineRepository;
     private final ReservationViewAccessGuard viewAccessGuard;
-    private final AuditLogService auditLogService;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
 
     /**
      * メニュー一覧を取得する（E-7 可視性）。
@@ -110,12 +112,14 @@ public class ReservationMenuService {
      *
      * @param teamId      チームID
      * @param request     作成リクエスト
-     * @param actorUserId 操作ユーザーID（created_by・監査ログ）
+     * @param actorUserId 作成者ID（created_by）
+     * @param expectedGeneration 認可前に取得したチームの削除世代
      * @return 作成されたメニュー
      */
     @Transactional
     public ReservationMenuResponse createMenu(
-            Long teamId, CreateReservationMenuRequest request, Long actorUserId) {
+            Long teamId, CreateReservationMenuRequest request, Long actorUserId, long expectedGeneration) {
+        lockTeam(teamId, expectedGeneration);
         if (menuRepository.countByTeamIdAndDeletedAtIsNull(teamId) >= MAX_MENUS_PER_TEAM) {
             throw new BusinessException(ReservationErrorCode.MENU_LIMIT_EXCEEDED);
         }
@@ -147,7 +151,6 @@ public class ReservationMenuService {
 
         log.info("予約メニュー作成: teamId={}, menuId={}, name={}, duration={}, lineIds={}",
                 teamId, saved.getId(), saved.getName(), saved.getDurationMinutes(), lineIds);
-        recordAudit("RESERVATION_MENU_CREATED", actorUserId, teamId, saved.getId());
         return toResponse(saved, lineIds);
     }
 
@@ -161,12 +164,13 @@ public class ReservationMenuService {
      * @param teamId      チームID
      * @param menuId      メニューID
      * @param request     更新リクエスト
-     * @param actorUserId 操作ユーザーID（監査ログ）
+     * @param expectedGeneration 認可前に取得したチームの削除世代
      * @return 更新後のメニュー
      */
     @Transactional
     public ReservationMenuResponse updateMenu(
-            Long teamId, UUID menuId, UpdateReservationMenuRequest request, Long actorUserId) {
+            Long teamId, UUID menuId, UpdateReservationMenuRequest request, long expectedGeneration) {
+        lockTeam(teamId, expectedGeneration);
         ReservationMenuEntity entity = findMenuOrThrow(teamId, menuId);
 
         if (request.getName() != null) {
@@ -222,7 +226,6 @@ public class ReservationMenuService {
 
         ReservationMenuEntity saved = menuRepository.save(entity);
         log.info("予約メニュー更新: teamId={}, menuId={}", teamId, menuId);
-        recordAudit("RESERVATION_MENU_UPDATED", actorUserId, teamId, menuId);
         return toResponse(saved, resultLineIds);
     }
 
@@ -236,16 +239,16 @@ public class ReservationMenuService {
      *
      * @param teamId      チームID
      * @param menuId      メニューID
-     * @param actorUserId 操作ユーザーID（監査ログ）
+     * @param expectedGeneration 認可前に取得したチームの削除世代
      * @return 削除結果（id・deletedAt）
      */
     @Transactional
-    public ReservationMenuDeleteResponse deleteMenu(Long teamId, UUID menuId, Long actorUserId) {
+    public ReservationMenuDeleteResponse deleteMenu(Long teamId, UUID menuId, long expectedGeneration) {
+        lockTeam(teamId, expectedGeneration);
         ReservationMenuEntity entity = findMenuOrThrow(teamId, menuId);
         entity.softDelete();
         ReservationMenuEntity saved = menuRepository.save(entity);
         log.info("予約メニュー削除（論理削除）: teamId={}, menuId={}", teamId, menuId);
-        recordAudit("RESERVATION_MENU_DELETED", actorUserId, teamId, menuId);
         return ReservationMenuDeleteResponse.builder()
                 .id(saved.getId())
                 .deletedAt(saved.getDeletedAt())
@@ -342,12 +345,9 @@ public class ReservationMenuService {
                 .build();
     }
 
-    /**
-     * 監査ログを記録する（§6。{@code AuditLogService.record} は @Async・失敗してもメイン処理を止めない）。
-     */
-    private void recordAudit(String eventType, Long actorUserId, Long teamId, UUID menuId) {
-        auditLogService.record(eventType, actorUserId, null, teamId, null,
-                null, null, null, "{\"menuId\":\"" + menuId + "\"}");
+    private void lockTeam(Long teamId, long expectedGeneration) {
+        scopeLifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, teamId, expectedGeneration, CommonErrorCode.COMMON_002);
     }
 
     /**
