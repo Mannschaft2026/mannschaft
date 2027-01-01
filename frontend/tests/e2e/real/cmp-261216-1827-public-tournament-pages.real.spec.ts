@@ -19,73 +19,42 @@
  *   AC-21 実機 E2E: 非公開の大会・非公開の組織・別組織の大会 ID・存在しない ID の直打ちは HTTP 404
  *   AC-22 実機 E2E: title・description・OGP・canonical・hreflang が HTML に出て、404 には出ない
  *   AC-24 実機 E2E: 英語表示でキーの生文字列や日本語の UI 文言が出ない
- *   AC-20（大会 API だけの 5xx）は実機で故障を起こせないので vitest で確かめる
+ *   AC-20 実機 E2E: 大会 API だけの 5xx（検証専用 DB で大会の表を一時的に別名にして起こす）は 404 にせず、SSR は HTTP 503・noindex・
+ *         SEO タグ無し、画面は再試行ボタン付きのエラー。表を戻して再試行を押すと中身が出る
+ *   AC-21 実機 E2E（429）: 一覧区分のレート制限を使い切ると、ページは HTTP 429 のエラーページ（SEO タグ無し）
+ *   ロール横断（AC-13）: 未ログイン・ログイン済みの部外者・主催組織の管理者の 3 つの立場で、公開大会は見え、
+ *         非公開の大会・別組織の大会 ID・非公開組織の slug の直打ちは 404 のエラーページ。管理者はログイン後の大会一覧で
+ *         非公開の大会が見える（＝公開ページで 404 なのは権限の有無ではなく公開範囲による）
+ *
+ * 実行（接続先はすべて環境変数。8080/3000 に固定しない）:
+ *   BASE_URL=http://localhost:<FE> API_BASE_URL=http://localhost:<BE> E2E_DB_PORT=<MySQL> E2E_VALKEY_CONTAINER=<Valkey のコンテナ名> \
+ *   PLAYWRIGHT_CHROME=/usr/bin/google-chrome npx playwright test --config=playwright-real.config.ts --no-deps \
+ *     tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts --reporter=list
+ * レート制限: 検証環境では SSR もブラウザも送信元 127.0.0.1 で BE に届くので、各テストの前に公開 API の計数を消す
+ * （helpers/cmp1827-world.ts の clearPublicRateLimit）。
  */
-import { existsSync, readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { expect, test, type APIRequestContext, type Page } from '@playwright/test'
+import { expect, test } from '@playwright/test'
 import { waitForHydration } from '../helpers/wait'
+import {
+  GENERIC_ERROR_TITLE, NOT_FOUND_TITLE, chromeLaunchOptions, clearPublicRateLimit, detailPath, env, extendedScopeOpen, listPath,
+  loadSeed, login, openDb, rawHtml, selectTab, withTableMissing, type Db,
+} from './helpers/cmp1827-world'
 
-// 全テストを未認証で実行する（公開ページは未ログインで到達できることが要件）
-test.use({ storageState: { cookies: [], origins: [] } })
-
-interface SeedSummary {
-  orgs: Record<'public' | 'private' | 'empty', { id: number, slug: string, name: string }>
-  teams: Record<'publicA' | 'publicB' | 'private' | 'outsider', { id: number, slug: string, name: string }>
-  tournaments: Record<'league' | 'knockout' | 'groupKnockout' | 'private' | 'draft' | 'cancelled' | 'privateOrg', { id: number, name: string }>
-  divisions: Record<'league1' | 'league2Uncomputed' | 'knockout' | 'groupKnockout' | 'groupKnockoutFinal', number>
-}
-
-const SUMMARY_PATH = resolve(__dirname, '../../../../backend/scripts/cmp-261216-1827-seed-summary.json')
-
-function loadSeed(): SeedSummary {
-  if (!existsSync(SUMMARY_PATH)) {
-    throw new Error(`seed サマリーが無い: ${SUMMARY_PATH}。node backend/scripts/seed-cmp-261216-1827-public-tournaments.js を先に流すこと（データが無いまま skip しない）`)
-  }
-  return JSON.parse(readFileSync(SUMMARY_PATH, 'utf8')) as SeedSummary
-}
+// 既定は未認証（公開ページは未ログインで到達できることが要件）。ロール横断のテストだけ中でログインする
+test.use({ storageState: { cookies: [], origins: [] }, launchOptions: chromeLaunchOptions() })
 
 const seed = loadSeed()
 const PUB = seed.orgs.public.slug
-const listPath = (slug: string) => `/public/organizations/${slug}/tournaments`
-const detailPath = (slug: string, tId: number | string) => `/public/organizations/${slug}/tournaments/${tId}`
-
-async function rawHtml(request: APIRequestContext, path: string, headers: Record<string, string> = {}) {
-  const res = await request.get(path, { headers, maxRedirects: 0 })
-  return { status: res.status(), html: await res.text() }
-}
+const OUTSIDER = 'e2e-outsider@test.mannschaft.local'
 
 /** 閉鎖キーが開であること（前提）。閉なら本 spec は意味を成さないので fail させる。 */
 test.beforeAll(async ({ request }) => {
-  const res = await request.get('/api/v1/public/feature-flags')
-  expect(res.status(), '公開フラグ API が読めること').toBe(200)
-  const flags = (await res.json()).data as Array<{ flagKey: string, enabled: boolean }>
-  const open = flags.some(f => f.flagKey === 'FEATURE_EXTENDED_SCOPE_ENABLED' && f.enabled)
-  expect(open, '先行リリースの閉鎖キーが開の環境で流すこと（閉の確かめは closure の spec）').toBe(true)
+  expect(await extendedScopeOpen(request), '先行リリースの閉鎖キーが開の環境で流すこと（閉の確かめは closure の spec）').toBe(true)
 })
 
-/** タブを選択状態になるまで押す（dev のハイドレーション前のクリックは捨てられる。public-page-tabs.spec.ts と同じ作法）。 */
-async function selectTab(page: Page, name: string | RegExp) {
-  const tab = page.getByRole('tab', { name })
-  await expect(tab).toBeVisible({ timeout: 30_000 })
-  let lastClickError = ''
-  const selected = expect.poll(async () => {
-    try {
-      await tab.click()
-    }
-    catch (e) {
-      // ハイドレーション前の描画差し替えでクリックが外れることがある。最後の失敗はメッセージに出す。
-      lastClickError = e instanceof Error ? e.message.split('\n')[0]! : String(e)
-    }
-    return tab.getAttribute('aria-selected')
-  }, { message: `タブ ${String(name)} が選択されること`, timeout: 60_000, intervals: [1000, 2000, 3000] }).toBe('true')
-  try {
-    await selected
-  }
-  catch (e) {
-    throw new Error(`タブ ${String(name)} が選択されない（最後のクリック失敗: ${lastClickError || 'なし'}）`, { cause: e })
-  }
-}
+test.beforeEach(() => {
+  clearPublicRateLimit()
+})
 
 test.describe('AC-16 公開大会一覧の SSR', () => {
   test('AC-16 JS 無しの HTML に公開大会名が入り、非公開・下書き・中止の大会名は入らない', async ({ request }) => {
@@ -132,6 +101,28 @@ test.describe('AC-17 公開大会詳細の SSR', () => {
     const roundTitles = [...bracketHtml.matchAll(/<h3[^>]*>([^<]*)<\/h3>/g)].map(m => m[1]!.trim())
     expect(roundTitles).toEqual(['準決勝', '決勝'])
     expect(html).not.toContain('data-testid="matrix-table"')
+  })
+
+  test('AC-17 KNOCKOUT の画面: トーナメント表の各枠にチーム名が入り、BYE の相手と未確定の枠は「未定」', async ({ page }) => {
+    const res = await page.goto(detailPath(PUB, seed.tournaments.knockout.id))
+    expect(res?.status()).toBe(200)
+    await waitForHydration(page)
+    const bracket = page.getByTestId('tournament-bracket')
+    await expect(bracket).toBeVisible()
+    await expect(bracket.getByRole('heading', { level: 3 })).toHaveText(['準決勝', '決勝'])
+    const matches = bracket.getByTestId('tournament-bracket-match')
+    await expect(matches).toHaveCount(3)
+    // 準決勝 1: 公開チーム A 2 - 0 公開チーム B
+    await expect(matches.nth(0)).toContainText(seed.teams.publicA.name)
+    await expect(matches.nth(0)).toContainText(seed.teams.publicB.name)
+    await expect(matches.nth(0)).toContainText('2')
+    // 準決勝 2: 非公開の加盟チーム（名前だけ）と BYE
+    await expect(matches.nth(1)).toContainText(seed.teams.private.name)
+    await expect(matches.nth(1)).toContainText('未定')
+    // 決勝: 勝ち上がった 2 チーム
+    await expect(matches.nth(2)).toContainText(seed.teams.publicA.name)
+    await expect(matches.nth(2)).toContainText(seed.teams.private.name)
+    await expect(page.getByTestId('matrix-table')).toHaveCount(0)
   })
 
   test('AC-17 GROUP_KNOCKOUT: 部門ごとの出し分け（BE の生成どおり行き先の無いグループ・決勝の部門はマトリクス）', async ({ request }) => {
@@ -201,6 +192,13 @@ test.describe('AC-21 直打ちの HTTP 404', () => {
     ['非公開組織の大会', () => detailPath(seed.orgs.private.slug, seed.tournaments.privateOrg.id)],
     ['別組織の大会 ID（非公開組織の大会を公開組織の slug で）', () => detailPath(PUB, seed.tournaments.privateOrg.id)],
     ['別組織の大会 ID（公開組織の大会を別の公開組織の slug で）', () => detailPath(seed.orgs.empty.slug, seed.tournaments.league.id)],
+    ['アーカイブ済み組織の一覧', () => listPath(seed.orgs.archived.slug)],
+    ['アーカイブ済み組織の大会', () => detailPath(seed.orgs.archived.slug, seed.tournaments.archivedOrg.id)],
+    ['承諾前（PROVISIONED）組織の一覧', () => listPath(seed.orgs.provisioned.slug)],
+    ['承諾前（PROVISIONED）組織の大会', () => detailPath(seed.orgs.provisioned.slug, seed.tournaments.provisionedOrg.id)],
+    ['削除済み組織の一覧', () => listPath(seed.orgs.deleted.slug)],
+    ['削除済み組織の大会', () => detailPath(seed.orgs.deleted.slug, seed.tournaments.deletedOrg.id)],
+    ['公開組織の slug で承諾前組織の大会 ID', () => detailPath(PUB, seed.tournaments.provisionedOrg.id)],
     ['存在しない大会 ID', () => detailPath(PUB, 987654321)],
     ['数値でない大会 ID', () => detailPath(PUB, 'abc')],
     ['存在しない組織', () => listPath('cmp1827-no-such-org')],
@@ -244,12 +242,131 @@ test.describe('AC-24 英語表示', () => {
       expect(html, path).not.toContain('試合結果')
     }
     // 390px 幅で横にはみ出さない（表は自分の枠の中で横スクロール）
-    const baseURL = test.info().project.use.baseURL ?? process.env.BASE_URL ?? 'http://localhost:3000'
+    const baseURL = env('BASE_URL')
     await page.context().addCookies([{ name: 'i18n_locale', value: 'en', url: baseURL }])
     await page.setViewportSize({ width: 390, height: 844 })
     await page.goto(detailPath(PUB, seed.tournaments.league.id))
     await waitForHydration(page)
     const overflow = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth)
     expect(overflow, '横スクロールが出ないこと').toBeLessThanOrEqual(0)
+  })
+})
+
+test.describe('ロール横断（未ログイン・ログイン済みの部外者・主催組織の管理者）', () => {
+  const roles: Array<[string, string | null]> = [
+    ['未ログイン', null],
+    ['ログイン済みの部外者（どの組織にも所属しない）', OUTSIDER],
+    ['主催組織の管理者（公開組織・非公開組織の ADMIN）', seed.orgAdmin.email],
+  ]
+  for (const [label, email] of roles) {
+    test(`${label}: 公開大会は見え、非公開の大会・別組織の大会 ID・非公開組織の slug の直打ちは 404 のエラーページ`, async ({ page }) => {
+      if (email) await login(page, email)
+
+      const ok = await page.goto(detailPath(PUB, seed.tournaments.league.id))
+      expect(ok?.status()).toBe(200)
+      await waitForHydration(page)
+      await expect(page.getByRole('heading', { level: 1 })).toContainText(seed.tournaments.league.name)
+      await expect(page.getByTestId('standings-table')).toBeVisible()
+
+      const denied: Array<[string, string, string]> = [
+        ['非公開の大会', detailPath(PUB, seed.tournaments.private.id), seed.tournaments.private.name],
+        ['別組織の大会 ID', detailPath(PUB, seed.tournaments.privateOrg.id), seed.tournaments.privateOrg.name],
+        ['非公開組織の大会一覧', listPath(seed.orgs.private.slug), seed.tournaments.privateOrg.name],
+        ['非公開組織の大会', detailPath(seed.orgs.private.slug, seed.tournaments.privateOrg.id), seed.tournaments.privateOrg.name],
+      ]
+      for (const [what, path, hiddenName] of denied) {
+        const res = await page.goto(path)
+        expect(res?.status(), `${what} ${path}`).toBe(404)
+        await expect(page.getByRole('heading', { name: NOT_FOUND_TITLE }), `${what} のエラーページ`).toBeVisible()
+        await expect(page.locator('body'), `${what} で大会名が漏れない`).not.toContainText(hiddenName)
+        await expect(page.locator('body')).not.toContainText(seed.orgs.private.name)
+      }
+    })
+  }
+
+  test('主催組織の管理者はログイン後の大会一覧で非公開の大会が見える（公開ページの 404 は権限でなく公開範囲による）', async ({ page }) => {
+    await login(page, seed.orgAdmin.email)
+    const res = await page.goto(`/organizations/${PUB}/tournaments`)
+    expect(res?.status()).toBe(200)
+    await waitForHydration(page)
+    await expect(page.getByText(seed.tournaments.league.name).first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(seed.tournaments.private.name).first()).toBeVisible()
+  })
+})
+
+test.describe('AC-20 大会 API だけの 5xx は 404 にせず 503・再試行', () => {
+  let db: Db
+  test.beforeAll(async () => {
+    db = await openDb()
+  })
+  test.afterAll(async () => {
+    await db?.end()
+  })
+
+  test('AC-20 詳細: 部門一覧 API が 500 のとき SSR は 503・noindex・SEO タグ無し、画面は再試行。戻して再試行を押すと出る', async ({ page, request }) => {
+    const path = detailPath(PUB, seed.tournaments.league.id)
+    await withTableMissing(db, 'tournament_divisions', async () => {
+      const api = await request.get(`${env('API_BASE_URL')}/api/v1/public/organizations/${seed.orgs.public.id}/tournaments/${seed.tournaments.league.id}/divisions`)
+      expect(api.status(), '故障の注入で部門一覧 API が 5xx').toBeGreaterThanOrEqual(500)
+      const { status, html } = await rawHtml(request, path)
+      expect(status).toBe(503)
+      expect(html).toMatch(/<meta[^>]+name="robots"[^>]+content="noindex, nofollow"/)
+      expect(html).not.toMatch(/<meta[^>]+property="og:title"/)
+      expect(html).not.toMatch(/<link[^>]+rel="canonical"/)
+      expect(html).toContain('data-testid="public-tournament-load-error"')
+
+      const res = await page.goto(path)
+      expect(res?.status()).toBe(503)
+      await waitForHydration(page)
+      await expect(page.getByTestId('public-tournament-load-error')).toBeVisible()
+      await expect(page.getByRole('heading', { name: NOT_FOUND_TITLE })).toHaveCount(0)
+    })
+    await page.getByTestId('public-tournament-load-error-retry').click()
+    await expect(page.getByRole('heading', { level: 1 })).toContainText(seed.tournaments.league.name, { timeout: 30_000 })
+    await expect(page.getByTestId('standings-table')).toBeVisible()
+    await expect(page.getByTestId('public-tournament-load-error')).toHaveCount(0)
+  })
+
+  test('AC-20 一覧: 大会一覧 API が 500 のとき SSR は 503・noindex、画面は再試行。戻して再試行を押すと出る', async ({ page, request }) => {
+    const path = listPath(PUB)
+    await withTableMissing(db, 'tournaments', async () => {
+      const { status, html } = await rawHtml(request, path)
+      expect(status).toBe(503)
+      expect(html).toMatch(/<meta[^>]+name="robots"[^>]+content="noindex, nofollow"/)
+      expect(html).not.toMatch(/<meta[^>]+property="og:title"/)
+      expect(html).not.toContain(seed.tournaments.league.name)
+
+      const res = await page.goto(path)
+      expect(res?.status()).toBe(503)
+      await waitForHydration(page)
+      await expect(page.getByTestId('public-tournament-load-error')).toBeVisible()
+    })
+    await page.getByTestId('public-tournament-load-error-retry').click()
+    await expect(page.getByTestId('public-tournament-item').first()).toBeVisible({ timeout: 30_000 })
+    await expect(page.getByText(seed.tournaments.league.name)).toBeVisible()
+  })
+})
+
+test.describe('AC-21 レート制限の 429', () => {
+  test('AC-21 一覧区分（未ログイン 60 回／分・IP）を使い切ると、詳細は HTTP 429 のエラーページ（SEO タグ無し）', async ({ request, page }) => {
+    // 前提: 同じ送信元（127.0.0.1）から一覧区分の API を上限まで呼ぶ
+    const listApi = `${env('API_BASE_URL')}/api/v1/public/organizations/${seed.orgs.public.id}/tournaments`
+    let limited = false
+    for (let i = 0; i < 80 && !limited; i++) {
+      limited = (await request.get(listApi)).status() === 429
+    }
+    expect(limited, '一覧区分の上限に達すること').toBe(true)
+
+    const path = detailPath(PUB, seed.tournaments.league.id)
+    const { status, html } = await rawHtml(request, path)
+    expect(status).toBe(429)
+    expect(html).not.toMatch(/<meta[^>]+property="og:title"/)
+    expect(html).not.toMatch(/<link[^>]+rel="canonical"/)
+
+    const res = await page.goto(path)
+    expect(res?.status()).toBe(429)
+    await expect(page.getByRole('heading', { name: GENERIC_ERROR_TITLE })).toBeVisible()
+    await expect(page.locator('body')).not.toContainText(seed.tournaments.league.name)
+    clearPublicRateLimit()
   })
 })
