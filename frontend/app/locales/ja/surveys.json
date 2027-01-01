@@ -210,7 +210,7 @@
     },
     "results": {
       "withheldForPrivacy": {
-        "BEFORE_CLOSE": "匿名を守るため、結果は締切後に表示します",
+        "BEFORE_CLOSE": "匿名を守るため、結果は締切後に、回答が5人以上のときだけ表示します",
         "FEW_RESPONDENTS": "回答が5人未満のため、匿名を守るために結果を表示しません"
       },
       "respondCta": "このアンケートに回答する",

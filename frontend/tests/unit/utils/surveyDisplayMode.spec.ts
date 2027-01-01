@@ -90,6 +90,23 @@ describe('resolveSurveyDisplayMode（表示モードの優先順位）', () => {
         ).toBe('results-withheld-privacy')
   })
 
+  it('受付中の状態のまま期限を過ぎて5人未満のとき、回答の有無・回答要求によらず理由を示す', () => {
+    // BE は期限を過ぎた回答を 409 で断るため、回答フォームを出してはならない
+    for (const hasResponded of [true, false])
+      for (const responseRequested of [true, false])
+        for (const allowMultipleSubmissions of [true, false])
+          expect(
+            mode({
+              status: 'PUBLISHED',
+              resultsWithheldReason: 'FEW_RESPONDENTS',
+              resultsForbidden: true,
+              hasResponded,
+              responseRequested,
+              allowMultipleSubmissions,
+            }),
+          ).toBe('results-withheld-privacy')
+  })
+
   it('サポート閲覧中に伏せる表示は、結果を伏せた理由より優先する', () => {
     expect(
       mode({
@@ -216,9 +233,22 @@ describe('shouldShowRespondCta（結果画面の回答導線）', () => {
       status: 'PUBLISHED',
       hasResponded: false,
       allowMultipleSubmissions: false,
+      resultsWithheldReason: null,
       ...overrides,
     })
   }
+
+  it('5人未満で伏せるとき（必ず締切後）は、受付中の状態のままでも回答導線を出さない', () => {
+    expect(cta({ resultsWithheldReason: 'FEW_RESPONDENTS' })).toBe(false)
+    expect(
+      cta({
+        resultsWithheldReason: 'FEW_RESPONDENTS',
+        hasResponded: true,
+        allowMultipleSubmissions: true,
+      }),
+    ).toBe(false)
+    expect(cta({ resultsWithheldReason: 'BEFORE_CLOSE' })).toBe(true)
+  })
 
   it('非匿名＋ALL_MEMBERS＋PUBLISHED＋未回答 → 回答導線が出る（今回の本丸）', () => {
     // 非匿名の ALWAYS は公開直後から全員が results に落ちる。導線が無いと誰も回答できない。

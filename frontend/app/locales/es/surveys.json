@@ -210,7 +210,7 @@
     },
     "results": {
       "withheldForPrivacy": {
-        "BEFORE_CLOSE": "Para proteger el anonimato, los resultados se mostrarán cuando se cierre la encuesta",
+        "BEFORE_CLOSE": "Para proteger el anonimato, los resultados se mostrarán cuando se cierre la encuesta y solo si respondieron al menos 5 personas",
         "FEW_RESPONDENTS": "Para proteger el anonimato, no se muestran los resultados porque respondieron menos de 5 personas"
       },
       "respondCta": "Responder a esta encuesta",

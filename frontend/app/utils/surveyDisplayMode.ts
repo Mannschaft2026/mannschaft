@@ -62,6 +62,8 @@ export interface RespondCtaInput {
   status: SurveyStatus | undefined
   hasResponded: boolean
   allowMultipleSubmissions: boolean
+  /** 匿名を守るため結果を伏せる理由（{@link SurveyDisplayModeInput.resultsWithheldReason} と同じ値）。 */
+  resultsWithheldReason: SurveyResultsWithheldReason | null
 }
 
 /**
@@ -81,10 +83,13 @@ export interface RespondCtaInput {
  *
  * 条件:
  *   - `PUBLISHED` である（`DRAFT`/`CLOSED` は回答を受け付けない）
+ *   - 伏せる理由が `FEW_RESPONDENTS` でない（この理由は必ず締切後。`PUBLISHED` のまま回答期限を
+ *     過ぎたアンケートも含み、回答しても BE が 409 で断る）
  *   - 未回答である、または複数回答が許可されている（回答の修正が可能）
  */
 export function shouldShowRespondCta(input: RespondCtaInput): boolean {
   if (input.status !== 'PUBLISHED') return false
+  if (input.resultsWithheldReason === 'FEW_RESPONDENTS') return false
   if (!input.hasResponded) return true
   // 回答済みでも、複数回答が許可されていれば回答し直せる
   return input.allowMultipleSubmissions
@@ -97,8 +102,9 @@ export function shouldShowRespondCta(input: RespondCtaInput): boolean {
  *
  * 匿名アンケートの結果は受付中は必ず伏せられる。伏せる画面を `response` より先に出すと、
  * 未回答者が回答フォームへ到達しにくくなる。伏せるのは結果だけであり、回答は妨げない:
- *   - 受付中かつ未回答 → `response`（回答してもらう。伏せる理由は画面側がフォームの下に添える）
- *   - 回答済み、または締切済み → `results-withheld-privacy`（理由を説明）
+ *   - 締切前かつ未回答 → `response`（回答してもらう。伏せる理由は画面側がフォームの下に添える）
+ *   - 回答済み、または締切後（`PUBLISHED` のまま回答期限を過ぎた場合を含む）
+ *     → `results-withheld-privacy`（理由を説明）
  *
  * 伏せる理由があるときは BE の `viewerCanViewResults` が false になるため、`results-forbidden`
  * （権限なし）より先に判定する。
@@ -125,11 +131,16 @@ export function resolveSurveyDisplayMode(input: SurveyDisplayModeInput): SurveyD
 
   // 結果画面・伏せた説明の回答導線が押されているか。
   // 導線を出せない状態（CLOSED・回答済みで複数回答不可）では効かせない。
-  const respondRequested =
-    responseRequested && shouldShowRespondCta({ status, hasResponded, allowMultipleSubmissions })
+  const canRespond = shouldShowRespondCta({
+    status,
+    hasResponded,
+    allowMultipleSubmissions,
+    resultsWithheldReason,
+  })
+  const respondRequested = responseRequested && canRespond
 
   if (resultsWithheldReason) {
-    if (respondRequested || (status === 'PUBLISHED' && !hasResponded)) return 'response'
+    if (respondRequested || (canRespond && !hasResponded)) return 'response'
     return 'results-withheld-privacy'
   }
 

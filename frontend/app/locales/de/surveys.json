@@ -210,7 +210,7 @@
     },
     "results": {
       "withheldForPrivacy": {
-        "BEFORE_CLOSE": "Zum Schutz der Anonymität werden die Ergebnisse erst nach Ende der Umfrage angezeigt",
+        "BEFORE_CLOSE": "Zum Schutz der Anonymität werden die Ergebnisse erst nach Ende der Umfrage angezeigt, und nur wenn mindestens 5 Personen geantwortet haben",
         "FEW_RESPONDENTS": "Zum Schutz der Anonymität werden keine Ergebnisse angezeigt, da weniger als 5 Personen geantwortet haben"
       },
       "respondCta": "An dieser Umfrage teilnehmen",

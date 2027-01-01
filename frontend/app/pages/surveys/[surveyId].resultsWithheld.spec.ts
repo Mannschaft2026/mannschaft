@@ -149,7 +149,7 @@ const FORBIDDEN = '[data-testid="survey-mode-results-forbidden"]'
 const CLOSED = '[data-testid="survey-mode-closed-no-permission"]'
 const CTA = '[data-testid="survey-respond-cta"]'
 
-const BEFORE_CLOSE = '匿名を守るため、結果は締切後に表示します'
+const BEFORE_CLOSE = '匿名を守るため、結果は締切後に、回答が5人以上のときだけ表示します'
 const FEW_RESPONDENTS = '回答が5人未満のため、匿名を守るために結果を表示しません'
 
 const has = (wrapper: VueWrapper, selector: string) => wrapper.find(selector).exists()
@@ -208,6 +208,19 @@ describe('匿名アンケートの結果を伏せるときの詳細画面', () =
     expect(wrapper.get(WITHHELD).text()).toBe(FEW_RESPONDENTS)
     expect(has(wrapper, FORBIDDEN)).toBe(false)
     expect(has(wrapper, CLOSED)).toBe(false)
+    expect(has(wrapper, CTA)).toBe(false)
+  })
+})
+
+describe('受付中の状態のまま期限を過ぎ、5人未満で伏せるときの詳細画面', () => {
+  it.each([
+    ['未回答', { hasResponded: false }],
+    ['回答済み・複数回答可', { hasResponded: true, allowMultiple: true }],
+  ])('%s: 必ず断られる回答フォームも回答導線も出さず、理由だけを示す', async (_, options) => {
+    const wrapper = await mountPage(detail({ reason: 'FEW_RESPONDENTS', ...options }))
+
+    expect(wrapper.get(WITHHELD).text()).toBe(FEW_RESPONDENTS)
+    expect(has(wrapper, FORM)).toBe(false)
     expect(has(wrapper, CTA)).toBe(false)
   })
 })

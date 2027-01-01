@@ -210,7 +210,7 @@
     },
     "results": {
       "withheldForPrivacy": {
-        "BEFORE_CLOSE": "为保护匿名性，结果将在截止后显示",
+        "BEFORE_CLOSE": "为保护匿名性，结果仅在截止后且回答者达到5人以上时显示",
         "FEW_RESPONDENTS": "由于回答者不足5人，为保护匿名性，不显示结果"
       },
       "respondCta": "回答此问卷",

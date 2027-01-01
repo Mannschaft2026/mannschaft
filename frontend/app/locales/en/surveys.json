@@ -210,7 +210,7 @@
     },
     "results": {
       "withheldForPrivacy": {
-        "BEFORE_CLOSE": "To protect anonymity, results will be shown after the survey closes",
+        "BEFORE_CLOSE": "To protect anonymity, results will be shown after the survey closes, and only if at least 5 people responded",
         "FEW_RESPONDENTS": "Results are not shown, to protect anonymity, because fewer than 5 people responded"
       },
       "respondCta": "Respond to this survey",

@@ -371,6 +371,7 @@ const showRespondCta = computed(() =>
     status: survey.value?.status,
     hasResponded: hasResponded.value,
     allowMultipleSubmissions: survey.value?.policy?.allowMultipleSubmissions ?? false,
+    resultsWithheldReason: resultsWithheldReason.value,
   }),
 )
 

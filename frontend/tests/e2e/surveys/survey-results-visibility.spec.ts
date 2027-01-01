@@ -59,7 +59,7 @@ const ADMIN_ID = 200
 const MEMBER_ID = 300
 
 /** 匿名アンケートの結果を伏せる理由の文言（ja）。 */
-const BEFORE_CLOSE_TEXT = '匿名を守るため、結果は締切後に表示します'
+const BEFORE_CLOSE_TEXT = '匿名を守るため、結果は締切後に、回答が5人以上のときだけ表示します'
 const FEW_RESPONDENTS_TEXT = '回答が5人未満のため、匿名を守るために結果を表示しません'
 
 // ---------------------------------------------------------------------------
@@ -584,7 +584,7 @@ test.describe('SURVEY-005d: 匿名アンケートの結果を伏せる理由と�
     ).toHaveCount(0)
   })
 
-  test('匿名 + 受付中 + 回答者20名 + 回答済み → 人数によらず伏せ、締切後に表示すると示す', async ({
+  test('匿名 + 受付中 + 回答者20名 + 回答済み → 人数によらず伏せ、表示する条件を示す', async ({
     page,
   }) => {
     await loginAsMember(page)
@@ -630,6 +630,25 @@ test.describe('SURVEY-005d: 匿名アンケートの結果を伏せる理由と�
       page.locator('[data-testid="survey-mode-results-withheld-privacy"]'),
     ).toHaveText(FEW_RESPONDENTS_TEXT)
     await expect(page.locator('[data-testid="survey-results-panel"]')).toHaveCount(0)
+    await expect(page.locator('[data-testid="survey-respond-cta"]')).toHaveCount(0)
+  })
+
+  test('匿名 + 受付中の状態のまま期限切れ + 5人未満 + 未回答 → 回答フォームも回答導線も出さず理由を示す', async ({
+    page,
+  }) => {
+    await loginAsMember(page)
+    await mockSurveyApi(page, {
+      detailById: { [SURVEY_ID]: withheldDetail(buildOpenSurvey(4, true), 'FEW_RESPONDENTS') },
+      resultsForbiddenIds: [SURVEY_ID],
+    })
+
+    await gotoSurveyDetail(page, SURVEY_ID, 'team', TEAM_ID)
+    await waitForSurveyDetail(page, SURVEY_ID)
+
+    await expect(
+      page.locator('[data-testid="survey-mode-results-withheld-privacy"]'),
+    ).toHaveText(FEW_RESPONDENTS_TEXT)
+    await expect(page.locator('[data-testid="survey-mode-response"]')).toHaveCount(0)
     await expect(page.locator('[data-testid="survey-respond-cta"]')).toHaveCount(0)
   })
 
