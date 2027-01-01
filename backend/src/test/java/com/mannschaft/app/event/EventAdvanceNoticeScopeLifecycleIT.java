@@ -10,7 +10,6 @@ import com.mannschaft.app.event.entity.EventEntity;
 import com.mannschaft.app.event.entity.EventRsvpResponseEntity;
 import com.mannschaft.app.event.entity.EventVisibility;
 import com.mannschaft.app.event.repository.EventRepository;
-import com.mannschaft.app.event.listener.EventAdvanceNoticeNotificationListener;
 import com.mannschaft.app.event.repository.EventRsvpResponseRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -33,7 +32,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
@@ -58,7 +56,6 @@ class EventAdvanceNoticeScopeLifecycleIT extends AbstractMySqlIntegrationTest {
     private static final int MINUTES_LATE = 12;
     private static final String ABSENCE_REASON = "PERSONAL_REASON";
 
-    @MockitoBean private EventAdvanceNoticeNotificationListener notifications;
 
     @Autowired private EventRepository events;
     @Autowired private EventRsvpResponseRepository responses;
@@ -160,10 +157,11 @@ class EventAdvanceNoticeScopeLifecycleIT extends AbstractMySqlIntegrationTest {
             MembershipTestHelper.insertMembership(em, member, ScopeType.TEAM, teamId, RoleKind.MEMBER);
             MembershipTestHelper.insertUserRole(em, admin, "ADMIN", teamId, null);
 
+            // 配送先を作らず、共通のテスト構成で親削除と業務行の競合を確認する。
             EventEntity event = events.saveAndFlush(EventEntity.builder()
                     .scopeType(EventScopeType.TEAM).scopeId(teamId).slug(slug)
                     .status(EventStatus.REGISTRATION_OPEN).visibility(EventVisibility.MEMBERS_ONLY)
-                    .attendanceMode(EventAttendanceMode.RSVP).createdBy(admin).build());
+                    .attendanceMode(EventAttendanceMode.RSVP).build());
             responses.saveAndFlush(EventRsvpResponseEntity.builder()
                     .eventId(event.getId()).userId(member).response("ATTENDING").build());
             return new Fixture(teamId, slug, event.getId(), admin, member);
