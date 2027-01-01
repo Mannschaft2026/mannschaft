@@ -6,6 +6,9 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
 import com.mannschaft.app.membership.MembershipErrorCode;
 import com.mannschaft.app.membership.ScopeType;
 import com.mannschaft.app.membership.dto.CheckinLocationResponse;
@@ -16,8 +19,11 @@ import com.mannschaft.app.membership.dto.UpdateCheckinLocationRequest;
 import com.mannschaft.app.membership.entity.CheckinLocationEntity;
 import com.mannschaft.app.membership.repository.CheckinLocationRepository;
 import com.mannschaft.app.membership.repository.MemberCardCheckinRepository;
+import com.mannschaft.app.organization.OrgErrorCode;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.TeamErrorCode;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,16 +31,13 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
-import java.util.UUID;
-import com.mannschaft.app.common.token.PlaintextSecretRequired;
+import java.util.Optional;
 
 /**
  * セルフチェックイン拠点サービス。拠点のCRUD・QRトークン発行を担当する。
  */
-@Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class CheckinLocationService {
 
     /** 署名と状態を検証したTEAM受付。 */
@@ -44,6 +47,7 @@ public class CheckinLocationService {
     public record TeamLocationState(boolean active, Long teamId, String name) { }
 
     /** 固定受付QRを検証する。チェックインは作成しない。 */
+    @Transactional(readOnly = true)
     public VerifiedTeamLocation resolveTeamLocationQr(String locationToken) {
         if (locationToken == null || locationToken.length() > 256) {
             throw new BusinessException(MembershipErrorCode.MEMBERSHIP_013);
@@ -67,6 +71,7 @@ public class CheckinLocationService {
     }
 
     /** 候補ページの受付状態を集合照会する。 */
+    @Transactional(readOnly = true)
     public java.util.Map<Long, TeamLocationState> getTeamLocationStates(java.util.Collection<Long> locationIds) {
         if (locationIds == null || locationIds.isEmpty()) {
             return java.util.Map.of();
@@ -84,14 +89,16 @@ public class CheckinLocationService {
         return java.util.Map.copyOf(states);
     }
 
-    private static final int MAX_LOCATIONS_PER_SCOPE = 20;
-
     private final CheckinLocationRepository locationRepository;
     private final MemberCardCheckinRepository checkinRepository;
     private final QrTokenService qrTokenService;
     private final NameResolverService nameResolverService;
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final ScopeLifecycleLockService lifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teams;
+    private final OrganizationWaiverScopeLifecycleQuery organizations;
+    private final CheckinLocationWriter writer;
 
     /**
      * 拠点一覧を取得する。
@@ -104,6 +111,7 @@ public class CheckinLocationService {
      * @param scopeId   スコープID
      * @return 拠点一覧
      */
+    @Transactional(readOnly = true)
     public ApiResponse<List<CheckinLocationResponse>> getLocations(ScopeType scopeType, Long scopeId) {
         scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType.name());
 
@@ -139,43 +147,11 @@ public class CheckinLocationService {
      * @param userId    作成者ユーザーID
      * @return 作成された拠点
      */
-    @PlaintextSecretRequired(reason = "チェックイン拠点の QR を管理者に何度でも見せるため平文で保持する。署名付き短命 QR への移行は別 CMP")
-    @Transactional
     public ApiResponse<CheckinLocationResponse> createLocation(
             ScopeType scopeType, Long scopeId,
             CreateCheckinLocationRequest request, Long userId) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
-
-        // 拠点数上限チェック
-        long currentCount = locationRepository.countByScopeTypeAndScopeIdAndDeletedAtIsNull(scopeType, scopeId);
-        if (currentCount >= MAX_LOCATIONS_PER_SCOPE) {
-            throw new BusinessException(MembershipErrorCode.MEMBERSHIP_020);
-        }
-
-        CheckinLocationEntity location = CheckinLocationEntity.builder()
-                .scopeType(scopeType)
-                .scopeId(scopeId)
-                .name(request.getName())
-                .locationCode(UUID.randomUUID().toString())
-                .locationSecret(qrTokenService.generateSecret())
-                .isActive(true)
-                .autoCompleteReservation(
-                        request.getAutoCompleteReservation() != null
-                                ? request.getAutoCompleteReservation() : true)
-                .createdBy(userId)
-                .build();
-
-        locationRepository.save(location);
-
-        log.info("チェックイン拠点作成: locationId={}, scopeType={}, scopeId={}",
-                location.getId(), scopeType, scopeId);
-
-        CheckinLocationResponse response = new CheckinLocationResponse(
-                location.getId(), location.getName(), location.getLocationCode(),
-                location.getIsActive(), location.getAutoCompleteReservation(),
-                0L, location.getCreatedAt());
-
-        return ApiResponse.of(response);
+        var expected = authorizeWrite(scopeType, scopeId, userId);
+        return writer.createLocation(expected, scopeType, scopeId, request, userId);
     }
 
     /**
@@ -190,29 +166,11 @@ public class CheckinLocationService {
      * @param request    更新リクエスト
      * @return 更新された拠点
      */
-    @Transactional
     public ApiResponse<CheckinLocationResponse> updateLocation(
             ScopeType scopeType, Long scopeId, Long locationId,
             UpdateCheckinLocationRequest request) {
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), scopeId, scopeType.name());
-
-        CheckinLocationEntity location = findLocationOrThrow(scopeType, scopeId, locationId);
-
-        location.update(request.getName(), request.getIsActive(), request.getAutoCompleteReservation());
-        locationRepository.save(location);
-
-        log.info("チェックイン拠点更新: locationId={}", locationId);
-
-        LocalDateTime todayStart = LocalDateTime.of(LocalDate.now(), LocalTime.MIN);
-        long todayCount = checkinRepository.countByCheckinLocationIdAndCheckedInAtAfter(
-                location.getId(), todayStart);
-
-        CheckinLocationResponse response = new CheckinLocationResponse(
-                location.getId(), location.getName(), location.getLocationCode(),
-                location.getIsActive(), location.getAutoCompleteReservation(),
-                todayCount, location.getCreatedAt());
-
-        return ApiResponse.of(response);
+        var expected = authorizeWrite(scopeType, scopeId, SecurityUtils.getCurrentUserId());
+        return writer.updateLocation(expected, scopeType, scopeId, locationId, request);
     }
 
     /**
@@ -225,19 +183,10 @@ public class CheckinLocationService {
      * @param locationId 拠点ID
      * @return 削除結果
      */
-    @Transactional
     public ApiResponse<DeleteLocationResponse> deleteLocation(
             ScopeType scopeType, Long scopeId, Long locationId) {
-        accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), scopeId, scopeType.name());
-
-        CheckinLocationEntity location = findLocationOrThrow(scopeType, scopeId, locationId);
-
-        location.softDelete();
-        locationRepository.save(location);
-
-        log.info("チェックイン拠点削除: locationId={}", locationId);
-
-        return ApiResponse.of(new DeleteLocationResponse(location.getId(), location.getDeletedAt()));
+        var expected = authorizeWrite(scopeType, scopeId, SecurityUtils.getCurrentUserId());
+        return writer.deleteLocation(expected, scopeType, scopeId, locationId);
     }
 
     /**
@@ -252,11 +201,12 @@ public class CheckinLocationService {
      * @param locationId 拠点ID
      * @return QRトークン情報
      */
+    @Transactional(readOnly = true)
     public ApiResponse<LocationQrResponse> getLocationQr(
             ScopeType scopeType, Long scopeId, Long locationId) {
         scopeContentAccessGate.checkScopeAdminOrAboveContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType.name());
 
-        CheckinLocationEntity location = findLocationOrThrow(scopeType, scopeId, locationId);
+        CheckinLocationEntity location = findLocationOrThrow(locationRepository, scopeType, scopeId, locationId);
 
         String qrToken = qrTokenService.generateLocationQrToken(
                 location.getLocationCode(), location.getLocationSecret());
@@ -276,9 +226,32 @@ public class CheckinLocationService {
 
     // ========== private methods ==========
 
-    private CheckinLocationEntity findLocationOrThrow(ScopeType scopeType, Long scopeId, Long locationId) {
-        return locationRepository.findByIdAndScopeTypeAndScopeIdAndDeletedAtIsNull(
-                        locationId, scopeType, scopeId)
+    private Optional<ExpectedGeneration> authorizeWrite(ScopeType scopeType, Long scopeId, Long userId) {
+        var expected = switch (scopeType) {
+            case TEAM -> Optional.of(new ExpectedGeneration(ScopeLifecycleKind.TEAM, scopeId,
+                    lifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, scopeId), TeamErrorCode.TEAM_001));
+            case ORGANIZATION -> Optional.of(new ExpectedGeneration(ScopeLifecycleKind.ORGANIZATION, scopeId,
+                    lifecycleLockService.readGeneration(ScopeLifecycleKind.ORGANIZATION, scopeId), OrgErrorCode.ORG_001));
+            case PLATFORM, COMMITTEE -> Optional.<ExpectedGeneration>empty();
+        };
+        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        expected.ifPresent(this::requireLiveParent);
+        return expected;
+    }
+
+    private void requireLiveParent(ExpectedGeneration scope) {
+        var state = switch (scope.kind()) {
+            case TEAM -> teams.readCommittedState(scope.id());
+            case ORGANIZATION -> organizations.readCommittedState(scope.id());
+        };
+        if (state.isEmpty() || state.get().deleted()) {
+            throw new BusinessException(scope.rejectionCode());
+        }
+    }
+
+    static CheckinLocationEntity findLocationOrThrow(
+            CheckinLocationRepository locationRepository, ScopeType scopeType, Long scopeId, Long locationId) {
+        return locationRepository.findByIdAndScopeTypeAndScopeIdAndDeletedAtIsNull(locationId, scopeType, scopeId)
                 .orElseThrow(() -> new BusinessException(MembershipErrorCode.MEMBERSHIP_019));
     }
 }

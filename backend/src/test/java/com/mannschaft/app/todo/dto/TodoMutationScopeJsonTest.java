@@ -5,6 +5,7 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.service.TodoMutationScope;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -40,6 +41,20 @@ class TodoMutationScopeJsonTest {
         var json = mapper.readTree(mapper.writeValueAsString(request));
         assertThat(json.has("mutationScope")).isFalse();
         assertThat(json.path("title").asText()).isEqualTo("契約試験");
+    }
+
+    @Test
+    void 引継ぎの内部contextはJSONで入出力しない() throws Exception {
+        TodoHandoffRequest request = mapper.readValue("""
+                {"toUserIds":[21],"statusLabelId":12,
+                 "mutationScope":{"scopeType":"TEAM","scopeId":23,"generation":0}}
+                """, TodoHandoffRequest.class);
+        assertThat(request.getMutationScope()).isNull();
+        TodoMutationScope scope = new TodoMutationScope(TodoScopeType.TEAM, 23L, 3L);
+        assertThat(request.withMutationScope(scope).getMutationScope()).isSameAs(scope);
+        var json = mapper.readTree(mapper.writeValueAsString(request));
+        assertThat(json.has("mutationScope")).isFalse();
+        assertThat(json.path("statusLabelId").asLong()).isEqualTo(12L);
     }
 
     private Object readRequest(boolean create, String json) throws Exception {

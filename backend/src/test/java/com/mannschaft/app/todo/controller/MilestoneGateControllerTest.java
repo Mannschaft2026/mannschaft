@@ -6,6 +6,9 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.CompletionModeRequest;
 import com.mannschaft.app.todo.dto.ForceUnlockRequest;
@@ -16,6 +19,8 @@ import com.mannschaft.app.todo.repository.ProjectRepository;
 import com.mannschaft.app.todo.security.ProjectAccessGuard;
 import com.mannschaft.app.todo.service.MilestoneGateService;
 import com.mannschaft.app.todo.service.ProjectService;
+import com.mannschaft.app.todo.service.TodoMutationScope;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -36,7 +41,9 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import java.math.BigDecimal;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
+import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mockStatic;
@@ -89,6 +96,12 @@ class MilestoneGateControllerTest {
     @Mock
     private ProjectAccessGuard projectAccessGuard;
 
+    @Mock
+    private TodoWriteLifecycleService writeLifecycleService;
+
+    @Mock
+    private ScopeLifecycleLockService scopeLifecycleLockService;
+
     @InjectMocks
     private MilestoneGateController controller;
 
@@ -102,6 +115,11 @@ class MilestoneGateControllerTest {
 
     @BeforeEach
     void setUp() {
+        given(writeLifecycleService.readGeneration(TodoScopeType.TEAM, TEAM_ID))
+                .willReturn(new TodoMutationScope(TodoScopeType.TEAM, TEAM_ID, 0L));
+        var expected = new ExpectedGeneration(ScopeLifecycleKind.TEAM, TEAM_ID, 0L, CommonErrorCode.COMMON_002);
+        given(scopeLifecycleLockService.withLockedGeneration(eq(expected), any()))
+                .willAnswer(call -> call.<Supplier<?>>getArgument(1).get());
         objectMapper = new ObjectMapper();
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler(messageSource))

@@ -3,10 +3,15 @@ package com.mannschaft.app.team.service;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ErrorResponse;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.team.TeamErrorCode;
 import com.mannschaft.app.team.dto.DeputyShiftViewToggles;
 import com.mannschaft.app.team.dto.TeamShiftSettingsResponse;
 import com.mannschaft.app.team.dto.UpdateTeamShiftSettingsRequest;
 import com.mannschaft.app.team.entity.TeamShiftSettingsEntity;
+import com.mannschaft.app.team.entity.TeamEntity;
+import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.team.repository.TeamShiftSettingsRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -25,6 +30,8 @@ import java.util.List;
 public class TeamShiftSettingsService {
 
     private final TeamShiftSettingsRepository settingsRepository;
+    private final TeamRepository teamRepository;
+    private final ScopeLifecycleLockService lifecycleLockService;
 
     /**
      * チームシフト設定を取得する。
@@ -58,7 +65,15 @@ public class TeamShiftSettingsService {
      * {@code COMMON_001}（保存しない）。</p>
      */
     @Transactional
-    public TeamShiftSettingsResponse updateSettings(Long teamId, UpdateTeamShiftSettingsRequest request) {
+    public TeamShiftSettingsResponse updateSettings(
+            Long teamId, long expectedGeneration, UpdateTeamShiftSettingsRequest request) {
+        lifecycleLockService.lockAndCheckGeneration(
+                ScopeLifecycleKind.TEAM, teamId, expectedGeneration, TeamErrorCode.TEAM_001);
+        // 世代取得前に削除が済んだ場合も、PRIMARYの書き込みTXで未削除・ACTIVEを確認する。
+        teamRepository.findById(teamId)
+                .filter(team -> team.getLifecycleStatus() == TeamEntity.LifecycleStatus.ACTIVE)
+                .orElseThrow(() -> new BusinessException(TeamErrorCode.TEAM_001));
+
         TeamShiftSettingsEntity settings = settingsRepository.findByTeamId(teamId)
                 .orElseGet(() -> TeamShiftSettingsEntity.createDefault(teamId));
         settings.update(

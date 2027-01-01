@@ -6,6 +6,9 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
 import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.CompletionModeRequest;
@@ -18,6 +21,8 @@ import com.mannschaft.app.todo.repository.ProjectRepository;
 import com.mannschaft.app.todo.security.ProjectAccessGuard;
 import com.mannschaft.app.todo.service.MilestoneGateService;
 import com.mannschaft.app.todo.service.ProjectService;
+import com.mannschaft.app.todo.service.TodoMutationScope;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -29,6 +34,8 @@ import org.springframework.web.bind.annotation.PatchMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.util.function.Supplier;
 
 /**
  * F02.7 マイルストーンゲート（関所）Controller。
@@ -69,6 +76,8 @@ public class MilestoneGateController {
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final ProjectAccessGuard projectAccessGuard;
+    private final TodoWriteLifecycleService writeLifecycleService;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
 
     // ============================================================
     // チームスコープ
@@ -98,9 +107,10 @@ public class MilestoneGateController {
             @PathVariable Long milestoneId,
             @Valid @RequestBody CompletionModeRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        TodoMutationScope scope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, teamId);
         validateTeamProjectAccess(userId, teamId, projectId, /* requireAdmin */ true, /* adminOnly */ false);
-        return ResponseEntity.ok(projectService.changeMilestoneCompletionMode(
-                projectId, milestoneId, request.completionMode()));
+        return ResponseEntity.ok(saveTeamGate(scope,
+                () -> projectService.changeMilestoneCompletionMode(projectId, milestoneId, request.completionMode())));
     }
 
     /**
@@ -114,9 +124,13 @@ public class MilestoneGateController {
             @PathVariable Long milestoneId,
             @Valid @RequestBody ForceUnlockRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        TodoMutationScope scope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, teamId);
         validateTeamProjectAccess(userId, teamId, projectId, /* requireAdmin */ true, /* adminOnly */ true);
         // F10.3 監査ログ実装時に MILESTONE_FORCE_UNLOCKED を記録する（現状は MilestoneGateService 内のログで代替）
-        milestoneGateService.forceUnlock(projectId, milestoneId, userId, request.reason());
+        saveTeamGate(scope, () -> {
+            milestoneGateService.forceUnlock(projectId, milestoneId, userId, request.reason());
+            return null;
+        });
         return ResponseEntity.ok().build();
     }
 
@@ -130,8 +144,12 @@ public class MilestoneGateController {
             @PathVariable Long projectId,
             @PathVariable Long milestoneId) {
         Long userId = SecurityUtils.getCurrentUserId();
+        TodoMutationScope scope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, teamId);
         validateTeamProjectAccess(userId, teamId, projectId, /* requireAdmin */ true, /* adminOnly */ false);
-        milestoneGateService.initializeGate(projectId, milestoneId);
+        saveTeamGate(scope, () -> {
+            milestoneGateService.initializeGate(projectId, milestoneId);
+            return null;
+        });
         return ResponseEntity.ok().build();
     }
 
@@ -146,8 +164,12 @@ public class MilestoneGateController {
             @PathVariable Long milestoneId,
             @Valid @RequestBody ReorderTodosRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        TodoMutationScope scope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, teamId);
         validateTeamProjectAccess(userId, teamId, projectId, /* requireAdmin */ true, /* adminOnly */ false);
-        projectService.reorderTodosInMilestone(projectId, milestoneId, request.todoIds());
+        saveTeamGate(scope, () -> {
+            projectService.reorderTodosInMilestone(projectId, milestoneId, request.todoIds());
+            return null;
+        });
         return ResponseEntity.ok().build();
     }
 
@@ -229,6 +251,13 @@ public class MilestoneGateController {
     // ============================================================
     // 認可ヘルパー
     // ============================================================
+
+    private <T> T saveTeamGate(TodoMutationScope scope, Supplier<T> operation) {
+        writeLifecycleService.requireLiveScope(scope, CommonErrorCode.COMMON_002);
+        return scopeLifecycleLockService.withLockedGeneration(
+                new ExpectedGeneration(ScopeLifecycleKind.TEAM, scope.scopeId(), scope.generation(), scope.rejectionCode()),
+                operation);
+    }
 
     /**
      * チームプロジェクトへのアクセスを検証する（IDOR 三重検証）。

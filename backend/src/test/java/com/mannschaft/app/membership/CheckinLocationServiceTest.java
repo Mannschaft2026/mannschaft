@@ -6,6 +6,8 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.membership.dto.CheckinLocationResponse;
 import com.mannschaft.app.membership.dto.CreateCheckinLocationRequest;
 import com.mannschaft.app.membership.dto.DeleteLocationResponse;
@@ -15,6 +17,9 @@ import com.mannschaft.app.membership.entity.CheckinLocationEntity;
 import com.mannschaft.app.membership.repository.CheckinLocationRepository;
 import com.mannschaft.app.membership.repository.MemberCardCheckinRepository;
 import com.mannschaft.app.membership.service.CheckinLocationService;
+import com.mannschaft.app.membership.service.CheckinLocationWriter;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.membership.service.QrTokenService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,7 +27,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
@@ -63,8 +67,20 @@ class CheckinLocationServiceTest {
 
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
-    @InjectMocks
+    @Mock private ScopeLifecycleLockService lifecycleLockService;
+    @Mock private TeamWaiverScopeLifecycleQuery teams;
+    @Mock private OrganizationWaiverScopeLifecycleQuery organizations;
+
     private CheckinLocationService checkinLocationService;
+
+    @BeforeEach
+    void setUpService() {
+        var writer = new CheckinLocationWriter(locationRepository, checkinRepository, qrTokenService, lifecycleLockService);
+        checkinLocationService = new CheckinLocationService(locationRepository, checkinRepository,
+                qrTokenService, nameResolverService, accessControlService, scopeContentAccessGate,
+                lifecycleLockService, teams, organizations, writer);
+        Mockito.lenient().when(teams.readCommittedState(SCOPE_ID)).thenReturn(Optional.of(new ScopeClosureState(false, 0L)));
+    }
 
     /** 門の管理者専用の読み取りは、従来の checkAdminOrAbove と同一の拒否を返す（親チーム上限の判定は門の単体テストと Matrix IT で確かめる）。 */
     @org.junit.jupiter.api.BeforeEach

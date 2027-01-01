@@ -15,7 +15,9 @@ import com.mannschaft.app.schedule.dto.UpdateScheduleRequest;
 import com.mannschaft.app.schedule.service.ScheduleAttendanceService;
 import com.mannschaft.app.schedule.service.ScheduleReminderService;
 import com.mannschaft.app.schedule.service.ScheduleScheduledTaskService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
 import com.mannschaft.app.schedule.service.ScheduleService;
+import com.mannschaft.app.schedule.service.ScheduleWriteAccessGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -58,6 +60,7 @@ public class OrgScheduleController {
     private final NameResolverService nameResolverService;
     private final AccessControlService accessControlService;
     private final com.mannschaft.app.common.activityschedule.ActivityScheduleFacade activitySchedules;
+    private final ScheduleWriteAccessGuard scheduleWrites;
 
 
     /**
@@ -89,8 +92,8 @@ public class OrgScheduleController {
             @PathVariable OrgScopeId orgPublicId,
             @Valid @RequestBody CreateScheduleRequest request) {
         Long orgId = orgPublicId.value();
-        ScheduleResponse response = scheduleService.createSchedule(
-                request, orgId, SCOPE_TYPE_ORGANIZATION, SecurityUtils.getCurrentUserId());
+        ScheduleResponse response = scheduleWrites.create(
+                request, ScopeLifecycleKind.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -176,7 +179,7 @@ public class OrgScheduleController {
             @PathVariable Long scheduleId,
             @Valid @RequestBody UpdateScheduleRequest request,
             @RequestParam(defaultValue = "THIS_ONLY") String updateScope) {
-        ScheduleResponse response = activitySchedules.update(
+        ScheduleResponse response = scheduleWrites.update(
                 scheduleId, "ORGANIZATION", orgPublicId.value(), SecurityUtils.getCurrentUserId(), request, updateScope);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -206,7 +209,7 @@ public class OrgScheduleController {
             @PathVariable OrgScopeId orgPublicId,
             @PathVariable Long scheduleId,
             @RequestParam(defaultValue = "THIS_ONLY") String updateScope) {
-        scheduleService.deleteSchedule(scheduleId, updateScope, SecurityUtils.getCurrentUserId());
+        scheduleWrites.delete(scheduleId, updateScope, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 
@@ -219,7 +222,7 @@ public class OrgScheduleController {
     public ResponseEntity<Void> cancelSchedule(
             @PathVariable OrgScopeId orgPublicId,
             @PathVariable Long scheduleId) {
-        scheduleService.cancelSchedule(scheduleId, SecurityUtils.getCurrentUserId());
+        scheduleWrites.cancel(scheduleId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 
@@ -316,9 +319,7 @@ public class OrgScheduleController {
      * 組織スケジュールを複製する。
      *
      * <p><b>認可（認可根治 Wave3-B6・BOLA是正）</b>: {@code ScheduleService.duplicateSchedule} は
-     * クロス招待受諾（{@code ScheduleCrossRefService.acceptInvitation}）からも呼ばれる共有メソッドで
-     * 認可を持たないため、この public な複製 API 入口で複製元(source)の entity 由来 scope に対する
-     * 予定管理権限を確認する（他 team/org の scheduleId を渡す複製元なりすましを防ぐ）。</p>
+     * 認可と論理削除世代は複製元の実スコープを使う。</p>
      */
     @PostMapping("/{scheduleId}/duplicate")
     @Operation(summary = "組織スケジュール複製")
@@ -327,8 +328,7 @@ public class OrgScheduleController {
             @PathVariable OrgScopeId orgPublicId,
             @PathVariable Long scheduleId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        scheduleService.checkScheduleManagementAccess(scheduleId, userId);
-        ScheduleResponse response = scheduleService.duplicateSchedule(scheduleId, userId);
+        ScheduleResponse response = scheduleWrites.duplicate(scheduleId, userId);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 }

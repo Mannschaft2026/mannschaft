@@ -9,8 +9,10 @@ import com.mannschaft.app.schedule.service.GoogleApiClient;
 import com.mannschaft.app.schedule.service.GoogleCalendarWebhookService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -23,10 +25,12 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -65,6 +69,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-017b min_view_role 閲覧認可 契約テスト")
 class ScheduleMinViewRoleContractIT extends AbstractMySqlIntegrationTest {
+
+    @Autowired private PlatformTransactionManager transactionManager;
+    private final List<TeamOrgFixtureHelper.CommittedScope> committedScopes = new ArrayList<>();
+
+    @AfterEach
+    void removeCommittedScopes() {
+        SecurityContextHolder.clearContext();
+        committedScopes.forEach(scope -> scope.rollbackAndDelete(transactionManager, em));
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -709,29 +722,15 @@ class ScheduleMinViewRoleContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("slug", slug)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
-                .setParameter("slug", slug)
-                .getSingleResult()).longValue();
+        var scope = TeamOrgFixtureHelper.commitScope(transactionManager, em, ScopeType.TEAM, name, slug);
+        committedScopes.add(scope);
+        return scope.id();
     }
 
     private Long insertOrganization(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("slug", slug)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE slug = :slug")
-                .setParameter("slug", slug)
-                .getSingleResult()).longValue();
+        var scope = TeamOrgFixtureHelper.commitScope(transactionManager, em, ScopeType.ORGANIZATION, name, slug);
+        committedScopes.add(scope);
+        return scope.id();
     }
 
     /** ORGANIZATION_WIDE の親 ORG 解決が成立するよう ACTIVE な team_org_memberships を張る。 */
