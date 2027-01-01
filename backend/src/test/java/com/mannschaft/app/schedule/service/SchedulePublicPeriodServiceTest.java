@@ -19,6 +19,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Map;
@@ -38,6 +39,8 @@ class SchedulePublicPeriodServiceTest {
     private static final Long SCOPE_ID = 10L;
     private static final LocalDateTime START = LocalDateTime.of(2027, 2, 3, 10, 0);
     private static final LocalDateTime END = LocalDateTime.of(2027, 2, 3, 12, 30);
+    private static final OffsetDateTime START_JST = OffsetDateTime.parse("2027-02-03T10:00:00+09:00");
+    private static final OffsetDateTime END_JST = OffsetDateTime.parse("2027-02-03T12:30:00+09:00");
 
     @Mock
     private ScheduleRepository scheduleRepository;
@@ -54,9 +57,9 @@ class SchedulePublicPeriodServiceTest {
                 .willReturn(List.of(withId(2L, organization(SCOPE_ID).minViewRole(role).build())));
 
         assertThat(service.findTeamPeriods(SCOPE_ID, List.of(1L)))
-                .isEqualTo(Map.of(1L, new SchedulePublicPeriod(START, END, false)));
+                .isEqualTo(Map.of(1L, new SchedulePublicPeriod(START_JST, END_JST, false)));
         assertThat(service.findOrganizationPeriods(SCOPE_ID, List.of(2L)))
-                .isEqualTo(Map.of(2L, new SchedulePublicPeriod(START, END, false)));
+                .isEqualTo(Map.of(2L, new SchedulePublicPeriod(START_JST, END_JST, false)));
     }
 
     @Test
@@ -66,7 +69,7 @@ class SchedulePublicPeriodServiceTest {
                 team(SCOPE_ID).status(ScheduleStatus.COMPLETED).allDay(true).endAt(null).build())));
 
         assertThat(service.findTeamPeriods(SCOPE_ID, List.of(1L)))
-                .isEqualTo(Map.of(1L, new SchedulePublicPeriod(START, null, true)));
+                .isEqualTo(Map.of(1L, new SchedulePublicPeriod(START_JST, null, true)));
     }
 
     @Test

@@ -1214,3 +1214,16 @@ D-3T は 6 行削除、D-5・D-3 は 2 行ずつの付け替え（行数の増�
 | D-3T（296295dd） | `MilestoneGateService.forceUnlock`・`initializeGate` | `auth.repository.AuditLogRepository`（2） | 引数の追加による署名の付け替え。依存先は従来と同じ |
 
 D-3T は 2 行の付け替えのみ（行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。上限定数と他のストアは変更していない。付け替えはマスター裁可待ち。
+
+## 2027-01-01 CMP-270101-1415 公開イベント一覧の参照を各ドメインの公開 Service 経由へ移したことによる削除
+
+公開イベント一覧に題名と予定の日時を足す際、`PublicEventQueryService` が他ドメインの Repository・Entity を直接触る形をやめ、team・organization・event・schedule の公開 Service へ ID で問い合わせる形にした。複数ドメインの読み取りを並べるだけなので、クラス単位の readOnly トランザクションも外した。
+
+| ストア | クラス | 依存先 | 変更 |
+|---|---|---|---|
+| D-5（427c445d） | `PublicEventQueryService` | `TeamRepository`・`OrganizationRepository`・`EventRepository`（10） | 削除 |
+| D-3（f14374b1） | 同上 | 同上（10） | 削除 |
+| D-3T（296295dd） | `getTeamEvents`・`getOrganizationEvents` | 同上（4） | 削除 |
+| D-1（584c3a46） | 同上 | `TeamEntity`・`OrganizationEntity`・`EventEntity`（16） | 削除 |
+
+追加・付け替えは 0 行、refreeze はしない。上限定数は変更していない（締めレーン L-SHIME が引き下げる）。ローカルの `archUnitTest` が自動で消した他クラスの解消済みの行は範囲外なので元に戻した。

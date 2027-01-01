@@ -22,6 +22,8 @@ import java.time.LocalDate;
  *   <li>{@code philosophy} — 理念（管理画面の警告で公開承知の上で入力させる）</li>
  *   <li>{@code memberCount} — メンバー数（Phase 4 集計済み）</li>
  *   <li>{@code mapEmbedUrl} — Google Maps 埋め込み URL（Phase 5-β で追加済）</li>
+ *   <li>{@code timelinePostsPublic} / {@code publicEventsEnabled} — 公開ページのタブを出すかどうかの判断用。
+ *       子 API の 200 / 404 から分かる値と同じで、新しい情報は出さない（CMP-261217-0023）</li>
  * </ul>
  *
  * <h2>禁則フィールド（絶対に含めない）</h2>
@@ -53,7 +55,9 @@ public record TeamPublicDetailResponse(
         String establishedDatePrecision,
         String philosophy,
         Integer memberCount,
-        String mapEmbedUrl
+        String mapEmbedUrl,
+        boolean timelinePostsPublic,
+        boolean publicEventsEnabled
 ) {
 
     /**
@@ -95,7 +99,9 @@ public record TeamPublicDetailResponse(
                 entity.getMemberCount() != null
                         ? Math.toIntExact(entity.getMemberCount())
                         : 0,
-                entity.getMapEmbedUrl()
+                entity.getMapEmbedUrl(),
+                entity.isTimelinePostsPublic(),
+                Boolean.TRUE.equals(entity.getPublicEventsEnabled())
         );
     }
 }

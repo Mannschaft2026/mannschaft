@@ -216,6 +216,18 @@ class PublicEventListIT extends AbstractMySqlIntegrationTest {
         mockMvc.perform(get("/api/v1/public/organizations/{slug}/events", orgSlug)).andExpect(status().isNotFound());
     }
 
+    @Test
+    @DisplayName("非公開のチーム・組織は、イベント公開の設定が ON でも従来どおり 404")
+    void privateScope_returns404() throws Exception {
+        em.createNativeQuery("UPDATE teams SET visibility = 'MEMBERS_AND_ABOVE' WHERE id = :id")
+                .setParameter("id", teamId).executeUpdate();
+        em.createNativeQuery("UPDATE organizations SET visibility = 'PRIVATE' WHERE id = :id")
+                .setParameter("id", orgId).executeUpdate();
+
+        mockMvc.perform(get("/api/v1/public/teams/{id}/events", teamId)).andExpect(status().isNotFound());
+        mockMvc.perform(get("/api/v1/public/organizations/{slug}/events", orgSlug)).andExpect(status().isNotFound());
+    }
+
     // ── 応答の読み取り ─────────────────────────────────────
 
     private String list(Scope scope) throws Exception {

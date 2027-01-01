@@ -346,4 +346,9 @@ public class EventEntity extends BaseEntity {
         this.organizerReminderSentCount = (byte) (this.organizerReminderSentCount + 1);
         this.lastOrganizerReminderAt = LocalDateTime.now();
     }
+
+    /** 表示に使う題名。イベントは題名の列を持たないので、サブタイトルを使い、空白ならスラグにする。 */
+    public String displayTitle() {
+        return subtitle != null && !subtitle.isBlank() ? subtitle : slug;
+    }
 }

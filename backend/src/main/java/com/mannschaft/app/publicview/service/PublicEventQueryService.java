@@ -1,25 +1,25 @@
 package com.mannschaft.app.publicview.service;
 
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
-import com.mannschaft.app.event.entity.EventEntity;
-import com.mannschaft.app.event.repository.EventRepository;
-import com.mannschaft.app.organization.entity.OrganizationEntity;
-import com.mannschaft.app.organization.repository.OrganizationRepository;
+import com.mannschaft.app.event.dto.EventPublicView;
+import com.mannschaft.app.event.service.EventPublicViewService;
+import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.publicview.dto.PublicEventResponse;
 import com.mannschaft.app.publicview.dto.PublicScopeRef;
 import com.mannschaft.app.publicview.error.PublicViewErrorCode;
-import com.mannschaft.app.team.entity.TeamEntity;
-import com.mannschaft.app.team.repository.TeamRepository;
+import com.mannschaft.app.schedule.dto.SchedulePublicPeriod;
+import com.mannschaft.app.schedule.service.SchedulePublicPeriodService;
+import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
-import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
+import java.util.Collection;
+import java.util.Map;
+import java.util.Objects;
+import java.util.function.Function;
 
 /**
  * F19.1 Phase 7 公開イベントクエリサービス。
@@ -32,24 +32,20 @@ import java.time.OffsetDateTime;
  * フラグが {@code false}、またはチーム / 組織が PRIVATE / archived / 削除済 / 不在の場合は
  * {@link PublicViewErrorCode#PUBLIC_001}（404 へ正規化）を返す（IDOR 対策）。</p>
  *
- * <p><strong>クロスドメイン注意</strong>: publicview ドメインから event ドメインの
- * Repository を直接参照しているため、CLAUDE.md アーキテクチャ原則 §5 に従いコメントを付与する。
- * TODO: publicview→event クロスドメイン。将来は EventPublishedEvent で分離予定。</p>
+ * <p><strong>クロスドメイン注意</strong>: 公開設定は team / organization、イベントは event、その日時は schedule が持つため、
+ * それぞれの公開 Service へ ID で問い合わせる（Repository・Entity は触らない）。日時を公開してよいかの判定は schedule 側だけが持つ。
+ * 複数ドメインの読み取りを並べるだけなので、このクラスではトランザクションを開始しない
+ * （CLAUDE.md アーキテクチャ原則 §5。各ドメインの Service がそれぞれ自分の readOnly トランザクションで読む）。</p>
  */
 @Service
-@Transactional(readOnly = true)
 @RequiredArgsConstructor
 @Slf4j
 public class PublicEventQueryService {
 
-    // TODO: クロスドメイン参照(publicview→team)。将来はイベント駆動で分離予定
-    private final TeamRepository teamRepository;
-
-    // TODO: クロスドメイン参照(publicview→organization)。将来はイベント駆動で分離予定
-    private final OrganizationRepository organizationRepository;
-
-    // TODO: クロスドメイン参照(publicview→event)。将来はイベント駆動で分離予定
-    private final EventRepository eventRepository;
+    private final TeamService teamService;
+    private final OrganizationService organizationService;
+    private final EventPublicViewService eventPublicViewService;
+    private final SchedulePublicPeriodService schedulePublicPeriodService;
 
     // ────────────────────────────────────────────────────────────
     // チームスコープ
@@ -67,18 +63,12 @@ public class PublicEventQueryService {
      * @throws BusinessException チームが PUBLIC でないか public_events_enabled=false の場合
      */
     public Page<PublicEventResponse> getTeamEvents(Long teamId, Pageable pageable) {
-        // チームが PUBLIC か確認（PRIVATE / 不在 は 404 で隠蔽）
-        TeamEntity team = teamRepository.findPublicTeamById(teamId)
+        // PUBLIC かつ public_events_enabled=true を確認（PRIVATE / 不在 / フラグ無効は 404 で隠蔽）
+        PublicScopeRef scopeRef = teamService.findNameIfPublicEventsEnabled(teamId)
+                .map(name -> PublicScopeRef.ofTeam(teamId, name))
                 .orElseThrow(() -> new BusinessException(PublicViewErrorCode.PUBLIC_001));
-
-        // public_events_enabled フラグを確認（false / null の場合は 404 で隠蔽）
-        if (!Boolean.TRUE.equals(team.getPublicEventsEnabled())) {
-            throw new BusinessException(PublicViewErrorCode.PUBLIC_001);
-        }
-
-        PublicScopeRef scopeRef = PublicScopeRef.ofTeam(teamId, team.getName());
-        return eventRepository.findPublicByTeamId(teamId, pageable)
-                .map(event -> toResponse(event, scopeRef));
+        return toResponses(eventPublicViewService.findByTeam(teamId, pageable), scopeRef,
+                scheduleIds -> schedulePublicPeriodService.findTeamPeriods(teamId, scheduleIds));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -97,18 +87,12 @@ public class PublicEventQueryService {
      * @throws BusinessException 組織が PUBLIC でないか public_events_enabled=false の場合
      */
     public Page<PublicEventResponse> getOrganizationEvents(Long orgId, Pageable pageable) {
-        // 組織が PUBLIC か確認（PRIVATE / 不在 は 404 で隠蔽）
-        OrganizationEntity org = organizationRepository.findPublicOrganizationById(orgId)
+        // PUBLIC かつ public_events_enabled=true を確認（PRIVATE / 不在 / フラグ無効は 404 で隠蔽）
+        PublicScopeRef scopeRef = organizationService.findNameIfPublicEventsEnabled(orgId)
+                .map(name -> PublicScopeRef.ofOrganization(orgId, name))
                 .orElseThrow(() -> new BusinessException(PublicViewErrorCode.PUBLIC_001));
-
-        // public_events_enabled フラグを確認（false の場合は 404 で隠蔽）
-        if (!org.isPublicEventsEnabled()) {
-            throw new BusinessException(PublicViewErrorCode.PUBLIC_001);
-        }
-
-        PublicScopeRef scopeRef = PublicScopeRef.ofOrganization(orgId, org.getName());
-        return eventRepository.findPublicByOrganizationId(orgId, pageable)
-                .map(event -> toResponse(event, scopeRef));
+        return toResponses(eventPublicViewService.findByOrganization(orgId, pageable), scopeRef,
+                scheduleIds -> schedulePublicPeriodService.findOrganizationPeriods(orgId, scheduleIds));
     }
 
     // ────────────────────────────────────────────────────────────
@@ -116,23 +100,40 @@ public class PublicEventQueryService {
     // ────────────────────────────────────────────────────────────
 
     /**
-     * EventEntity を PublicEventResponse に変換する。
-     *
-     * <p>summary は 200 文字でトリミングする（パフォーマンス）。</p>
+     * 1ページ分のイベントを応答へ変換する。予定の日時は1件ずつ引かず、ページ分をまとめて1回だけ照会する。
      */
-    private PublicEventResponse toResponse(EventEntity event, PublicScopeRef scopeRef) {
+    private static Page<PublicEventResponse> toResponses(
+            Page<EventPublicView> events, PublicScopeRef scopeRef,
+            Function<Collection<Long>, Map<Long, SchedulePublicPeriod>> periodLookup) {
+        Map<Long, SchedulePublicPeriod> periods = periodLookup.apply(
+                events.stream().map(EventPublicView::scheduleId).filter(Objects::nonNull).distinct().toList());
+        return events.map(event -> toResponse(event, scopeRef,
+                event.scheduleId() == null ? null : periods.get(event.scheduleId())));
+    }
+
+    /**
+     * 応答へ変換する。summary は 200 文字でトリミングする（パフォーマンス）。
+     *
+     * @param period 公開してよい予定の日時。無い・公開できない場合は null（日時の3項目がすべて null になる）
+     */
+    private static PublicEventResponse toResponse(
+            EventPublicView event, PublicScopeRef scopeRef, SchedulePublicPeriod period) {
         return new PublicEventResponse(
-                event.getId(),
-                event.getSlug(),
-                event.getSubtitle(),
-                truncate(event.getSummary(), 200),
-                event.getStatus() != null ? event.getStatus().name() : null,
-                event.getVenueName(),
-                event.getVenueAddress(),
-                event.getMaxCapacity(),
-                event.getRegistrationCount(),
+                event.eventId(),
+                event.slug(),
+                event.title(),
+                event.subtitle(),
+                truncate(event.summary(), 200),
+                event.status(),
+                period == null ? null : period.startAt(),
+                period == null ? null : period.endAt(),
+                period == null ? null : period.allDay(),
+                event.venueName(),
+                event.venueAddress(),
+                event.maxCapacity(),
+                event.registrationCount(),
                 scopeRef,
-                toOffsetDateTime(event.getCreatedAt())
+                event.createdAt()
         );
     }
 
@@ -144,15 +145,5 @@ public class PublicEventQueryService {
             return null;
         }
         return s.length() <= max ? s : s.substring(0, max);
-    }
-
-    /**
-     * LocalDateTime を OffsetDateTime に変換する（システムデフォルトタイムゾーン使用）。
-     */
-    private static OffsetDateTime toOffsetDateTime(LocalDateTime ldt) {
-        if (ldt == null) {
-            return null;
-        }
-        return ldt.atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toOffsetDateTime();
     }
 }
