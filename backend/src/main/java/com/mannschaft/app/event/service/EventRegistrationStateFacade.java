@@ -1,8 +1,5 @@
 package com.mannschaft.app.event.service;
 
-import com.mannschaft.app.common.AccessControlService;
-import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
 import com.mannschaft.app.event.dto.RegistrationResponse;
 import lombok.RequiredArgsConstructor;
@@ -13,7 +10,6 @@ import org.springframework.stereotype.Service;
 public class EventRegistrationStateFacade {
 
     private final EventScopeAccessGuard accessGuard;
-    private final AccessControlService accessControlService;
     private final EventWriteFacade eventWrites;
     private final EventWriteTransaction writeTransaction;
     private final EventRegistrationService registrations;
@@ -33,7 +29,10 @@ public class EventRegistrationStateFacade {
         accessGuard.requireMemberByEventId(userId, eventId);
         eventWrites.requireLiveParent(scope);
         Long ownerId = registrations.findCancellableRegistrationOwner(eventId, registrationId);
-        requireOwnerOrAdmin(ownerId, userId, scope);
+        // ゲスト登録には利用者IDがないため、本人以外は既存のイベント管理者認可を通す。
+        if (ownerId == null || !ownerId.equals(userId)) {
+            accessGuard.requireAdminByEventId(userId, eventId);
+        }
         return writeTransaction.execute(scope, () -> registrations.cancelRegistration(eventId, registrationId, reason));
     }
 
@@ -42,17 +41,5 @@ public class EventRegistrationStateFacade {
         accessGuard.requireAdminByEventId(userId, eventId);
         eventWrites.requireLiveParent(scope);
         return scope;
-    }
-
-    /** ゲスト登録には利用者IDがないため、当該スコープの管理者またはシステム管理者のみ許可する。 */
-    private void requireOwnerOrAdmin(Long ownerId, Long actorUserId, ExpectedGeneration scope) {
-        if (ownerId != null && ownerId.equals(actorUserId)) {
-            return;
-        }
-        if (actorUserId != null && (accessControlService.isSystemAdmin(actorUserId)
-                || accessControlService.isAdminOrAbove(actorUserId, scope.id(), scope.kind().name()))) {
-            return;
-        }
-        throw new BusinessException(CommonErrorCode.COMMON_002);
     }
 }
