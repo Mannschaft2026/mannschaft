@@ -1,8 +1,10 @@
 package com.mannschaft.app.cms.service;
 
 import com.mannschaft.app.auth.service.UserStatusLookupService;
+import com.mannschaft.app.cms.CmsErrorCode;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.cms.dto.BlogPostResponse.BlogPostScopeDto;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.organization.service.OrganizationService;
 import com.mannschaft.app.team.service.TeamService;
 import lombok.RequiredArgsConstructor;
@@ -14,7 +16,7 @@ import java.util.Map;
 import java.util.Set;
 
 /**
- * ブログ記事応答のスコープにチーム・組織の slug を付与する。
+ * ブログのチーム・組織の slug と内部 ID を解決する。
  *
  * <p>チーム・組織ページの URL は slug が前提で、数値 ID の URL は 404 になる。FE が「マイチーム」一覧から slug を
  * 引くと、所属行の無い管理者（SYSTEM_ADMIN・親組織の管理者）やアーカイブ済み・一覧の件数上限を超えるチームで
@@ -38,6 +40,24 @@ public class BlogPostScopeSlugResolver {
     private final OrganizationService organizationService;
     /** 退会者の ID を外すための実在照会（CMP-261218-1621）。 */
     private final UserStatusLookupService userStatusLookupService;
+
+    static Long resolveTeamId(String idStr, TeamService teamService) {
+        try {
+            return Long.parseLong(idStr);
+        } catch (NumberFormatException e) {
+            return teamService.findIdBySlug(idStr)
+                    .orElseThrow(() -> new BusinessException(CmsErrorCode.TEAM_NOT_FOUND));
+        }
+    }
+
+    static Long resolveOrganizationId(String idStr, OrganizationService organizationService) {
+        try {
+            return Long.parseLong(idStr);
+        } catch (NumberFormatException e) {
+            return organizationService.findIdBySlug(idStr)
+                    .orElseThrow(() -> new BusinessException(CmsErrorCode.ORG_NOT_FOUND));
+        }
+    }
 
     /**
      * 1件の記事応答にスコープの slug を付与する。
