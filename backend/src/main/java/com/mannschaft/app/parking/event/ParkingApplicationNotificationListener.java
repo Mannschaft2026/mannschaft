@@ -7,10 +7,13 @@ import com.mannschaft.app.notification.NotificationType;
 import com.mannschaft.app.notification.service.NotificationHelper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.MessageSource;
 import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
+
+import java.util.List;
 
 @Slf4j
 @Component
@@ -18,6 +21,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 public class ParkingApplicationNotificationListener {
 
     private final NotificationHelper notificationHelper;
+    private final MessageSource messages;
 
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
             reason = "確定した駐車区画申請の結果を本人に知らせる。再生されない確定イベントのため常時配送する。")
@@ -29,16 +33,18 @@ public class ParkingApplicationNotificationListener {
             case REJECTED -> NotificationType.PARKING_APPLICATION_REJECTED;
             case LOTTERY_WON, LOTTERY_LOST -> NotificationType.PARKING_LOTTERY_RESULT;
         };
-        String title = switch (event.outcome()) {
-            case APPROVED -> "駐車区画の申請が承認されました";
-            case REJECTED -> "駐車区画の申請が却下されました";
-            case LOTTERY_WON -> "駐車区画の抽選に当選しました";
-            case LOTTERY_LOST -> "駐車区画の抽選に落選しました";
+        String titleKey = switch (event.outcome()) {
+            case APPROVED -> "notification.parking.approved.title";
+            case REJECTED -> "notification.parking.rejected.title";
+            case LOTTERY_WON -> "notification.parking.lotteryWon.title";
+            case LOTTERY_LOST -> "notification.parking.lotteryLost.title";
         };
         try {
-            notificationHelper.notify(event.userId(), type.name(), title, "駐車場の申請一覧で結果をご確認ください。",
-                    type.getSourceType(), event.applicationId(), NotificationScopeType.valueOf(event.scopeType()),
-                    event.scopeId(), null, event.actorId());
+            notificationHelper.notifyAllLocalized(List.of(event.userId()), type.name(), type.getSourceType(),
+                    event.applicationId(), NotificationScopeType.valueOf(event.scopeType()), event.scopeId(),
+                    null, event.actorId(), (userId, locale) -> new NotificationHelper.LocalizedMessage(
+                            messages.getMessage(titleKey, null, locale),
+                            messages.getMessage("notification.parking.result.body", null, locale)));
         } catch (RuntimeException e) {
             log.error("駐車区画申請の結果通知に失敗しました: applicationId={}, outcome={}",
                     event.applicationId(), event.outcome(), e);

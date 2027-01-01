@@ -71,7 +71,12 @@ public interface ParkingMapper {
     @Mapping(target = "space", ignore = true)
     @Mapping(target = "vehicle", ignore = true)
     @Mapping(target = "assignmentId", ignore = true)
-    ApplicationResponse toApplicationResponse(ParkingApplicationEntity entity);
+    @Mapping(target = "rejectionReason", source = "visibleReason")
+    ApplicationResponse toApplicationResponse(ParkingApplicationEntity entity, String visibleReason);
+
+    default ApplicationResponse toApplicationResponse(ParkingApplicationEntity entity) {
+        return entity == null ? null : toApplicationResponse(entity, entity.getRejectionReason());
+    }
 
     List<ApplicationResponse> toApplicationResponseList(List<ParkingApplicationEntity> entities);
 

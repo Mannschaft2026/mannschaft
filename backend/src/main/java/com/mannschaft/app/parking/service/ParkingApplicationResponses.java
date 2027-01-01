@@ -9,6 +9,8 @@ import com.mannschaft.app.parking.entity.RegisteredVehicleEntity;
 import com.mannschaft.app.parking.repository.ParkingSpaceRepository;
 import com.mannschaft.app.parking.repository.RegisteredVehicleRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.MessageSource;
+import org.springframework.context.i18n.LocaleContextHolder;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
@@ -22,10 +24,17 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 class ParkingApplicationResponses {
 
+    // 補助領域の1文字を予約する。手入力が一致しても、Java の500コード単位内なら
+    // MySQL の500文字列には同じマーカー1文字を足して格納できる。
+    private static final String MARKER = "\uDB80\uDC00";
+    static final String OTHER_APPROVED = MARKER + "otherApproved";
+    static final String LOTTERY_LOST = MARKER + "lotteryLost";
+
     private final ParkingMapper mapper;
     private final ParkingSpaceRepository spaces;
     private final RegisteredVehicleRepository vehicles;
     private final UserStatusLookupService users;
+    private final MessageSource messages;
 
     Function<ParkingApplicationEntity, ApplicationResponse> forApplications(
             List<ParkingApplicationEntity> applications, Map<Long, Long> assignmentIds) {
@@ -42,7 +51,7 @@ class ParkingApplicationResponses {
                 .stream().collect(Collectors.toMap(RegisteredVehicleEntity::getId, Function.identity()));
 
         return application -> {
-            ApplicationResponse response = mapper.toApplicationResponse(application);
+            ApplicationResponse response = toResponse(application);
             Long userId = application.getUserId();
             String name = names.get(userId);
             if (name != null) {
@@ -60,6 +69,38 @@ class ParkingApplicationResponses {
             }
             response.setAssignmentId(assignmentIds.get(application.getId()));
             return response;
+        };
+    }
+
+    static String storeManualReason(String reason) {
+        return internalReasonKey(reason) == null ? reason : MARKER + reason;
+    }
+
+    ApplicationResponse toResponse(ParkingApplicationEntity application) {
+        String reason = application.getRejectionReason();
+        String key = internalReasonKey(reason);
+        if (key == null) {
+            return mapper.toApplicationResponse(application);
+        }
+        String visibleReason = reason.startsWith(MARKER + MARKER)
+                ? reason.substring(MARKER.length())
+                : messages.getMessage("parking.application.rejection." + key, null, LocaleContextHolder.getLocale());
+        return mapper.toApplicationResponse(application, visibleReason);
+    }
+
+    private static String internalReasonKey(String reason) {
+        if (reason == null || !reason.startsWith(MARKER)) {
+            return null;
+        }
+        int offset = MARKER.length();
+        while (reason.startsWith(MARKER, offset)) {
+            offset += MARKER.length();
+        }
+        String token = MARKER + reason.substring(offset);
+        return switch (token) {
+            case OTHER_APPROVED -> "otherApproved";
+            case LOTTERY_LOST -> "lotteryLost";
+            default -> null;
         };
     }
 }
