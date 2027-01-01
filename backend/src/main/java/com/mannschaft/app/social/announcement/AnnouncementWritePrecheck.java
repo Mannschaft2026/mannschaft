@@ -22,6 +22,7 @@ public class AnnouncementWritePrecheck {
     private static final int MAX_PIN_COUNT = 5;
 
     private final AnnouncementFeedRepository feedRepository;
+    private final AnnouncementFeedQueryRepository feedQueryRepository;
     private final AnnouncementSourceResolver sourceResolver;
     private final AnnouncementManageAuthority manageAuthority;
 
@@ -37,7 +38,7 @@ public class AnnouncementWritePrecheck {
             throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_002);
         }
         if (!Boolean.TRUE.equals(entity.getIsPinned())
-                && feedRepository.countByScopeTypeAndScopeIdAndIsPinnedTrueAndSourceDeletedAtIsNull(
+                && feedQueryRepository.countEffectivePinned(
                         entity.getScopeType(), entity.getScopeId()) >= MAX_PIN_COUNT) {
             throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_004);
         }

@@ -9,6 +9,7 @@ import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.dto.CreateRecruitmentListingRequest;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingSummaryResponse;
+import com.mannschaft.app.recruitment.service.RecruitmentListingFacade;
 import com.mannschaft.app.recruitment.service.RecruitmentListingService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -39,6 +40,8 @@ public class OrganizationRecruitmentListingController {
     private final RecruitmentListingService listingService;
     /** 一覧の閲覧に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    /** 作成の認可（募集管理の門）を tx の外で行う Facade（CMP-261217-1436）。 */
+    private final RecruitmentListingFacade listingFacade;
 
     @GetMapping
     @Operation(summary = "組織募集枠一覧")
@@ -56,11 +59,12 @@ public class OrganizationRecruitmentListingController {
     }
 
     @PostMapping
-    @Operation(summary = "組織募集枠作成 (DRAFT で作成)")
+    @Operation(summary = "組織募集枠作成 (DRAFT で作成)",
+            description = "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能")
     public ResponseEntity<ApiResponse<RecruitmentListingResponse>> create(
             @PathVariable Long orgId,
             @Valid @RequestBody CreateRecruitmentListingRequest request) {
-        RecruitmentListingResponse response = listingService.create(
+        RecruitmentListingResponse response = listingFacade.create(
                 RecruitmentScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }

@@ -459,8 +459,8 @@ class TournamentServiceTest {
                     any(Collection.class),
                     eq(pageable)))
                     .willReturn(page);
-            given(mapper.toTournamentSummaryResponse(entity)).willReturn(null);
 
+            // CMP-261216-1827: 公開一覧は共有 DTO（mapper）ではなく公開専用 DTO へ写す
             Page<?> result = service.listPublicTournaments(ORG_ID, pageable);
 
             assertThat(result.getTotalElements()).isEqualTo(1);

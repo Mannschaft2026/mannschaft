@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-0809",
+  "scope": "app",
+  "implementation": {
+    "pr": 7003,
+    "sha": "9a033d79232a7af53eea60ee55fd5f1eb9162ce5"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "開発の遅延登録を維持して初期変換要求を削減",
+      "tests": [
+        {
+          "name": "開発の遅延登録を維持して初期変換要求を削減",
+          "evidence": "frontend/tests/unit/build/primevue-wrapper.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "開発・本番相当で初回と再表示を比較し操作・権限を確認",
+      "tests": [
+        {
+          "name": "開発・本番相当で初回と再表示を比較し操作・権限を確認",
+          "evidence": "docs/evidence/CMP-261230-0809.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52991763598
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0809.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0809.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0809.md"
+    }
+  },
+  "regressions": []
+}
