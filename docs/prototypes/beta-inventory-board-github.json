@@ -1,7 +1,7 @@
 {
   "schemaVersion": 1,
   "repository": "Mannschaft2026/mannschaft",
-  "synchronizedAt": "2027-01-01T02:39:32+00:00",
+  "synchronizedAt": "2027-01-01T10:30:06+00:00",
   "status": "synced",
   "error": null,
   "references": {
@@ -1588,8 +1588,8 @@
     ],
     "CMP-261017-1315": [],
     "CMP-261017-1604": [
-      3946,
-      3948
+      3954,
+      4253
     ],
     "CMP-261017-1629": [
       3952
@@ -5081,7 +5081,18 @@
       6245,
       6264,
       6265,
-      6277
+      6277,
+      6306,
+      6378,
+      6422,
+      6468,
+      6508,
+      6536,
+      6571,
+      6605,
+      6790,
+      6841,
+      7023
     ],
     "CMP-261224-1608": [
       6833
@@ -5477,10 +5488,17 @@
     "CMP-261226-1807": [
       6480
     ],
-    "CMP-261226-1827": [],
+    "CMP-261226-1827": [
+      6461,
+      6462,
+      6473
+    ],
     "CMP-261226-1915": [],
     "CMP-261226-1923": [],
-    "CMP-261226-1953": [],
+    "CMP-261226-1953": [
+      6477,
+      6517
+    ],
     "CMP-261225-2116": [],
     "CMP-261226-2138": [
       6313
@@ -5573,7 +5591,8 @@
       6519
     ],
     "CMP-261227-0023": [
-      6348
+      6348,
+      7040
     ],
     "CMP-261227-0406": [],
     "CMP-261227-0407": [],
@@ -5919,7 +5938,7 @@
     "CMP-261230-0127": [],
     "CMP-261230-0125": [],
     "CMP-261230-0809": [
-      6785
+      7003
     ],
     "CMP-261230-0814": [
       6864
@@ -5938,7 +5957,7 @@
       6951
     ],
     "CMP-261230-1333": [
-      6648
+      6931
     ],
     "CMP-261230-1411": [],
     "CMP-261230-1410": [],
@@ -6037,7 +6056,7 @@
     "CMP-261231-1915": [],
     "CMP-261231-1914": [],
     "CMP-261231-1932": [
-      7003
+      7064
     ],
     "CMP-261231-1326": [],
     "CMP-261231-1324": [],
@@ -6108,7 +6127,9 @@
     "CMP-270101-0913": [],
     "CMP-270101-0914": [],
     "CMP-270101-0921": [],
-    "CMP-270101-0924": [],
+    "CMP-270101-0924": [
+      7120
+    ],
     "CMP-270101-0930": [],
     "CMP-270101-0934": [],
     "CMP-270101-0931": [],
@@ -6117,6 +6138,48 @@
     "CMP-270101-0937": [],
     "CMP-270101-0936": [],
     "CMP-270101-0935": [],
+    "CMP-270101-0109": [],
+    "CMP-270101-0111": [],
+    "CMP-270101-0110": [],
+    "CMP-270101-0112": [],
+    "CMP-270101-0304": [],
+    "CMP-270101-0301": [],
+    "CMP-270101-0302": [],
+    "CMP-270101-0303": [],
+    "CMP-270101-0305": [],
+    "CMP-270101-0306": [],
+    "CMP-270101-0850": [
+      6841
+    ],
+    "CMP-270101-0853": [
+      6422
+    ],
+    "CMP-270101-0852": [
+      6841
+    ],
+    "CMP-270101-0851": [
+      6841
+    ],
+    "CMP-270101-0854": [
+      6571
+    ],
+    "CMP-270101-0855": [
+      6571
+    ],
+    "CMP-270101-0856": [
+      6306
+    ],
+    "CMP-270101-0857": [
+      6790
+    ],
+    "CMP-270101-0858": [
+      6790
+    ],
+    "CMP-270101-1011": [],
+    "CMP-270101-1010": [],
+    "CMP-270101-1152": [
+      7064
+    ],
     "CMP-003": [
       2284,
       2424,
@@ -15608,34 +15671,6 @@
         "source": "GraphQL statusCheckRollup"
       }
     },
-    "3946": {
-      "number": 3946,
-      "kind": "pull_request",
-      "state": "merged",
-      "title": "CMP-261017-0854 承認済み監査例外2件の期限を7日延長",
-      "url": "https://github.com/Mannschaft2026/mannschaft/pull/3946",
-      "updatedAt": "2026-10-17T06:14:45Z",
-      "ci": {
-        "status": "unavailable",
-        "reason": "終了済みPRのCIは同期対象外",
-        "checks": [],
-        "source": "GraphQL statusCheckRollup"
-      }
-    },
-    "3948": {
-      "number": 3948,
-      "kind": "pull_request",
-      "state": "merged",
-      "title": "台帳: node-forge監査例外の既知経路固定を事前登録",
-      "url": "https://github.com/Mannschaft2026/mannschaft/pull/3948",
-      "updatedAt": "2026-10-17T07:07:35Z",
-      "ci": {
-        "status": "unavailable",
-        "reason": "終了済みPRのCIは同期対象外",
-        "checks": [],
-        "source": "GraphQL statusCheckRollup"
-      }
-    },
     "3952": {
       "number": 3952,
       "kind": "pull_request",
@@ -15939,7 +15974,7 @@
       "state": "open",
       "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
       "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-      "updatedAt": "2027-01-01T02:19:18Z",
+      "updatedAt": "2027-01-01T09:56:21Z",
       "ci": null
     },
     "4023": {
@@ -26860,6 +26895,20 @@
         "source": "GraphQL statusCheckRollup"
       }
     },
+    "6306": {
+      "number": 6306,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "i18n: 安否確認・順番待ち・ダイレクトメールの画面を6言語化（CMP-260905-2214）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6306",
+      "updatedAt": "2026-12-25T09:38:56Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
     "6307": {
       "number": 6307,
       "kind": "pull_request",
@@ -27392,6 +27441,20 @@
         "source": "GraphQL statusCheckRollup"
       }
     },
+    "6422": {
+      "number": 6422,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "機能改善: イベント画面と部品を6言語で表示する（CMP-260905-2214）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6422",
+      "updatedAt": "2026-12-26T10:44:54Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
     "6423": {
       "number": 6423,
       "kind": "pull_request",
@@ -27518,6 +27581,34 @@
         "source": "GraphQL statusCheckRollup"
       }
     },
+    "6461": {
+      "number": 6461,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "台帳: 修繕計画の申し送りタブでの取得エラーを記録（CMP-261226-1915）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6461",
+      "updatedAt": "2026-12-26T14:13:57Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
+    "6462": {
+      "number": 6462,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "台帳: 修繕長期計画の表示不備を記録（CMP-261226-1923）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6462",
+      "updatedAt": "2026-12-26T14:16:02Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
     "6464": {
       "number": 6464,
       "kind": "pull_request",
@@ -27546,6 +27637,20 @@
         "source": "GraphQL statusCheckRollup"
       }
     },
+    "6473": {
+      "number": 6473,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "リファクタリング: APIクエリ生成と修繕計画のスコープ正規化を共通化（CMP-261226-1827）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6473",
+      "updatedAt": "2026-12-26T21:21:28Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
     "6476": {
       "number": 6476,
       "kind": "pull_request",
@@ -27553,6 +27658,20 @@
       "title": "修正: CMP-261226-2306 同じ人・スコープ・joined_at の在籍をテストで作らない番人と、残っていた再加入の2行目",
       "url": "https://github.com/Mannschaft2026/mannschaft/pull/6476",
       "updatedAt": "2026-12-28T06:35:57Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
+    "6477": {
+      "number": 6477,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "共通化: スコープURL、村のエラー、ランキング期間、予定年度（CMP-261226-1953）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6477",
+      "updatedAt": "2026-12-26T22:34:12Z",
       "ci": {
         "status": "unavailable",
         "reason": "終了済みPRのCIは同期対象外",
@@ -27770,6 +27889,20 @@
         "source": "GraphQL statusCheckRollup"
       }
     },
+    "6517": {
+      "number": 6517,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "共通化: 残り8か所のAPIクエリ生成（CMP-261226-1953）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6517",
+      "updatedAt": "2026-12-27T08:07:17Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
     "6519": {
       "number": 6519,
       "kind": "pull_request",
@@ -27804,6 +27937,20 @@
       "state": "merged",
       "title": "修正: 組織の加盟設定 GET の SYSTEM_ADMIN 短絡を撤去し、直接昇格を守る試験を足す（CMP-261020-1558）",
       "url": "https://github.com/Mannschaft2026/mannschaft/pull/6532",
+      "updatedAt": "2026-12-27T20:51:49Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
+    "6536": {
+      "number": 6536,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "国際化: チームと組織の詳細画面の部品を6言語化（CMP-260905-2214）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6536",
       "updatedAt": "2026-12-27T20:51:49Z",
       "ci": {
         "status": "unavailable",
@@ -27938,6 +28085,20 @@
         "source": "GraphQL statusCheckRollup"
       }
     },
+    "6571": {
+      "number": 6571,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "改善: 連絡先まわりの画面を6言語で表示できるようにする（CMP-260905-2214）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6571",
+      "updatedAt": "2026-12-28T04:01:58Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
     "6572": {
       "number": 6572,
       "kind": "pull_request",
@@ -28001,6 +28162,20 @@
       "title": "修正: 下書きのまま削除したアンケートの専用掲示板スレッドを全員から隠す（CMP-261228-0814）",
       "url": "https://github.com/Mannschaft2026/mannschaft/pull/6596",
       "updatedAt": "2026-12-29T10:49:21Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
+    "6605": {
+      "number": 6605,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "i18n: 掲示板・回覧・電子印鑑の部品を6言語化（CMP-260905-2214）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6605",
+      "updatedAt": "2026-12-29T03:41:28Z",
       "ci": {
         "status": "unavailable",
         "reason": "終了済みPRのCIは同期対象外",
@@ -28785,12 +28960,13 @@
     "6779": {
       "number": 6779,
       "kind": "pull_request",
-      "state": "open",
+      "state": "merged",
       "title": "試験: UTCからの起動でShedLock構成時のMySQL初回接続直前のゾーンを検査（CMP-261123-1335）",
       "url": "https://github.com/Mannschaft2026/mannschaft/pull/6779",
-      "updatedAt": "2026-12-29T04:38:21Z",
+      "updatedAt": "2027-01-01T04:55:25Z",
       "ci": {
-        "status": "success",
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
         "checks": [],
         "source": "GraphQL statusCheckRollup"
       }
@@ -28844,6 +29020,20 @@
       "title": "サービス履歴: 本人に記録を見せる設定を画面から切り替えられるようにする（CMP-261226-1955）",
       "url": "https://github.com/Mannschaft2026/mannschaft/pull/6789",
       "updatedAt": "2026-12-29T18:17:46Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
+    "6790": {
+      "number": 6790,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "改善: 都道府県名・履歴書・個人時間割・修繕計画などの直書き文言を6言語化（CMP-260905-2214）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6790",
+      "updatedAt": "2026-12-29T19:37:51Z",
       "ci": {
         "status": "unavailable",
         "reason": "終了済みPRのCIは同期対象外",
@@ -29140,6 +29330,20 @@
         "source": "GraphQL statusCheckRollup"
       }
     },
+    "6841": {
+      "number": 6841,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "修正: タイムラインの動画添付が必ず失敗する不具合と、残る直書き文言6ファイルを直す（CMP-260905-2214）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6841",
+      "updatedAt": "2026-12-30T11:47:41Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
     "6850": {
       "number": 6850,
       "kind": "pull_request",
@@ -29333,6 +29537,20 @@
       "title": "CMP-261012-2340 段1: @Transactional の自己呼び出しの横断調査",
       "url": "https://github.com/Mannschaft2026/mannschaft/pull/6929",
       "updatedAt": "2026-12-30T14:14:03Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
+    "6931": {
+      "number": 6931,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "ビルド: Nitroの依存解決時のファイル上限超過を防ぐ（CMP-261230-1333）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/6931",
+      "updatedAt": "2026-12-30T15:28:11Z",
       "ci": {
         "status": "unavailable",
         "reason": "終了済みPRのCIは同期対象外",
@@ -29651,6 +29869,20 @@
         "source": "GraphQL statusCheckRollup"
       }
     },
+    "7023": {
+      "number": 7023,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "i18n: 委員会の詳細画面に残る直書き3か所を6言語にする（CMP-260905-2214）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/7023",
+      "updatedAt": "2026-12-31T14:56:45Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
     "7039": {
       "number": 7039,
       "kind": "pull_request",
@@ -29658,6 +29890,20 @@
       "title": "修正: PC の通知一覧で本文を省略せず全文を折り返す（CMP-261231-2018）",
       "url": "https://github.com/Mannschaft2026/mannschaft/pull/7039",
       "updatedAt": "2026-12-31T20:50:33Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
+    "7040": {
+      "number": 7040,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "修正: サービス履歴サマリーの months を 1〜24 に制限し、範囲外を 400 にする（CMP-261227-0023）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/7040",
+      "updatedAt": "2027-01-01T01:10:00Z",
       "ci": {
         "status": "unavailable",
         "reason": "終了済みPRのCIは同期対象外",
@@ -29724,6 +29970,20 @@
         "source": "GraphQL statusCheckRollup"
       }
     },
+    "7064": {
+      "number": 7064,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "高速化: 初回の翻訳辞書をまとめて登録し書き込み負荷を削減（CMP-261231-1932）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/7064",
+      "updatedAt": "2026-12-31T20:59:03Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
     "7069": {
       "number": 7069,
       "kind": "pull_request",
@@ -29731,6 +29991,20 @@
       "title": "修正: ブログの編集中に未保存や送信中のまま離れるとき確認を出す（CMP-261231-0025）",
       "url": "https://github.com/Mannschaft2026/mannschaft/pull/7069",
       "updatedAt": "2026-12-31T21:01:04Z",
+      "ci": {
+        "status": "unavailable",
+        "reason": "終了済みPRのCIは同期対象外",
+        "checks": [],
+        "source": "GraphQL statusCheckRollup"
+      }
+    },
+    "7120": {
+      "number": 7120,
+      "kind": "pull_request",
+      "state": "merged",
+      "title": "棚卸しボードの全体検査と累積記録の再生成を復旧（CMP-270101-0924）",
+      "url": "https://github.com/Mannschaft2026/mannschaft/pull/7120",
+      "updatedAt": "2027-01-01T10:27:03Z",
       "ci": {
         "status": "unavailable",
         "reason": "終了済みPRのCIは同期対象外",
