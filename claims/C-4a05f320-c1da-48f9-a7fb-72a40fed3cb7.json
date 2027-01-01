@@ -1,0 +1,11 @@
+{
+  "id": "C-4a05f320-c1da-48f9-a7fb-72a40fed3cb7",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "docs/features/F12.6_landing_era_themes.md"
+  ],
+  "summary": "設計書のキー一覧を実装に合わせる",
+  "claimedAt": "2027-01-01T01:19:48.841Z",
+  "reviewAt": "2027-01-02T01:19:48.841Z"
+}
