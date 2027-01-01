@@ -85,8 +85,7 @@ class FlywayExistingDataChatUnreadCutoverMigrationTest {
             assertThat(number(statement, "SELECT COUNT(*) FROM chat_unread_cutover"))
                     .as("migration 再適用でも切替を自動実行しない").isZero();
             assertThat(number(statement, "SELECT unread_count FROM chat_channel_members WHERE id=980001")).isEqualTo(5);
-            assertThat(statement.executeUpdate("INSERT INTO chat_unread_cutover(id,legacy_message_id_limit) VALUES(1,980001)"))
-                    .as("排出後の境界を専用DB内で一度だけ確定").isEqualTo(1);
+            activateWithPreexistingLegacySnapshot(statement);
             assertMessageSequenceUniqueness(statement);
             assertActiveWriterFence(statement);
             rejected(statement, "INSERT INTO chat_unread_cutover(id,legacy_message_id_limit) VALUES(2,999999)", "HY000");
@@ -126,6 +125,34 @@ class FlywayExistingDataChatUnreadCutoverMigrationTest {
                 .as("切替前の旧カウンター更新を維持").isEqualTo(1);
         assertThat(statement.executeUpdate("UPDATE chat_channel_members SET unread_count=0,last_read_at=NOW() WHERE id=980002"))
                 .as("切替前の旧既読リセットも許可").isEqualTo(1);
+    }
+
+    /** 古いRR snapshotが切替行を見なくても、triggerのcurrent readは確定済みmarkerを見て拒否する。 */
+    private static void activateWithPreexistingLegacySnapshot(Statement markerWriter) throws SQLException {
+        try (Connection legacyWriter = connect()) {
+            legacyWriter.setTransactionIsolation(Connection.TRANSACTION_REPEATABLE_READ);
+            legacyWriter.setAutoCommit(false);
+            try (Statement oldStatement = legacyWriter.createStatement()) {
+                assertThat(number(oldStatement, "SELECT COUNT(*) FROM chat_unread_cutover"))
+                        .as("旧writerは別接続で切替前の空状態をconsistent readし、RR snapshotを固定").isZero();
+                assertThat(number(oldStatement, "SELECT unread_count FROM chat_channel_members WHERE id=980001"))
+                        .as("旧writerの事前snapshotでも保存カウンター5").isEqualTo(5);
+                assertThat(markerWriter.getConnection().getAutoCommit())
+                        .as("markerは別接続のautocommitで確定させる").isTrue();
+                assertThat(markerWriter.executeUpdate("INSERT INTO chat_unread_cutover(id,legacy_message_id_limit) VALUES(1,980001)"))
+                        .as("他接続でmarkerをコミット").isEqualTo(1);
+                assertThat(number(oldStatement, "SELECT COUNT(*) FROM chat_unread_cutover"))
+                        .as("同じ旧writerのconsistent readは引き続きmarkerを見ない").isZero();
+                oldStatement.setQueryTimeout(10);
+                rejected(oldStatement, "UPDATE chat_channel_members SET unread_count=unread_count+1 WHERE id=980001", "45000");
+            } finally {
+                legacyWriter.rollback();
+            }
+        }
+        assertThat(number(markerWriter, "SELECT unread_count FROM chat_channel_members WHERE id=980001"))
+                .as("旧writerの拒否とrollback後も凍結前の上限5を保持").isEqualTo(5);
+        assertThat(number(markerWriter, "SELECT legacy_message_id_limit FROM chat_unread_cutover WHERE id=1"))
+                .as("旧writerのrollbackは他接続で確定したmarkerを取り消さない").isEqualTo(980001);
     }
 
     private static void assertMessageSequenceUniqueness(Statement statement) throws SQLException {
