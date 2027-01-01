@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { useForm } from 'vee-validate'
 import { z } from 'zod'
 import { parseApiError } from '~/utils/apiError'
@@ -50,7 +51,7 @@ const props = withDefaults(defineProps<Props>(), {
 })
 const emit = defineEmits<Emits>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const api = useShiftBudgetApi()
 
 const isEdit = computed(() => props.allocation !== null && props.allocation !== undefined)
@@ -458,7 +459,7 @@ const onSubmit = handleSubmit((values) => {
           <label for="allocation-fiscal-year" class="mb-1 block text-sm font-medium">{{ t('shiftBudget.allocation.fiscalYear') }} *</label>
           <select id="allocation-fiscal-year" v-model="createForm.fiscal_year_id" class="w-full rounded border p-2" :disabled="fiscalLoading || fiscalError || fiscalForbidden" :aria-invalid="!!errorOf('fiscal_year_id')" data-testid="allocation-fiscal-year" @change="selectFiscalYear">
             <option :value="0">{{ t('shiftBudget.allocation.form.selectPlaceholder') }}</option>
-            <option v-for="year in fiscalYears" :key="year.id" :value="year.id">{{ year.name }} ({{ year.startDate }} - {{ year.endDate }}){{ year.status ? ` ${t(`shiftBudget.allocation.fiscalYearStatus.${year.status}`)}` : '' }}</option>
+            <option v-for="year in fiscalYears" :key="year.id" :value="year.id">{{ year.name }} ({{ formatNumericLocalDate(year.startDate, locale) }} - {{ formatNumericLocalDate(year.endDate, locale) }}){{ year.status ? ` ${t(`shiftBudget.allocation.fiscalYearStatus.${year.status}`)}` : '' }}</option>
           </select>
           <p v-if="fiscalForbidden" class="mt-1 text-sm text-red-600">{{ t('loadErrorState.states.forbidden.message') }}</p>
           <p v-else-if="fiscalError" class="mt-1 text-sm text-red-600">{{ t('shiftBudget.allocation.form.optionsError') }} <button type="button" class="underline" @click="loadFiscalYears">{{ t('shiftBudget.allocation.form.retryOptions') }}</button></p>

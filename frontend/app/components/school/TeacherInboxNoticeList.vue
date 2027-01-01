@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { FamilyAttendanceNoticeResponse, FamilyNoticeStatus } from '~/types/school'
 
 defineProps<{
@@ -12,7 +13,7 @@ const emit = defineEmits<{
   apply: [noticeId: number]
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 function noticeTypeLabel(type: string): string {
   return t(`school.familyNotice.noticeType.${type}`)
@@ -70,7 +71,7 @@ function statusClass(status: FamilyNoticeStatus): string {
             </span>
           </div>
           <span class="text-xs text-surface-400">
-            {{ record.attendanceDate }}
+            {{ formatNumericLocalDate(record.attendanceDate, locale) }}
           </span>
         </div>
 
