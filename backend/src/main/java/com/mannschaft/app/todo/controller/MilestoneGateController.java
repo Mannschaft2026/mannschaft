@@ -1,23 +1,18 @@
 package com.mannschaft.app.todo.controller;
 
-import com.mannschaft.app.common.AccessControlService;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
-import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
 import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
-import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.CompletionModeRequest;
 import com.mannschaft.app.todo.dto.ForceUnlockRequest;
 import com.mannschaft.app.todo.dto.GatesSummaryResponse;
 import com.mannschaft.app.todo.dto.MilestoneResponse;
 import com.mannschaft.app.todo.dto.ReorderTodosRequest;
-import com.mannschaft.app.todo.entity.ProjectEntity;
-import com.mannschaft.app.todo.repository.ProjectRepository;
+import com.mannschaft.app.todo.policy.ProjectAction;
 import com.mannschaft.app.todo.security.ProjectAccessGuard;
 import com.mannschaft.app.todo.service.MilestoneGateService;
 import com.mannschaft.app.todo.service.ProjectService;
@@ -50,19 +45,11 @@ import java.util.function.Supplier;
  * </ul>
  * 個人スコープは {@code /api/v1/users/me/projects/{projectId}/...} の対応パスでも利用可能。</p>
  *
- * <p><b>認可</b>（IDOR/BOLA 対策）: いずれの EP も、まず対象プロジェクトを取得して
- * <b>entity 由来のスコープ</b>が path のスコープと一致することを照合し、不一致は 404
- * （{@link TodoErrorCode#PROJECT_NOT_FOUND}）で存在を秘匿する。リクエストのスコープ ID を
- * そのまま信頼しない。</p>
- * <ul>
- *   <li><b>チームスコープ</b>: {@code validateTeamProjectAccess} が scope 束縛 + メンバーシップを検証し、
- *       完了モード切替・ゲート初期化・並び替えは ADMIN/DEPUTY_ADMIN、強制アンロックは ADMIN のみに限定する。</li>
- *   <li><b>個人スコープ</b>: {@link ProjectAccessGuard#validatePersonalProjectAccess} に一元化し、
- *       プロジェクト所有者本人のみに限定する（他ユーザーのプロジェクト ID は 404）。</li>
- * </ul>
+ * <p><b>認可</b>: いずれの EP も、先頭で {@link ProjectAccessGuard#authorize} へ操作の名前だけを渡す。
+ * 誰に許すか・どう断るかは {@code docs/security/project_access_policy_design.md} の表に従い、ここでは照合しない。</p>
  * <p>マイルストーンがプロジェクトに属することは {@code ProjectService} /
- * {@code MilestoneGateService} 側で併せて検証する（別プロジェクトのものは 404）。
- * 契約は {@code TodoPersonalScopeContractIT} / {@code MilestoneGateScopeContractIT} で固定する。</p>
+ * {@code MilestoneGateService} 側で検証する（別プロジェクトのものは 404）。
+ * 契約は {@code ProjectAccessPolicyMatrixIT} / {@code MilestoneGateScopeContractIT} で固定する。</p>
  */
 @Slf4j
 @RestController
@@ -72,9 +59,6 @@ public class MilestoneGateController {
 
     private final ProjectService projectService;
     private final MilestoneGateService milestoneGateService;
-    private final ProjectRepository projectRepository;
-    private final AccessControlService accessControlService;
-    private final ScopeContentAccessGate scopeContentAccessGate;
     private final ProjectAccessGuard projectAccessGuard;
     private final TodoWriteLifecycleService writeLifecycleService;
     private final ScopeLifecycleLockService scopeLifecycleLockService;
@@ -92,7 +76,7 @@ public class MilestoneGateController {
             @PathVariable Long teamId,
             @PathVariable Long projectId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        validateTeamProjectAccess(userId, teamId, projectId, /* requireAdmin */ false, /* adminOnly */ false);
+        projectAccessGuard.authorize(ProjectAction.VIEW, projectId, TodoScopeType.TEAM, teamId, userId);
         return ResponseEntity.ok(projectService.getGatesSummary(projectId));
     }
 
@@ -108,7 +92,7 @@ public class MilestoneGateController {
             @Valid @RequestBody CompletionModeRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         TodoMutationScope scope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, teamId);
-        validateTeamProjectAccess(userId, teamId, projectId, /* requireAdmin */ true, /* adminOnly */ false);
+        projectAccessGuard.authorize(ProjectAction.CONFIGURE_GATE, projectId, TodoScopeType.TEAM, teamId, userId);
         return ResponseEntity.ok(saveTeamGate(scope,
                 () -> projectService.changeMilestoneCompletionMode(projectId, milestoneId, request.completionMode())));
     }
@@ -125,7 +109,7 @@ public class MilestoneGateController {
             @Valid @RequestBody ForceUnlockRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         TodoMutationScope scope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, teamId);
-        validateTeamProjectAccess(userId, teamId, projectId, /* requireAdmin */ true, /* adminOnly */ true);
+        projectAccessGuard.authorize(ProjectAction.FORCE_UNLOCK, projectId, TodoScopeType.TEAM, teamId, userId);
         // F10.3 監査ログ実装時に MILESTONE_FORCE_UNLOCKED を記録する（現状は MilestoneGateService 内のログで代替）
         saveTeamGate(scope, () -> {
             milestoneGateService.forceUnlock(projectId, milestoneId, userId, request.reason());
@@ -145,7 +129,7 @@ public class MilestoneGateController {
             @PathVariable Long milestoneId) {
         Long userId = SecurityUtils.getCurrentUserId();
         TodoMutationScope scope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, teamId);
-        validateTeamProjectAccess(userId, teamId, projectId, /* requireAdmin */ true, /* adminOnly */ false);
+        projectAccessGuard.authorize(ProjectAction.CONFIGURE_GATE, projectId, TodoScopeType.TEAM, teamId, userId);
         saveTeamGate(scope, () -> {
             milestoneGateService.initializeGate(projectId, milestoneId);
             return null;
@@ -165,7 +149,7 @@ public class MilestoneGateController {
             @Valid @RequestBody ReorderTodosRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         TodoMutationScope scope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, teamId);
-        validateTeamProjectAccess(userId, teamId, projectId, /* requireAdmin */ true, /* adminOnly */ false);
+        projectAccessGuard.authorize(ProjectAction.CONFIGURE_GATE, projectId, TodoScopeType.TEAM, teamId, userId);
         saveTeamGate(scope, () -> {
             projectService.reorderTodosInMilestone(projectId, milestoneId, request.todoIds());
             return null;
@@ -185,12 +169,12 @@ public class MilestoneGateController {
     public ResponseEntity<ApiResponse<GatesSummaryResponse>> getPersonalGatesSummary(
             @PathVariable Long projectId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        projectAccessGuard.validatePersonalProjectAccess(userId, projectId);
+        projectAccessGuard.authorize(ProjectAction.VIEW, projectId, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.ok(projectService.getGatesSummary(projectId));
     }
 
     /**
-     * 個人マイルストーンの完了モードを変更する（作成者本人）。
+     * 個人マイルストーンの完了モードを変更する（持ち主本人）。
      */
     @PatchMapping("/api/v1/users/me/projects/{projectId}/milestones/{milestoneId}/completion-mode")
     @Operation(summary = "完了モード切替（個人）")
@@ -199,13 +183,13 @@ public class MilestoneGateController {
             @PathVariable Long milestoneId,
             @Valid @RequestBody CompletionModeRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        projectAccessGuard.validatePersonalProjectAccess(userId, projectId);
+        projectAccessGuard.authorize(ProjectAction.CONFIGURE_GATE, projectId, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.ok(projectService.changeMilestoneCompletionMode(
                 projectId, milestoneId, request.completionMode()));
     }
 
     /**
-     * 個人マイルストーンを強制アンロックする（プロジェクト作成者本人のみ）。
+     * 個人マイルストーンを強制アンロックする（持ち主本人）。
      */
     @PatchMapping("/api/v1/users/me/projects/{projectId}/milestones/{milestoneId}/force-unlock")
     @Operation(summary = "強制アンロック（個人）")
@@ -214,13 +198,13 @@ public class MilestoneGateController {
             @PathVariable Long milestoneId,
             @Valid @RequestBody ForceUnlockRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        projectAccessGuard.validatePersonalProjectAccess(userId, projectId);
+        projectAccessGuard.authorize(ProjectAction.FORCE_UNLOCK, projectId, TodoScopeType.PERSONAL, userId, userId);
         milestoneGateService.forceUnlock(projectId, milestoneId, userId, request.reason());
         return ResponseEntity.ok().build();
     }
 
     /**
-     * 個人マイルストーンのゲートを初期化する（作成者本人）。
+     * 個人マイルストーンのゲートを初期化する（持ち主本人）。
      */
     @PatchMapping("/api/v1/users/me/projects/{projectId}/milestones/{milestoneId}/initialize-gate")
     @Operation(summary = "ゲート初期化（個人）")
@@ -228,13 +212,13 @@ public class MilestoneGateController {
             @PathVariable Long projectId,
             @PathVariable Long milestoneId) {
         Long userId = SecurityUtils.getCurrentUserId();
-        projectAccessGuard.validatePersonalProjectAccess(userId, projectId);
+        projectAccessGuard.authorize(ProjectAction.CONFIGURE_GATE, projectId, TodoScopeType.PERSONAL, userId, userId);
         milestoneGateService.initializeGate(projectId, milestoneId);
         return ResponseEntity.ok().build();
     }
 
     /**
-     * 個人マイルストーン内の TODO 並び替え（作成者本人）。
+     * 個人マイルストーン内の TODO 並び替え（持ち主本人）。
      */
     @PatchMapping("/api/v1/users/me/projects/{projectId}/milestones/{milestoneId}/todos/reorder")
     @Operation(summary = "マイルストーン内 TODO 並び替え（個人）")
@@ -243,7 +227,7 @@ public class MilestoneGateController {
             @PathVariable Long milestoneId,
             @Valid @RequestBody ReorderTodosRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        projectAccessGuard.validatePersonalProjectAccess(userId, projectId);
+        projectAccessGuard.authorize(ProjectAction.CONFIGURE_GATE, projectId, TodoScopeType.PERSONAL, userId, userId);
         projectService.reorderTodosInMilestone(projectId, milestoneId, request.todoIds());
         return ResponseEntity.ok().build();
     }
@@ -258,38 +242,4 @@ public class MilestoneGateController {
                 new ExpectedGeneration(ScopeLifecycleKind.TEAM, scope.scopeId(), scope.generation(), scope.rejectionCode()),
                 operation);
     }
-
-    /**
-     * チームプロジェクトへのアクセスを検証する（IDOR 三重検証）。
-     *
-     * @param userId        現在ユーザー ID
-     * @param teamId        パス上のチーム ID
-     * @param projectId     パス上のプロジェクト ID
-     * @param requireAdmin  true の場合 ADMIN / DEPUTY_ADMIN のいずれかを要求
-     * @param adminOnly     true の場合 ADMIN のみ許可（DEPUTY_ADMIN も不可）
-     */
-    private void validateTeamProjectAccess(Long userId, Long teamId, Long projectId,
-                                            boolean requireAdmin, boolean adminOnly) {
-        // プロジェクトが存在し、チームスコープ・スコープ ID が一致することを検証
-        ProjectEntity project = projectRepository.findByIdAndDeletedAtIsNull(projectId)
-                .orElseThrow(() -> new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND));
-        if (project.getScopeType() != TodoScopeType.TEAM || !project.getScopeId().equals(teamId)) {
-            // IDOR 防御: 他スコープ ID を推測して叩くケースを NOT_FOUND にまとめる
-            throw new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND);
-        }
-
-        // メンバーシップ検証
-        scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
-
-        if (adminOnly) {
-            if (!accessControlService.isAdmin(userId, teamId, "TEAM")) {
-                throw new BusinessException(CommonErrorCode.COMMON_002);
-            }
-        } else if (requireAdmin) {
-            accessControlService.checkAdminOrAbove(userId, teamId, "TEAM");
-        }
-    }
-
-    // 個人プロジェクトの所有権検証は {@link ProjectAccessGuard#validatePersonalProjectAccess} に一元化した
-    // （同一ロジックの重複実装を廃し、todo ドメインの認可ガードへ寄せた）。
 }

@@ -22,6 +22,7 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -305,7 +306,7 @@ class ChatFolderServiceTest {
             given(dashboardMapper.toFolderResponse(eq(folder), any())).willReturn(createFolderResponse(FOLDER_ID, "仕事"));
 
             // When
-            ChatFolderResponse result = chatFolderService.assignItem(USER_ID, FOLDER_ID, request);
+            ChatFolderResponse result = chatFolderService.assignItem(USER_ID, FOLDER_ID, request, Set.of());
 
             // Then
             assertThat(result).isNotNull();
@@ -332,7 +333,7 @@ class ChatFolderServiceTest {
             given(dashboardMapper.toFolderResponse(eq(folder), any())).willReturn(createFolderResponse(FOLDER_ID, "仕事"));
 
             // When
-            chatFolderService.assignItem(USER_ID, FOLDER_ID, request);
+            chatFolderService.assignItem(USER_ID, FOLDER_ID, request, Set.of());
 
             // Then
             verify(folderItemRepository).deleteByFolderOwnerAndItemTypeAndItemId(USER_ID, FolderItemType.DM_CHANNEL, ITEM_ID);
@@ -348,10 +349,27 @@ class ChatFolderServiceTest {
             given(folderRepository.findByIdAndUserId(FOLDER_ID, USER_ID)).willReturn(Optional.of(folder));
 
             // When / Then
-            assertThatThrownBy(() -> chatFolderService.assignItem(USER_ID, FOLDER_ID, request))
+            assertThatThrownBy(() -> chatFolderService.assignItem(USER_ID, FOLDER_ID, request, Set.of()))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("DASHBOARD_010"));
+        }
+
+        @Test
+        @DisplayName("異常系: 関係の無い利用者の CONTACT は DASHBOARD_016 で、既存の行を消さない")
+        void assignItem_関係の無い連絡先_DASHBOARD016例外() {
+            // Given
+            ChatContactFolderEntity folder = createFolder(USER_ID, "仕事", 0);
+            AssignFolderItemRequest request = new AssignFolderItemRequest("contact", ITEM_ID);
+            given(folderRepository.findByIdAndUserId(FOLDER_ID, USER_ID)).willReturn(Optional.of(folder));
+
+            // When / Then
+            assertThatThrownBy(() -> chatFolderService.assignItem(USER_ID, FOLDER_ID, request, Set.of(ITEM_ID + 1)))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("DASHBOARD_016"));
+            verify(folderItemRepository, never()).deleteByFolderOwnerAndItemTypeAndItemId(any(), any(), any());
+            verify(folderItemRepository, never()).save(any());
         }
     }
 
@@ -364,7 +382,7 @@ class ChatFolderServiceTest {
     class RemoveItem {
 
         @Test
-        @DisplayName("正常系: アイテムがフォルダから外される")
+        @DisplayName("正常系: 自分のフォルダの行が外される")
         void removeItem_正常_アイテム解除() {
             // Given
             ChatContactFolderItemEntity item = ChatContactFolderItemEntity.builder()
@@ -372,30 +390,29 @@ class ChatFolderServiceTest {
                     .itemType(FolderItemType.DM_CHANNEL)
                     .itemId(ITEM_ID)
                     .build();
-            ChatContactFolderEntity folder = createFolder(USER_ID, "仕事", 0);
-            given(folderItemRepository.findByItemTypeAndItemId(FolderItemType.DM_CHANNEL, ITEM_ID))
+            given(folderItemRepository.findByFolderOwnerAndItemTypeAndItemId(USER_ID, FolderItemType.DM_CHANNEL, ITEM_ID))
                     .willReturn(Optional.of(item));
-            given(folderRepository.findByIdAndUserId(FOLDER_ID, USER_ID)).willReturn(Optional.of(folder));
 
             // When
             chatFolderService.removeItem(USER_ID, "DM_CHANNEL", ITEM_ID);
 
             // Then
-            verify(folderItemRepository).deleteByItemTypeAndItemId(FolderItemType.DM_CHANNEL, ITEM_ID);
+            verify(folderItemRepository)
+                    .deleteByFolderOwnerAndItemTypeAndItemId(USER_ID, FolderItemType.DM_CHANNEL, ITEM_ID);
         }
 
         @Test
-        @DisplayName("正常系: アイテムが存在しない場合は何もしない")
+        @DisplayName("正常系: 自分のフォルダに行が無ければ何もしない（他人の登録は見ない）")
         void removeItem_アイテム不在_何もしない() {
             // Given
-            given(folderItemRepository.findByItemTypeAndItemId(FolderItemType.CONTACT, ITEM_ID))
+            given(folderItemRepository.findByFolderOwnerAndItemTypeAndItemId(USER_ID, FolderItemType.CONTACT, ITEM_ID))
                     .willReturn(Optional.empty());
 
             // When
             chatFolderService.removeItem(USER_ID, "CONTACT", ITEM_ID);
 
             // Then
-            verify(folderItemRepository, never()).deleteByItemTypeAndItemId(any(), any());
+            verify(folderItemRepository, never()).deleteByFolderOwnerAndItemTypeAndItemId(any(), any(), any());
         }
 
         @Test
@@ -436,7 +453,7 @@ class ChatFolderServiceTest {
                     .willAnswer(inv -> inv.getArgument(0));
 
             // When
-            BulkAssignResultResponse result = chatFolderService.bulkAssignItems(USER_ID, FOLDER_ID, request);
+            BulkAssignResultResponse result = chatFolderService.bulkAssignItems(USER_ID, FOLDER_ID, request, Set.of(2L));
 
             // Then
             assertThat(result.getAssignedCount()).isEqualTo(2);
@@ -462,7 +479,7 @@ class ChatFolderServiceTest {
                     .willAnswer(inv -> inv.getArgument(0));
 
             // When
-            BulkAssignResultResponse result = chatFolderService.bulkAssignItems(USER_ID, FOLDER_ID, request);
+            BulkAssignResultResponse result = chatFolderService.bulkAssignItems(USER_ID, FOLDER_ID, request, Set.of());
 
             // Then
             assertThat(result.getAssignedCount()).isEqualTo(1);
@@ -480,7 +497,7 @@ class ChatFolderServiceTest {
                     List.of(new AssignFolderItemRequest("DM_CHANNEL", 1L)));
 
             // When / Then
-            assertThatThrownBy(() -> chatFolderService.bulkAssignItems(USER_ID, FOLDER_ID, request))
+            assertThatThrownBy(() -> chatFolderService.bulkAssignItems(USER_ID, FOLDER_ID, request, Set.of()))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("DASHBOARD_006"));

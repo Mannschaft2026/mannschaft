@@ -586,6 +586,34 @@ class ScheduleMinViewRoleContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // CMP-261230-0440 AC-9: 単体 GET は作成者のユーザー ID を返す
+    // ═════════════════════════════════════════════════════════════════════
+
+    // 番人 ContextOverrideCensusGuardTest の凍結スナップショットに新しい @Nested の行を足さないよう、外側のクラス直下に置く。
+
+    @Test
+    @DisplayName("チーム予定の単体GETは閲覧者ではなく作成者のユーザー ID を createdBy に返す")
+    void チーム予定の単体GETはcreatedByに作成者IDを返す() throws Exception {
+        Long scheduleId = saveTeamSchedule(ScheduleVisibility.MEMBERS_ONLY, MinViewRole.MEMBER_PLUS);
+
+        setAuthentication(teamMemberId);
+        mockMvc.perform(get("/api/v1/teams/{slug}/schedules/{id}", teamSlug, scheduleId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.createdBy").value(teamDeputyId));
+    }
+
+    @Test
+    @DisplayName("組織予定の単体GETは作成者 MEMBER 本人に自分のユーザー ID を createdBy として返す")
+    void 組織予定の単体GETはcreatedByに作成者IDを返す() throws Exception {
+        Long scheduleId = saveOrgSchedule(MinViewRole.MEMBER_PLUS, false);
+
+        setAuthentication(orgMemberId);
+        mockMvc.perform(get("/api/v1/organizations/{slug}/schedules/{id}", orgSlug, scheduleId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.createdBy").value(orgMemberId));
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // ヘルパー
     // ═════════════════════════════════════════════════════════════════════
 

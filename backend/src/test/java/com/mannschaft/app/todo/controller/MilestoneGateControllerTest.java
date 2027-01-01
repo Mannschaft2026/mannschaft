@@ -1,6 +1,5 @@
 package com.mannschaft.app.todo.controller;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -14,8 +13,7 @@ import com.mannschaft.app.todo.dto.CompletionModeRequest;
 import com.mannschaft.app.todo.dto.ForceUnlockRequest;
 import com.mannschaft.app.todo.dto.GatesSummaryResponse;
 import com.mannschaft.app.todo.dto.MilestoneResponse;
-import com.mannschaft.app.todo.entity.ProjectEntity;
-import com.mannschaft.app.todo.repository.ProjectRepository;
+import com.mannschaft.app.todo.policy.ProjectAction;
 import com.mannschaft.app.todo.security.ProjectAccessGuard;
 import com.mannschaft.app.todo.service.MilestoneGateService;
 import com.mannschaft.app.todo.service.ProjectService;
@@ -40,14 +38,15 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.math.BigDecimal;
 import java.util.List;
-import java.util.Optional;
 import java.util.function.Supplier;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -77,22 +76,9 @@ class MilestoneGateControllerTest {
     private MilestoneGateService milestoneGateService;
 
     @Mock
-    private ProjectRepository projectRepository;
-
-    @Mock
-    private AccessControlService accessControlService;
-
-    @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
-
-    @Mock
     private MessageSource messageSource;
 
-    /**
-     * 個人スコープ EP の所有権検証は {@link ProjectAccessGuard} へ一元化されているため注入する。
-     * 本テストが検証するのはチームスコープ EP のみで、そちらは
-     * {@code validateTeamProjectAccess}（projectRepository + accessControlService）を通るため、
-     * 本モックは呼ばれない。
-     */
+    /** 認可の唯一の窓口。誰に許すかは ProjectAccessPolicyMatrixIT が実 DB で確かめる。 */
     @Mock
     private ProjectAccessGuard projectAccessGuard;
 
@@ -126,18 +112,6 @@ class MilestoneGateControllerTest {
                 .build();
     }
 
-    /**
-     * テスト用の「チームスコープ + 指定プロジェクト ID」プロジェクトを作成する。
-     */
-    private ProjectEntity teamProject() {
-        return ProjectEntity.builder()
-                .id(PROJECT_ID)
-                .scopeType(TodoScopeType.TEAM)
-                .scopeId(TEAM_ID)
-                .title("テストプロジェクト")
-                .build();
-    }
-
     // ============================================================
     // GET /gates
     // ============================================================
@@ -151,10 +125,6 @@ class MilestoneGateControllerTest {
         void GET_gates_正常系_200でサマリー構造が返る() throws Exception {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
-
-                given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID))
-                        .willReturn(Optional.of(teamProject()));
-                given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
                 GatesSummaryResponse summary = new GatesSummaryResponse(
                         PROJECT_ID,
@@ -189,11 +159,6 @@ class MilestoneGateControllerTest {
         void PATCH_completionMode_AUTO_MANUAL切替_200が返る() throws Exception {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
-
-                given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID))
-                        .willReturn(Optional.of(teamProject()));
-                given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-                given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
                 MilestoneResponse response = new MilestoneResponse(
                         MILESTONE_ID, PROJECT_ID, "テストマイルストーン",
@@ -251,11 +216,8 @@ class MilestoneGateControllerTest {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
 
-                given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID))
-                        .willReturn(Optional.of(teamProject()));
-                given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-                // isAdmin は false（MEMBER）
-                given(accessControlService.isAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+                doThrow(new BusinessException(CommonErrorCode.COMMON_002)).when(projectAccessGuard).authorize(
+                        ProjectAction.FORCE_UNLOCK, PROJECT_ID, TodoScopeType.TEAM, TEAM_ID, USER_ID);
 
                 ForceUnlockRequest request = new ForceUnlockRequest("リハーサル先行のため");
 
@@ -266,6 +228,8 @@ class MilestoneGateControllerTest {
                                 .content(objectMapper.writeValueAsString(request)))
                         .andExpect(status().isForbidden())
                         .andExpect(jsonPath("$.error.code").value(CommonErrorCode.COMMON_002.getCode()));
+
+                verifyNoInteractions(milestoneGateService);
             }
         }
 
@@ -274,11 +238,6 @@ class MilestoneGateControllerTest {
         void PATCH_forceUnlock_ADMIN実行_成功() throws Exception {
             try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
                 mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
-
-                given(projectRepository.findByIdAndDeletedAtIsNull(PROJECT_ID))
-                        .willReturn(Optional.of(teamProject()));
-                given(accessControlService.isMember(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-                given(accessControlService.isAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
                 ForceUnlockRequest request = new ForceUnlockRequest("リハーサル先行のため");
 

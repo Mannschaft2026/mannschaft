@@ -117,7 +117,12 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
         with:
+          # 3点比較の履歴は残す。checkout@v4 は sparse 指定時に blob:none で取得する。
           fetch-depth: 0
+          sparse-checkout-cone-mode: false
+          sparse-checkout: |
+            /.github/scripts/
+            /docs/openapi.json
 
       # checked-in OpenAPI の operationId は、生成ドリフトとは独立に常時検査する。
       # PR / merge_group では checkout 済みの合成 head と event の base blob を比べるため、
@@ -208,6 +213,12 @@ jobs:
             echo "openapi_related=false" >> "$GITHUB_OUTPUT"
           fi
 
+      # 関連あり・判定不能時は従来どおり全ファイルを使う。復元失敗はジョブ失敗。
+      - name: 生成・照合用に作業ツリー全体を展開
+        if: steps.changes.outputs.openapi_related == 'true'
+        working-directory: ${{ github.workspace }}
+        run: git sparse-checkout disable
+
       - name: Set up Java ${{ env.JAVA_VERSION }}
         if: steps.changes.outputs.openapi_related == 'true'
         uses: actions/setup-java@v6
@@ -282,6 +293,7 @@ jobs:
       # 永久 pending → BLOCKED を構造的に防ぐ。
       - name: OpenAPI ドリフト検査をスキップ
         if: steps.changes.outputs.openapi_related != 'true'
+        working-directory: ${{ github.workspace }}
         run: |
           echo "OpenAPI 関連ファイル（controller / dto / OpenApiConfig.java /"
           echo "application-openapi-gen.yml / build.gradle.kts / 本 workflow）の変更が"
