@@ -33,8 +33,9 @@ class NotificationTypeTest {
         //       ＋ CMP-261216-1048 PR-3 予約枠テンプレの担当者の警告 RESERVATION_TEMPLATE_STAFF_UNASSIGNABLE（1種）
         //       ＋ CMP-261225-1649 送信 Webhook の宛先の自動停止 WEBHOOK_ENDPOINT_DISABLED（1種）
         //       ＋ CMP-261230-0855 インシデント INCIDENT_*（報告・割当・受付・解決・再オープン・クローズ・強制クローズ・SLA 超過の 8種）
-        //       = 計 69 種別。
-        assertThat(NotificationType.values()).hasSize(69);
+        //       ＋ CMP-261124-2331 駐車区画の申請承認・却下・抽選結果（3種）
+        //       = 計 72 種別。
+        assertThat(NotificationType.values()).hasSize(72);
         assertThat(NotificationType.values())
                 .contains(NotificationType.BETA_PERK_GRANTED, NotificationType.BETA_PERK_REVOKED,
                         NotificationType.BETA_PERK_EXTENDED, NotificationType.BETA_PERK_REVIEW_FLAGGED,
@@ -64,7 +65,10 @@ class NotificationTypeTest {
                         NotificationType.TEAM_ORG_MEMBERSHIP_LEFT,
                         NotificationType.TEAM_ORG_MEMBERSHIP_REMOVED,
                         NotificationType.MODULE_EVENT_NOTICE,
-                        NotificationType.WEBHOOK_ENDPOINT_DISABLED);
+                        NotificationType.WEBHOOK_ENDPOINT_DISABLED,
+                        NotificationType.PARKING_APPLICATION_APPROVED,
+                        NotificationType.PARKING_APPLICATION_REJECTED,
+                        NotificationType.PARKING_LOTTERY_RESULT);
     }
 
     @Test

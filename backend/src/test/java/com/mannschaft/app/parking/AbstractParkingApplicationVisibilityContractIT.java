@@ -772,6 +772,9 @@ abstract class AbstractParkingApplicationVisibilityContractIT extends AbstractMy
         Long winner = insertApplication(spaceA1Id, memberAId, "PENDING");
         Long loser = insertApplication(spaceA1Id, memberA2Id, "LOTTERY_PENDING");
         Long elsewhere = insertApplication(spaceA2Id, memberA2Id, "PENDING");
+        Long transfer = insertApplication(spaceA1Id, adminAId, "LOTTERY_PENDING");
+        em.createNativeQuery("UPDATE parking_applications SET source_type = 'LISTING' WHERE id = :id")
+                .setParameter("id", transfer).executeUpdate();
         em.createNativeQuery("UPDATE parking_applications SET priority = 100 WHERE id = :id")
                 .setParameter("id", winner).executeUpdate();
 
@@ -787,6 +790,7 @@ abstract class AbstractParkingApplicationVisibilityContractIT extends AbstractMy
         assertThat(applicationStatus(winner)).isEqualTo("APPROVED");
         assertThat(applicationStatus(loser)).isEqualTo("REJECTED");
         assertThat(applicationStatus(elsewhere)).isEqualTo("PENDING");
+        assertThat(applicationStatus(transfer)).isEqualTo("LOTTERY_PENDING");
         assertThat(activeAssignments(spaceA1Id)).isOne();
         assertThat(idsOf(candidates)).containsExactlyInAnyOrder(winner, loser);
         assertThat(runDecisionLottery().getResponse().getStatus()).isEqualTo(409);
@@ -839,6 +843,61 @@ abstract class AbstractParkingApplicationVisibilityContractIT extends AbstractMy
         assertThat(applicationStatus(other)).isEqualTo("PENDING");
         assertThat(activeAssignments(spaceA1Id)).isZero();
         assertThat(spaceStatus(spaceA1Id)).isEqualTo("VACANT");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"vehicleDeleted", "userFrozen", "membershipEnded"})
+    void CMP2331_確定前に失われた車両や利用資格を再検証する(String change) throws Exception {
+        Long application = insertApplication(spaceA1Id, memberAId, "PENDING");
+        int expectedStatus = 403;
+        switch (change) {
+            case "vehicleDeleted" -> {
+                em.createNativeQuery("UPDATE registered_vehicles v JOIN parking_applications a ON a.vehicle_id = v.id "
+                                + "SET v.deleted_at = NOW() WHERE a.id = :id")
+                        .setParameter("id", application).executeUpdate();
+                expectedStatus = 404;
+            }
+            case "userFrozen" -> em.createNativeQuery("UPDATE users SET status = 'FROZEN' WHERE id = :id")
+                    .setParameter("id", memberAId).executeUpdate();
+            case "membershipEnded" -> em.createNativeQuery("UPDATE memberships SET left_at = NOW() "
+                            + "WHERE user_id = :userId AND scope_type = :scopeType AND scope_id = :scopeId")
+                    .setParameter("userId", memberAId).setParameter("scopeType", scopeType())
+                    .setParameter("scopeId", scopeAId).executeUpdate();
+            default -> throw new IllegalArgumentException(change);
+        }
+
+        MvcResult result = mockMvc.perform(as(adminAId,
+                patch(parkingBase(scopeAId) + "/applications/" + application + "/approve"))).andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(expectedStatus);
+        assertThat(applicationStatus(application)).isEqualTo("PENDING");
+        assertThat(activeAssignments(spaceA1Id)).isZero();
+        assertThat(spaceStatus(spaceA1Id)).isEqualTo("VACANT");
+    }
+
+    @Test
+    void CMP2331_自動却下理由だけを一覧の言語に翻訳する() throws Exception {
+        Long winner = insertApplication(spaceA1Id, memberAId, "PENDING");
+        Long loser = insertApplication(spaceA1Id, memberA2Id, "PENDING");
+        Long manual = insertApplication(spaceA2Id, memberA2Id, "PENDING");
+        String manualReason = "管理者が入力した理由";
+        MvcResult rejected = mockMvc.perform(as(adminAId,
+                        patch(parkingBase(scopeAId) + "/applications/" + manual + "/reject")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(Map.of("rejectionReason", manualReason)))))
+                .andReturn();
+        assertThat(rejected.getResponse().getStatus()).isEqualTo(200);
+        MvcResult approved = mockMvc.perform(as(adminAId,
+                patch(parkingBase(scopeAId) + "/applications/" + winner + "/approve"))).andReturn();
+        assertThat(approved.getResponse().getStatus()).isEqualTo(200);
+
+        MvcResult list = mockMvc.perform(as(memberA2Id, get(parkingBase(scopeAId) + "/applications")
+                .header("Accept-Language", "en"))).andReturn();
+        assertThat(list.getResponse().getStatus()).isEqualTo(200);
+        JsonNode data = objectMapper.readTree(list.getResponse().getContentAsString()).path("data");
+        Map<Long, String> reasons = new LinkedHashMap<>();
+        data.forEach(row -> reasons.put(row.path("id").asLong(), row.path("rejectionReason").asText()));
+        assertThat(reasons).containsEntry(loser, "Another application was approved").containsEntry(manual, manualReason);
     }
 
     private void setLotteryWindow(int daysFromToday) {

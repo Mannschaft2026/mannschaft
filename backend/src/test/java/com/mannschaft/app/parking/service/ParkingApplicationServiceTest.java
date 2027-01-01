@@ -474,7 +474,7 @@ class ParkingApplicationServiceTest {
             given(spaceRepository.findScopedForUpdate(SPACE_ID, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(createAcceptingSpace()));
             given(applicationRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
-            given(parkingMapper.toApplicationResponse(any())).willReturn(createApplicationResponse());
+            given(responses.toResponse(any())).willReturn(createApplicationResponse());
 
             // When
             ApplicationResponse result = parkingApplicationService.reject(SCOPE_TYPE, SCOPE_ID, APPLICATION_ID, request, USER_ID);
