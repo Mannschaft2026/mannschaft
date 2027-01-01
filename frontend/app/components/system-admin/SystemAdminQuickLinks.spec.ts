@@ -12,10 +12,13 @@ mockNuxtImport('useFeatureFlagsApi', () => () => ({
 }))
 
 describe('システム管理メニューの通常導線', () => {
+  // 初回の翻訳辞書ロードは、導線そのものの描画検証から分離する。
+  beforeEach(async () => {
+    await useNuxtApp().$i18n.setLocale('ja')
+  })
+
   it('閉鎖状態が未取得でも隔離イベント管理へ進める', async () => {
     setGates('unknown')
-    const { $i18n } = useNuxtApp()
-    await $i18n.setLocale('ja')
     const wrapper = await mountSuspended(SystemAdminQuickLinks)
     setGates('unknown')
     const links = wrapper.findAll('a[href="/system-admin/module-events"]')
@@ -24,7 +27,6 @@ describe('システム管理メニューの通常導線', () => {
   })
   it('既存のメール送信管理タイトルからoutboxへ進める', async () => {
     const { $i18n } = useNuxtApp()
-    await $i18n.setLocale('ja')
     const wrapper = await mountSuspended(SystemAdminQuickLinks)
     const links = wrapper.findAll('a[href="/system-admin/email-outbox"]')
 
