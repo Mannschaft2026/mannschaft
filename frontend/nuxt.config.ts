@@ -1,9 +1,29 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import type { Component } from 'nuxt/schema'
 import { buildGateRouteRules } from './app/constants/featureGates'
 import { removeUnusedPageMetaImports } from './scripts/remove-unused-page-meta.mjs'
 
-const wrappedRoutesTemplates = new WeakSet<object>()
+const wrappedTemplates = new WeakSet<object>()
+
+// Nuxt のグローバル登録は Lazy 名ごとに別のラッパーを要求する。
+// PrimeVue の標準形だけ生成元にまとめ、コンポーネント本体は利用時に読み込む。
+function inlinePrimeVueLoaders(source: string, components: Component[]) {
+  return source.replace(/^import \{ (\w+(?:, \w+)*) \} from '#components'$/m, (line, imports: string) => {
+    const loaders: string[] = []
+    const remaining = imports.split(', ').filter(name => {
+      if (!name.startsWith('Lazy')) return true
+      const [component, duplicate] = components.filter(c => c.pascalName === name.slice(4))
+      if (!component || duplicate || component.global !== true || component.mode !== 'all'
+        || component.export !== 'default' || !/^primevue\/[\w-]+$/.test(component.filePath)) return true
+      loaders.push(`const ${name} = defineAsyncComponent(() => import(${JSON.stringify(component.filePath)}).then(r => r.default || r))`)
+      return false
+    })
+    if (!loaders.length) return line
+    if (remaining.length) loaders.unshift(`import { ${remaining.join(', ')} } from '#components'`)
+    return ["import { defineAsyncComponent } from 'vue'", ...loaders].join('\n')
+  })
+}
 
 // ──────────────────────────────────────────────────────────────────────────
 // セキュリティヘッダー / CSP（nuxt-security）
@@ -85,7 +105,7 @@ export default defineNuxtConfig({
     },
   },
   // 本番では Nuxt DevTools を無効化（情報露出・バンドル肥大の抑止）。
-  // Nuxt DevTools の専用パネルは利用方針により全環境で無効化する（インストール時の互換パッチは維持）。
+  // Nuxt DevTools の専用パネルは利用方針により全環境で無効化する。
   devtools: { enabled: false },
 
   app: {
@@ -144,6 +164,9 @@ export default defineNuxtConfig({
     // 残り根治しなかったため、この host 変更が正しい根治策）。
     host: '::',
   },
+
+  // main.css が Tailwind の各 directive を含むため、既定 CSS の重複注入を防ぐ。
+  tailwindcss: { cssPath: false },
 
   modules: [
     '@nuxtjs/i18n',
@@ -1363,10 +1386,17 @@ export default defineNuxtConfig({
       'app:templates'(app) {
         // 再生成のたびに Nuxt の出力を検査し、不要な macro だけを取り除く。
         const routes = app.templates.find(template => template.filename === 'routes.mjs')
-        if (!routes || wrappedRoutesTemplates.has(routes) || typeof routes.getContents !== 'function') return
-        const getContents = routes.getContents
-        routes.getContents = async (context) => removeUnusedPageMetaImports(await getContents(context))
-        wrappedRoutesTemplates.add(routes)
+        if (routes?.getContents && !wrappedTemplates.has(routes)) {
+          const getContents = routes.getContents
+          routes.getContents = async (context) => removeUnusedPageMetaImports(await getContents(context))
+          wrappedTemplates.add(routes)
+        }
+        const plugin = app.templates.find(template => template.filename === 'components.plugin.mjs')
+        if (plugin?.getContents && !wrappedTemplates.has(plugin)) {
+          const getContents = plugin.getContents
+          plugin.getContents = async (context) => inlinePrimeVueLoaders(await getContents(context), context.app.components)
+          wrappedTemplates.add(plugin)
+        }
       },
       'vite:extendConfig'(config, { isServer }) {
         if (!isServer) return

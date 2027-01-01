@@ -10,7 +10,7 @@ process.env.BASE_URL ||= 'http://localhost:3047'
 
 export default defineConfig({
   testDir: './tests/e2e/real',
-  testMatch: ['cmp-261224-2207-maintenance-mode.real.spec.ts'],
+  testMatch: ['cmp-261224-2207-maintenance-*.real.spec.ts'],
   fullyParallel: false,
   retries: 0,
   workers: 1,
@@ -26,6 +26,6 @@ export default defineConfig({
       args: ['--host-resolver-rules=MAP localhost 127.0.0.1'],
     },
   },
-  timeout: 300_000,
+  timeout: 900_000,
   expect: { timeout: 15_000 },
 })

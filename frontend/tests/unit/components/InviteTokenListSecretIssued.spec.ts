@@ -151,8 +151,10 @@ beforeEach(() => {
   downloadInviteTokenPdf.mockReset()
   downloadInviteTokenPdf.mockResolvedValue(new Blob(['%PDF'], { type: 'application/pdf' }))
   routeApi()
-  URL.createObjectURL = vi.fn(() => 'blob:invite-qr')
-  URL.revokeObjectURL = vi.fn()
+  vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:invite-qr')
+  vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {})
+  // ダウンロード操作でテスト環境のページ URL が blob: に変わらないようにする。
+  vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
 })
 
 afterEach(() => {
@@ -192,6 +194,7 @@ describe('InviteTokenList: 発行時のみ平文を見せる（CMP-260826-1457 W
 
     expect(downloadInviteTokenPdf).toHaveBeenCalledTimes(1)
     expect(downloadInviteTokenPdf).toHaveBeenCalledWith('team', 'private-scope', PLAINTEXT)
+    expect(HTMLAnchorElement.prototype.click).toHaveBeenCalledOnce()
   })
 
   it('組織ではダイアログに QR-PDF の保存ボタンを出さない', async () => {

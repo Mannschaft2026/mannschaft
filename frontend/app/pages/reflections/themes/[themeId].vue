@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * F06.5 テーマ詳細＝配下エントリ一覧（§7 #3/#6・マスク適用）。
  *
@@ -13,7 +14,7 @@ import type { ReflectionThemeResponse, ReflectionEntryResponse } from '~/types/r
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const notification = useNotification()
 const { showUndoToast } = useUndoToast()
 const reflectionApi = useReflectionApi()
@@ -213,7 +214,7 @@ async function doRestore() {
         @click="openEntry(entry)"
       >
         <div class="min-w-0 flex-1">
-          <span class="text-sm font-medium">{{ entry.targetDate }}</span>
+          <span class="text-sm font-medium">{{ formatNumericLocalDate(entry.targetDate, locale) }}</span>
           <div class="mt-1 flex items-center gap-2">
             <span v-if="entry.isMasked" class="inline-flex items-center gap-1 text-xs text-amber-600">
               <i class="pi pi-eye-slash" />{{ t('reflection.today.masked_badge') }}

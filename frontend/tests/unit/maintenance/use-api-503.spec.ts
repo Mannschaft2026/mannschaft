@@ -9,6 +9,7 @@ import { mockNuxtImport } from '@nuxt/test-utils/runtime'
  */
 const external = vi.hoisted(() => ({
   fetch: vi.fn<typeof fetch>(),
+  submit: vi.fn(async () => ({})),
   navigate: vi.fn(),
   toastAdd: vi.fn<(opts: Record<string, unknown>) => void>(),
   toastRemove: vi.fn<(opts: Record<string, unknown>) => void>(),
@@ -20,6 +21,8 @@ vi.mock('ofetch', async importOriginal => {
   return { ...original, ofetch: original.ofetch.create({}, { fetch: external.fetch }) }
 })
 vi.mock('~/composables/useApiBaseUrl', () => ({ resolveApiBaseUrl: () => 'http://synthetic.invalid' }))
+// Nuxt 4 は $fetch を #build/fetch から自動 import する。報告専用 POST を差し替える。
+mockNuxtImport('$fetch', () => external.submit)
 mockNuxtImport('navigateTo', () => external.navigate)
 mockNuxtImport('useProxyDeskStore', () => () => ({ isPinned: false }))
 mockNuxtImport('useGuardianshipSwitchStore', () => () => ({ isActingAs: false }))
@@ -53,6 +56,8 @@ const reports = () =>
 beforeEach(() => {
   setActivePinia(createPinia())
   for (const mock of Object.values(external)) mock.mockReset()
+  external.submit.mockResolvedValue({})
+  vi.stubGlobal('$fetch', external.submit)
   consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined)
   const report = useState<{ visible: boolean } | undefined>('errorReport').value
   if (report) report.visible = false
@@ -126,8 +131,6 @@ describe('AC-29 useApi の 503（メンテナンス）', () => {
 
   it('メンテナンスの 503 は、同時に起きた本物の 5xx の件数に混ぜない', async () => {
     // 本物の 5xx はエラー報告も送る（useApi とは別の $fetch）。送信には成功を返し、送信失敗の記録を件数に混ぜない
-    const submit = vi.fn(async () => ({}))
-    vi.stubGlobal('$fetch', submit)
     external.fetch.mockResolvedValueOnce(stopped('ADMIN_011', 'メンテナンス中です'))
     external.fetch.mockResolvedValueOnce(new Response('{}', { status: 500, headers: { 'Content-Type': 'application/json' } }))
     const api = useApi()
@@ -136,19 +139,17 @@ describe('AC-29 useApi の 503（メンテナンス）', () => {
     expect(toasts()).toHaveLength(1)
     expect(toasts()[0]!.detail).toBe(tr('error.server_retry'))
     expect(reports()).toBe(1)
-    expect(submit).toHaveBeenCalledTimes(external.capture.mock.calls.length === 0 ? 1 : 0)
+    expect(external.submit).toHaveBeenCalledTimes(external.capture.mock.calls.length === 0 ? 1 : 0)
   })
 })
 
 describe('AC-29 captureQuiet もメンテナンスの 503 は送らない', () => {
   it.each(['ADMIN_010', 'ADMIN_011'])('%s', async (code) => {
-    const submit = vi.fn(async () => ({}))
-    vi.stubGlobal('$fetch', submit)
     const { useErrorReport: actual } = await vi.importActual<typeof import('~/composables/useErrorReport')>('~/composables/useErrorReport')
     const report = actual()
     report.captureQuiet(Object.assign(new Error('503'), { statusCode: 503, data: { error: { code } } }))
-    expect(submit).not.toHaveBeenCalled()
+    expect(external.submit).not.toHaveBeenCalled()
     report.captureQuiet(new Error('別の失敗'))
-    expect(submit).toHaveBeenCalledTimes(1)
+    expect(external.submit).toHaveBeenCalledTimes(1)
   })
 })

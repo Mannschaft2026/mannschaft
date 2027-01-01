@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * F17.1 村機能 — 練習試合・募集タブ 詳細 Dialog
  *
@@ -37,7 +38,7 @@ const emit = defineEmits<{
   (e: 'withdraw-app', app: VillageMatchApplicationResponse): void
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const visibleModel = computed({
   get: () => props.visible,
@@ -101,7 +102,7 @@ function severityForAppStatus(
       <div class="grid grid-cols-2 gap-2 text-sm">
         <div v-if="recruit.matchDate">
           <strong>{{ t('village.matchRecruit.matchDate') }}:</strong>
-          {{ recruit.matchDate }}
+          {{ formatNumericLocalDate(recruit.matchDate, locale) }}
           <span v-if="recruit.matchTimeStart">{{ recruit.matchTimeStart }}</span>
           <span v-if="recruit.matchTimeEnd"> - {{ recruit.matchTimeEnd }}</span>
         </div>

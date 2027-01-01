@@ -912,6 +912,9 @@
     "uploadVideo": "Upload video"
   },
   "blog": {
+    "leaveGuard": {
+      "pendingConfirm": "Some requests are still in progress. If you leave this page, they may not complete or you may not receive the results. Continue?"
+    },
     "media": {
       "uploadImage": "Insert Image",
       "uploadVideo": "Insert Video",
@@ -954,6 +957,7 @@
       "loadFailed": "Failed to load the post",
       "notFound": "This post was not found or cannot be displayed",
       "scheduledPublishUnavailable": "Scheduled publishing is currently unavailable. Publishing makes the post live immediately.",
+      "sessionEnded": "You are no longer signed in, so this cannot be saved. Copy what you typed, then sign in again.",
       "versionConflict": "This post was updated elsewhere, so your changes could not be saved. What you typed is still on this screen. Auto-save has been stopped.",
       "saveFailed": "Could not save. What you typed is still on this screen. Please wait a moment and click \"Save\" again.",
       "saveInvalid": "Could not save because some of the content cannot be accepted (title up to 200 characters, body up to 50,000 characters). What you typed is still on this screen.",

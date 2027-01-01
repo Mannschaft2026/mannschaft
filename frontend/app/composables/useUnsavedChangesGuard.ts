@@ -74,6 +74,32 @@ export interface UseUnsavedChangesGuardReturn<T> {
 
 const isBrowser = (): boolean => typeof window !== 'undefined'
 
+/** いまマウント中のガード（ブラウザ側だけで登録し、scope の破棄で外す） */
+interface MountedGuard {
+  isBlocking: () => boolean
+  ask: () => boolean
+  release: () => void
+}
+const mountedGuards = new Set<MountedGuard>()
+
+/**
+ * ログアウトの前に、未保存の変更がある画面の離脱確認をまとめて出す。
+ *
+ * <p>ログアウトは認証情報を消してから /login へ遷移するので、ルート離脱の確認に任せると
+ * 取り消しても「ログアウト済みのまま編集画面に残り、保存できない」状態になる。ログアウトより前に呼ぶこと。</p>
+ *
+ * <p>1 つでも取り消されたら false（呼び出し元はログアウトしない）。すべて承諾されたら、
+ * その後の遷移と beforeunload で同じ確認を二度出さないようにして true を返す。</p>
+ *
+ * <p>対象は {@link useUnsavedChangesGuard} を使う画面だけ。</p>
+ */
+export function confirmUnsavedBeforeLogout(): boolean {
+  const blocking = [...mountedGuards].filter(guard => guard.isBlocking())
+  if (!blocking.every(guard => guard.ask())) return false
+  blocking.forEach(guard => guard.release())
+  return true
+}
+
 /**
  * JSON.stringify の replacer。null / undefined を空文字に正規化する。
  * サーバーが null を返すフィールド（未設定の表示名など）を入力欄で空にしただけで
@@ -141,8 +167,12 @@ export function useUnsavedChangesGuard<T>(
     return window.confirm(text)
   }
 
+  /** ログアウトの確認で承諾済みか（この画面を離れることは利用者が認めた） */
+  let released = false
+  const isBlocking = (): boolean => !released && isDirty.value
+
   function confirmLeave(): boolean {
-    if (!isDirty.value) return true
+    if (!isBlocking()) return true
     return askConfirm()
   }
 
@@ -158,12 +188,15 @@ export function useUnsavedChangesGuard<T>(
       )
     }
     const onBeforeUnload = (event: BeforeUnloadEvent): void => {
-      if (!isDirty.value) return
+      if (!isBlocking()) return
       // 現代ブラウザは preventDefault だけで確認ダイアログが出る
       event.preventDefault()
     }
     window.addEventListener('beforeunload', onBeforeUnload)
+    const mounted: MountedGuard = { isBlocking, ask: askConfirm, release: () => { released = true } }
+    mountedGuards.add(mounted)
     onScopeDispose(() => {
+      mountedGuards.delete(mounted)
       window.removeEventListener('beforeunload', onBeforeUnload)
     })
   }

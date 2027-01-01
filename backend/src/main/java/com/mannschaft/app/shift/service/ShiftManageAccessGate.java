@@ -37,7 +37,8 @@ import java.util.Objects;
  * 越境と誤判定して 404 にしない）。</p>
  * <p>例外: 交代依頼の承諾・承認/却下・取消（申請者以外）は、所属者でも依頼を管理者の形で閲覧できなければ不在と同一の
  * {@code notFoundCode}（CMP-261224-1608。{@link #requireManageOrConcealFromNonViewer}・{@link #concealHiddenAsAbsentFromNonViewer}・
- * {@link #requireMemberOrConcealFromNonViewer}）。</p>
+ * {@link #requireMemberOrConcealFromNonViewer}）。シフト希望の更新・削除（本人以外）も同じ
+ * （CMP-261229-1304。{@link #requireOwnerOrManageOrConceal}）。</p>
  *
  * <h2>在籍判定は共通の門を通す（CMP-261124-0159・F00 §20.4・AC-0159-94）</h2>
  * <p>在籍の判定は {@code AccessControlService#isMember} を直接呼ばず、共通の門
@@ -181,11 +182,27 @@ public class ShiftManageAccessGate {
     }
 
     /**
-     * 本人、または管理操作の認可。本人判定はメモリ上の比較でクエリを撃たないため先に評価する。
+     * シフト希望の更新・削除（{@code PATCH}・{@code DELETE /api/v1/shifts/requests/{id}}）の認可。本人、または管理操作
+     * （管理者入力）ができる人を通す。本人判定はメモリ上の比較でクエリを撃たないため先に評価する。
+     *
+     * <ol>
+     *   <li>持ち主本人（親チーム上限の内側）→ 通す（本人の tx へ）</li>
+     *   <li>本人以外で管理操作ができる人（在籍する ADMIN・MANAGE_SHIFTS 付き DEPUTY_ADMIN）→ 通す（管理者入力の tx へ）</li>
+     *   <li>本人以外で、他人の希望を管理者の形で閲覧だけできる人（閲覧切替 ON の MANAGE_SHIFTS 無し DEPUTY_ADMIN。
+     *       希望一覧で全件を見ており実在を知っている）→ 403 {@code COMMON_002}</li>
+     *   <li>それ以外（一般メンバー・切替 OFF の権限なし DEPUTY_ADMIN・SUPPORTER・user_roles だけの元管理者・他チーム・
+     *       部外者・チームロールの無い SYSTEM_ADMIN）→ 所属の有無に依らず不在と同一の {@code notFoundCode}
+     *       （CMP-261229-1304。所属者の 403 を作らず、他人の希望の存在を読ませない）</li>
+     * </ol>
+     *
+     * <p>本人以外の判定は {@link #requireManageOrConcealFromNonViewer}（交代依頼の CMP-261224-1608 と同じ門）。公開状態に依らず、
+     * 状態確認・入力値の検証・監査ログ・通知より前に決まる。</p>
      *
      * <p>本人の成功経路にも親チーム上限を AND する（AC-0159-94。{@code ScopeConcealingAccessGate#requireOwnerOrAdminOrConceal}
      * と同じ）。非公開チームで MEMBER 未満の所有者（外された元提出者・在籍サポーター）は本人として通さず、
-     * 管理操作の判定へ進み、拒否なら越境と同じ {@code notFoundCode}。本人の現在の在籍そのものは従来どおり問わない。</p>
+     * 本人以外と同じ判定へ進み、拒否なら越境と同じ {@code notFoundCode}。本人の現在の在籍そのものは従来どおり問わない。</p>
+     *
+     * <p>メソッド名は従来のまま（K1 のフック・Facade の単体テスト・照会本数の IT がこの名前で参照する）。</p>
      */
     public void requireOwnerOrManageOrConceal(Long userId, Long teamId, Long ownerId, ErrorCode notFoundCode) {
         // 区分 (b): シフトは SYSTEM_ADMIN の上限免除をしない（離脱した提出者は SYSTEM_ADMIN でも本人として通さない。PR-SA）
@@ -193,7 +210,7 @@ public class ShiftManageAccessGate {
                 && !scopeContentAccessGate.isBeyondTeamContentCap(userId, teamId, TEAM)) {
             return;
         }
-        requireManageOrConceal(userId, teamId, notFoundCode);
+        requireManageOrConcealFromNonViewer(userId, teamId, notFoundCode);
     }
 
     /**

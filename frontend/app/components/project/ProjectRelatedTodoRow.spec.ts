@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
+import { createI18n } from 'vue-i18n'
 import ProjectRelatedTodoRow from './ProjectRelatedTodoRow.vue'
 import type { TodoResponse } from '~/types/todo'
 
@@ -24,6 +25,7 @@ function mountRow(t: TodoResponse) {
   return mount(ProjectRelatedTodoRow, {
     props: { todo: t, todoHref: '/teams/t1/todos/42' },
     global: {
+      plugins: [createI18n({ legacy: false, locale: 'ja', missingWarn: false, fallbackWarn: false, messages: { ja: {}, en: {}, zh: {}, ko: {}, es: {}, de: {} } })],
       mocks: { $t: (k: string) => k },
       stubs: {
         NuxtLink: { props: ['to'], template: '<a :href="to"><slot /></a>' },
@@ -41,7 +43,7 @@ describe('ProjectRelatedTodoRow', () => {
     const text = mountRow(todo).text()
     expect(text).toContain('会場を予約する')
     expect(text).toContain('IN_PROGRESS')
-    expect(text).toContain('2026-12-01')
+    expect(text).toContain('2026/12/01')
     expect(text).toContain('山田太郎')
     expect(text).not.toContain('{')
     expect(text).not.toContain('"id"')

@@ -62,7 +62,7 @@ describe('本人の予約履歴ページ', () => {
     const card = wrapper.findComponent(SectionCard)
 
     expect(card.get('h3').text()).toBe('本人履歴の対象')
-    expect(card.get('p').text()).toContain('2026-07-10 09:00 - 11:00')
+    expect(card.get('p').text()).toContain('07/10/2026 09:00 - 11:00')
     expect(card.get('p').text()).not.toContain('09:30')
     expect(card.text()).toContain('Completed')
   })
@@ -76,7 +76,7 @@ describe('本人の予約履歴ページ', () => {
     const wrapper = await mountPage()
     const text = wrapper.findComponent(SectionCard).get('p').text()
 
-    expect(text).toContain('2026-07-10 09:00 - Time unavailable')
+    expect(text).toContain('07/10/2026 09:00 - Time unavailable')
     expect(text).not.toContain('09:30')
   })
 
@@ -88,7 +88,7 @@ describe('本人の予約履歴ページ', () => {
 
     expect(listMyReservations).toHaveBeenCalledTimes(1)
     expect(card.get('h3').text()).toBe('本人履歴の対象')
-    expect(card.get('p').text()).toContain('2026-07-10 09:00 - 09:30')
+    expect(card.get('p').text()).toContain('07/10/2026 09:00 - 09:30')
     expect(card.text()).toContain('Confirmed')
     expect(card.text()).not.toContain('unavailable')
   })

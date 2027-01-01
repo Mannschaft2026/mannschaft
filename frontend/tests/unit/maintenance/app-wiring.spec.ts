@@ -113,6 +113,18 @@ describe('AC-29 アプリ全体への組み込み', () => {
     await flushPromises()
     expect(q('maintenance-screen')).not.toBeNull()
   })
+
+  it('案内で覆わない管理画面のエラーページでは、停止中であることを文言で示す', async () => {
+    external.fetchStatus.mockResolvedValue({ data: { mode: 'MAINTENANCE', upcoming: [] } })
+    const wrapper = await mountSuspended(ErrorPage, {
+      props: { error: { statusCode: 503 } }, route: '/admin/maintenance', attachTo: document.body,
+    })
+    cleanup.push(() => wrapper.unmount())
+    await flushPromises()
+    expect(q('maintenance-screen')).toBeNull()
+    expect(q('error-page-title')?.textContent).toContain('メンテナンス中です')
+    expect(q('error-page-description')?.textContent).toContain('現在サービスを利用できません')
+  })
 })
 
 describe('WebSocket のエラー通知', () => {

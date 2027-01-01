@@ -208,6 +208,17 @@ export default {
       "createListing": "모집 작성",
       "cancellationPolicies": "취소 정책"
     },
+    "detail": {
+      "participationError": {
+        "title": "참여 상태를 불러오지 못했습니다",
+        "message": "신청 여부를 확인할 수 없어 신청과 취소를 할 수 없습니다. 다시 불러와 주세요."
+      },
+      "backToList": "모집 목록으로 돌아가기",
+      "notFound": {
+        "title": "모집을 찾을 수 없습니다",
+        "message": "삭제되었거나, 공개되지 않았거나, URL이 잘못되었을 수 있습니다."
+      }
+    },
     "page": {
       "myRecruitmentListings": "내 참가 예정",
       "teamRecruitmentListings": "모집 관리",

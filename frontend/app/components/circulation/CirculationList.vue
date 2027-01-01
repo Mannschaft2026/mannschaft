@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { CirculationDocumentListItem } from '~/types/circulation'
 
 const props = defineProps<{
@@ -12,7 +13,7 @@ const emit = defineEmits<{
   create: []
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { listScopedCirculations, activateCirculation, cancelScopedCirculation, deleteScopedCirculation } = useCirculationApi()
 const confirm = useConfirm()
 const { success } = useNotification()
@@ -235,7 +236,7 @@ defineExpose({ refresh: loadItems, showDrafts })
           <div data-testid="circulation-meta" class="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-surface-400 [&>span]:whitespace-nowrap">
             <span v-if="item.createdByName">{{ item.createdByName }}</span>
             <span>{{ relativeTime(item.createdAt) }}</span>
-            <span v-if="item.dueDate"><i class="pi pi-clock" /> {{ item.dueDate }}</span>
+            <span v-if="item.dueDate"><i class="pi pi-clock" /> {{ formatNumericLocalDate(item.dueDate, locale) }}</span>
           </div>
         </div>
         <div data-testid="circulation-stamp" class="flex shrink-0 items-baseline gap-1 whitespace-nowrap text-sm sm:block sm:text-right">
