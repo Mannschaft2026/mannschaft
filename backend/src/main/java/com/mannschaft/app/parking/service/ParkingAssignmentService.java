@@ -1,7 +1,9 @@
 package com.mannschaft.app.parking.service;
 
+import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.parking.ParkingErrorCode;
 import com.mannschaft.app.parking.ParkingMapper;
 import com.mannschaft.app.parking.SpaceStatus;
@@ -12,16 +14,17 @@ import com.mannschaft.app.parking.dto.ReleaseRequest;
 import com.mannschaft.app.parking.entity.ParkingAssignmentEntity;
 import com.mannschaft.app.parking.entity.ParkingSpaceEntity;
 import com.mannschaft.app.parking.repository.ParkingAssignmentRepository;
-import com.mannschaft.app.parking.repository.ParkingSettingsRepository;
 import com.mannschaft.app.parking.repository.ParkingSpaceRepository;
-import com.mannschaft.app.parking.entity.ParkingSettingsEntity;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * 区画割り当てサービス。割り当て・解除・一括割り当てを担当する。
@@ -41,9 +44,7 @@ import java.util.List;
  *   <li>スコープ宣言型操作（bulkAssign）は path 由来 scope で入口の先頭に敷く。</li>
  * </ul>
  *
- * <p>認可は各 public 入口メソッドに置く（{@code feedback_authz_gate_on_public_entry_not_shared_method}）。
- * {@link #bulkAssign} は内部で {@link #assign} を呼ぶため各明細で再検証されるが、
- * 同一スコープに対する冪等な再確認であり正当な操作を妨げない（多層防御として温存する）。</p>
+ * <p>一括割当は区画・利用者をそれぞれ ID 昇順にロックし、認可と結果の入力順を維持する。</p>
  */
 @Slf4j
 @Service
@@ -53,41 +54,22 @@ public class ParkingAssignmentService {
 
     private final ParkingSpaceRepository spaceRepository;
     private final ParkingAssignmentRepository assignmentRepository;
-    private final ParkingSettingsRepository settingsRepository;
+    private final ParkingAssignmentWriter assignmentWriter;
+    private final UserRowLockService userRowLockService;
     private final ParkingMapper parkingMapper;
     private final AccessControlService accessControlService;
 
     /**
      * 区画を割り当てる。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public AssignmentResponse assign(String scopeType, Long scopeId, Long spaceId,
                                       AssignRequest request, Long currentUserId) {
-        ParkingSpaceEntity space = spaceRepository.findByIdAndScopeTypeAndScopeId(spaceId, scopeType, scopeId)
-                .orElseThrow(() -> new BusinessException(ParkingErrorCode.SPACE_NOT_FOUND));
-        // 変更系のため ADMIN 以上を要求する。entity 由来 scope で検証し BOLA を防ぐ（Wave6）
+        ParkingSpaceEntity space = lockSpace(scopeType, scopeId, spaceId);
         accessControlService.checkAdminOrAbove(currentUserId, space.getScopeId(), space.getScopeType());
-
-        if (space.getStatus() != SpaceStatus.VACANT) {
-            throw new BusinessException(ParkingErrorCode.SPACE_NOT_VACANT);
-        }
-
-        // 最大割り当て数チェック
-        checkMaxSpaces(scopeType, scopeId, request.getUserId());
-
-        ParkingAssignmentEntity entity = ParkingAssignmentEntity.builder()
-                .spaceId(spaceId)
-                .userId(request.getUserId())
-                .vehicleId(request.getVehicleId())
-                .assignedBy(currentUserId)
-                .contractStartDate(request.getContractStartDate())
-                .contractEndDate(request.getContractEndDate())
-                .build();
-        ParkingAssignmentEntity saved = assignmentRepository.save(entity);
-
-        space.changeStatus(SpaceStatus.OCCUPIED);
-        space.resetApplicationStatus();
-        spaceRepository.save(space);
+        requireActiveRecipient(request.getUserId());
+        ParkingAssignmentEntity saved = assignmentWriter.assign(space, request, currentUserId,
+                ParkingErrorCode.MAX_SPACES_EXCEEDED);
 
         log.info("区画割り当て: spaceId={}, userId={}", spaceId, request.getUserId());
         return parkingMapper.toAssignmentResponse(saved);
@@ -96,17 +78,17 @@ public class ParkingAssignmentService {
     /**
      * 区画の割り当てを解除する。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public void release(String scopeType, Long scopeId, Long spaceId,
                         ReleaseRequest request, Long currentUserId) {
-        ParkingSpaceEntity space = spaceRepository.findByIdAndScopeTypeAndScopeId(spaceId, scopeType, scopeId)
-                .orElseThrow(() -> new BusinessException(ParkingErrorCode.SPACE_NOT_FOUND));
+        ParkingSpaceEntity space = lockSpace(scopeType, scopeId, spaceId);
         // 変更系のため ADMIN 以上を要求する。entity 由来 scope で検証し BOLA を防ぐ（Wave6）
         accessControlService.checkAdminOrAbove(currentUserId, space.getScopeId(), space.getScopeType());
 
         ParkingAssignmentEntity assignment = assignmentRepository.findBySpaceIdAndReleasedAtIsNull(spaceId)
                 .orElseThrow(() -> new BusinessException(ParkingErrorCode.ASSIGNMENT_NOT_FOUND));
 
+        userRowLockService.lock(assignment.getUserId());
         assignment.release(currentUserId, request.getReleaseReason());
         assignmentRepository.save(assignment);
 
@@ -119,7 +101,7 @@ public class ParkingAssignmentService {
     /**
      * 一括割り当てを実行する。
      */
-    @Transactional
+    @Transactional(isolation = Isolation.READ_COMMITTED)
     public List<AssignmentResponse> bulkAssign(String scopeType, Long scopeId,
                                                 BulkAssignRequest request, Long currentUserId) {
         // スコープ宣言型の変更系入口。明細を1件も処理する前に ADMIN 以上を要求する（Wave6）
@@ -129,23 +111,38 @@ public class ParkingAssignmentService {
             throw new BusinessException(ParkingErrorCode.BULK_LIMIT_EXCEEDED);
         }
 
+        Map<Long, ParkingSpaceEntity> lockedSpaces = new HashMap<>();
+        request.getAssignments().stream().map(BulkAssignRequest.BulkAssignItem::getSpaceId).distinct().sorted()
+                .forEach(id -> lockedSpaces.put(id, lockSpace(scopeType, scopeId, id)));
+        Map<Long, UserRowLockService.UserState> recipients = userRowLockService.lockAll(
+                request.getAssignments().stream().map(BulkAssignRequest.BulkAssignItem::getUserId)
+                        .toArray(Long[]::new));
+
         List<AssignmentResponse> results = new ArrayList<>();
         for (BulkAssignRequest.BulkAssignItem item : request.getAssignments()) {
+            if (recipients.get(item.getUserId()) != UserRowLockService.UserState.ACTIVE) {
+                throw new BusinessException(CommonErrorCode.COMMON_002);
+            }
+            ParkingSpaceEntity space = lockedSpaces.get(item.getSpaceId());
+            accessControlService.checkAdminOrAbove(currentUserId, space.getScopeId(), space.getScopeType());
             AssignRequest assignRequest = new AssignRequest(item.getUserId(), item.getVehicleId(),
                     item.getContractStartDate(), item.getContractEndDate());
-            results.add(assign(scopeType, scopeId, item.getSpaceId(), assignRequest, currentUserId));
+            ParkingAssignmentEntity assigned = assignmentWriter.assign(space, assignRequest, currentUserId,
+                    ParkingErrorCode.MAX_SPACES_EXCEEDED);
+            results.add(parkingMapper.toAssignmentResponse(assigned));
         }
         log.info("一括割り当て: scopeType={}, scopeId={}, count={}", scopeType, scopeId, results.size());
         return results;
     }
 
-    private void checkMaxSpaces(String scopeType, Long scopeId, Long userId) {
-        ParkingSettingsEntity settings = settingsRepository.findByScopeTypeAndScopeId(scopeType, scopeId)
-                .orElse(null);
-        int maxSpaces = settings != null ? settings.getMaxSpacesPerUser() : 1;
-        long currentCount = assignmentRepository.countByUserIdAndReleasedAtIsNull(userId);
-        if (currentCount >= maxSpaces) {
-            throw new BusinessException(ParkingErrorCode.MAX_SPACES_EXCEEDED);
+    private ParkingSpaceEntity lockSpace(String scopeType, Long scopeId, Long spaceId) {
+        return spaceRepository.findScopedForUpdate(spaceId, scopeType, scopeId)
+                .orElseThrow(() -> new BusinessException(ParkingErrorCode.SPACE_NOT_FOUND));
+    }
+
+    private void requireActiveRecipient(Long userId) {
+        if (userRowLockService.lock(userId) != UserRowLockService.UserState.ACTIVE) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
     }
 }

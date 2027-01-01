@@ -15,6 +15,10 @@ public interface ParkingAssignmentRepository extends JpaRepository<ParkingAssign
 
     Optional<ParkingAssignmentEntity> findBySpaceIdAndReleasedAtIsNull(Long spaceId);
 
+    boolean existsBySpaceIdAndReleasedAtIsNull(Long spaceId);
+
+    boolean existsByVehicleIdAndReleasedAtIsNull(Long vehicleId);
+
     List<ParkingAssignmentEntity> findByUserIdAndReleasedAtIsNull(Long userId);
 
     long countByUserIdAndReleasedAtIsNull(Long userId);

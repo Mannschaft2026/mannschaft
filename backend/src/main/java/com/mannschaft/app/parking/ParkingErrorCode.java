@@ -108,7 +108,7 @@ public enum ParkingErrorCode implements ErrorCode {
     INVALID_SWAP_TARGET("PARKING_032", "区画交換の対象が不正です", Severity.WARN),
 
     /** 抽選対象の申請がない */
-    NO_LOTTERY_CANDIDATES("PARKING_033", "抽選対象の申請がありません", Severity.WARN),
+    NO_LOTTERY_CANDIDATES("PARKING_033", "抽選には対象の申請が2件以上必要です", Severity.WARN),
 
     /** 時刻指定が30分単位でない */
     INVALID_TIME_SLOT("PARKING_034", "時刻は30分単位で指定してください", Severity.WARN),
@@ -126,7 +126,13 @@ public enum ParkingErrorCode implements ErrorCode {
     VISITOR_SELF_CHECK_IN_DISABLED("PARKING_037", "この駐車場では来場者のチェックイン・完了は受付・管理者のみが行えます", Severity.WARN),
 
     /** 予約開始の24時間以内・チェックイン済みの来場者予約は予約者本人では取り消せない（キャンセルポリシー。CMP-261209-0503） */
-    VISITOR_CANCEL_MANAGER_ONLY("PARKING_038", "予約開始の24時間以内またはチェックイン済みの来場者予約は管理者のみが取り消せます", Severity.WARN);
+    VISITOR_CANCEL_MANAGER_ONLY("PARKING_038", "予約開始の24時間以内またはチェックイン済みの来場者予約は管理者のみが取り消せます", Severity.WARN),
+
+    APPLICATION_MAX_SPACES_EXCEEDED("PARKING_039", "1ユーザーあたりの最大割り当て数を超えています", Severity.WARN),
+
+    VEHICLE_ALREADY_ASSIGNED("PARKING_040", "この車両は既に駐車区画に割り当てられています", Severity.WARN),
+
+    LOTTERY_NOT_READY("PARKING_041", "抽選受付の締切後に抽選を実行できます", Severity.WARN);
 
     private final String code;
     private final String message;

@@ -733,16 +733,18 @@ abstract class AbstractParkingApplicationVisibilityContractIT extends AbstractMy
     }
 
     @Test
-    @DisplayName("AC-21: MANAGE_PARKING ありの DEPUTY_ADMIN の lottery は成功（200・申請が LOTTERY_PENDING）")
+    @DisplayName("AC-21: MANAGE_PARKING ありの DEPUTY_ADMIN の lottery は成功し、当選者を確定する")
     void AC21_権限ありDEPUTYの抽選は成功() throws Exception {
-        Long appId = insertApplication(spaceA1Id, memberAId, "PENDING");
-        em.flush();
+        setLotteryWindow(-1);
+        Long first = insertApplication(spaceA1Id, memberAId, "LOTTERY_PENDING");
+        Long second = insertApplication(spaceA1Id, memberA2Id, "LOTTERY_PENDING");
 
-        MvcResult r = mockMvc.perform(as(deputyWithPermId,
-                post(parkingBase(scopeAId) + "/applications/lottery?spaceId=" + spaceA1Id))).andReturn();
+        MvcResult result = runDecisionLottery();
 
-        assertThat(r.getResponse().getStatus()).as("応答: %s", r.getResponse().getContentAsString()).isEqualTo(200);
-        assertThat(applicationStatus(appId)).isEqualTo("LOTTERY_PENDING");
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        assertThat(List.of(applicationStatus(first), applicationStatus(second)))
+                .containsExactlyInAnyOrder("APPROVED", "REJECTED");
+        assertThat(activeAssignments(spaceA1Id)).isOne();
     }
 
     @Test
