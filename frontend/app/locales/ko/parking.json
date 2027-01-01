@@ -128,7 +128,8 @@
       "selectSpace": "구역 선택",
       "applicant": "신청자",
       "winner": "당첨",
-      "notSelected": "미당첨"
+      "notSelected": "미당첨",
+      "lotteryResultFor": "구역 {space}의 추첨 결과"
     }
   }
 }

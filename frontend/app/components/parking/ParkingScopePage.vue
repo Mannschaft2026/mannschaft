@@ -25,6 +25,7 @@ const managementBusy = ref(false)
 const managementNeedsRefresh = ref(false)
 const lotterySpaceId = ref<number | null>(null)
 const lotteryResult = ref<ApplicationResponse[]>([])
+const lotteryResultSpace = ref('')
 const now = ref(Date.now())
 let clockTimer: ReturnType<typeof setInterval> | undefined
 const { loadPermissions, isScopeAdmin, roleName, can } = useRoleAccess(props.scopeType, props.scopeId)
@@ -158,12 +159,13 @@ function confirmManagement(kind: 'approve' | 'reject' | 'lottery', id: number | 
     rejectLabel: t('parking.applications.cancelConfirm.reject'),
     accept: () => {
       if (kind === 'lottery' && !lotterySpaces.value.some(s => s.id === id)) return
+      const resultSpace = kind === 'lottery' ? (spaces.value.find(s => s.id === id)?.spaceNumber || `#${id}`) : ''
       if (kind === 'lottery') lotteryResult.value = []
       return manage(() => kind === 'approve'
       ? managementApi.approveApplication(props.scopeType, props.scopeId, id)
       : kind === 'reject'
         ? managementApi.rejectApplication(props.scopeType, props.scopeId, id, {})
-        : managementApi.runApplicationLottery(props.scopeType, props.scopeId, id).then((result) => { lotteryResult.value = result.data ?? [] }))
+        : managementApi.runApplicationLottery(props.scopeType, props.scopeId, id).then((result) => { lotteryResultSpace.value = resultSpace; lotteryResult.value = result.data ?? [] }))
     },
   })
 }
@@ -232,14 +234,17 @@ onBeforeUnmount(() => { if (clockTimer) clearInterval(clockTimer) })
       <Button v-if="managementNeedsRefresh" data-testid="parking-management-refresh" :label="t('parking.management.refresh')" :loading="managementBusy" @click="refreshManagement" />
       <template v-if="canManage">
       <label for="parking-lottery-space">{{ t('parking.management.space') }}</label>
-      <select id="parking-lottery-space" v-model="lotterySpaceId" class="w-full rounded border border-surface-300 p-2">
+      <select id="parking-lottery-space" v-model="lotterySpaceId" :disabled="managementBusy" class="w-full rounded border border-surface-300 p-2" @change="lotteryResult = []">
         <option :value="null">{{ t('parking.management.selectSpace') }}</option>
         <option v-for="space in lotterySpaces" :key="space.id" :value="space.id">{{ space.spaceNumber }}</option>
       </select>
       <Button data-testid="parking-application-lottery" :label="t('parking.management.lottery')" :disabled="!selectedLotteryAvailable || managementBusy || managementNeedsRefresh || flow.loading.value || loading || flow.cancellingIds.value.length > 0" @click="confirmManagement('lottery', lotterySpaceId ?? undefined)" />
-      <ul v-if="lotteryResult.length" data-testid="parking-lottery-results">
+      <div v-if="lotteryResult.length" data-testid="parking-lottery-results">
+        <p>{{ t('parking.management.lotteryResultFor', { space: lotteryResultSpace }) }}</p>
+        <ul>
         <li v-for="result in lotteryResult" :key="result.id">{{ result.user?.displayName || `#${result.userId}` }} — {{ result.status === 'APPROVED' ? t('parking.management.winner') : t('parking.management.notSelected') }}<span v-if="result.lotteryNumber != null"> ({{ result.lotteryNumber }})</span></li>
-      </ul>
+        </ul>
+      </div>
       </template>
     </SectionCard>
 

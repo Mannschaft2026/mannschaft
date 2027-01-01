@@ -128,7 +128,8 @@
       "selectSpace": "选择车位",
       "applicant": "申请人",
       "winner": "中选",
-      "notSelected": "未中选"
+      "notSelected": "未中选",
+      "lotteryResultFor": "车位 {space} 的抽签结果"
     }
   }
 }

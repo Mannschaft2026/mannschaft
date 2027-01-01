@@ -128,7 +128,8 @@
       "selectSpace": "Stellplatz auswählen",
       "applicant": "Antragsteller",
       "winner": "Ausgewählt",
-      "notSelected": "Nicht ausgewählt"
+      "notSelected": "Nicht ausgewählt",
+      "lotteryResultFor": "Auslosungsergebnis für Stellplatz {space}"
     }
   }
 }

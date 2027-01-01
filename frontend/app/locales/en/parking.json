@@ -128,7 +128,8 @@
       "selectSpace": "Select a space",
       "applicant": "Applicant",
       "winner": "Selected",
-      "notSelected": "Not selected"
+      "notSelected": "Not selected",
+      "lotteryResultFor": "Lottery results for space {space}"
     }
   }
 }

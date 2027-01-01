@@ -128,7 +128,8 @@
       "selectSpace": "選択してください",
       "applicant": "申請者",
       "winner": "当選",
-      "notSelected": "落選"
+      "notSelected": "落選",
+      "lotteryResultFor": "区画 {space} の抽選結果"
     }
   }
 }

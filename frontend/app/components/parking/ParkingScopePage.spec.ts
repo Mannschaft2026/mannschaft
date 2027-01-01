@@ -16,7 +16,7 @@ const access = {
   permissions: [] as string[],
 }
 
-mockNuxtImport('useI18n', () => () => ({ t: (k: string) => k, te: () => true }))
+mockNuxtImport('useI18n', () => () => ({ t: (k: string, params?: { space?: string }) => params?.space ? `${k} ${params.space}` : k, te: () => true }))
 mockNuxtImport('useNotification', () => () => ({ success: vi.fn(), error: vi.fn() }))
 mockNuxtImport('useErrorHandler', () => () => ({ handleApiError: vi.fn() }))
 mockNuxtImport('useConfirm', () => () => ({ require: (options: { accept: () => Promise<void> }) => { confirmAction = options.accept } }))
@@ -97,6 +97,35 @@ describe('ParkingScopePage の権限出し分け', () => {
     expect(wrapper.find('[data-testid="parking-application-lottery"]').attributes('disabled')).toBeDefined()
     await confirmAction!()
     expect(mockApi.mock.calls.filter(call => call[1]?.method === 'POST')).toHaveLength(1)
+  })
+
+  it('抽選中は区画変更を防ぎ、結果に対象区画を残し選択変更で消す', async () => {
+    Object.assign(access, { roleName: 'ADMIN', isScopeAdmin: true, permissions: [] })
+    let finish!: (value: unknown) => void
+    let completed = false
+    mockApi.mockImplementation(async (path: string, options?: { method?: string }) => {
+      if (options?.method === 'POST') return new Promise(resolve => { finish = resolve })
+      if (path.includes('/parking/spaces')) return { data: [
+        { id: 2, spaceNumber: 'A', status: completed ? 'OCCUPIED' : 'VACANT', allocationMethod: 'LOTTERY', applicationStatus: 'LOTTERY_CLOSED' },
+        { id: 3, spaceNumber: 'B', status: 'VACANT', allocationMethod: 'LOTTERY', applicationStatus: 'LOTTERY_CLOSED' },
+      ], meta: { total: 2, totalPages: 1 } }
+      return { data: [], meta: { total: 0, totalPages: 0 } }
+    })
+    const wrapper = await mountPage()
+    await flushPromises()
+    const select = wrapper.find('#parking-lottery-space')
+    await select.setValue('2')
+    await wrapper.find('[data-testid="parking-application-lottery"]').trigger('click')
+    const pending = confirmAction!()
+    await flushPromises()
+    expect(select.attributes('disabled')).toBeDefined()
+    completed = true
+    finish({ data: [{ id: 1, userId: 7, status: 'APPROVED' }] })
+    await pending
+    await flushPromises()
+    expect(wrapper.find('[data-testid="parking-lottery-results"]').text()).toContain('parking.management.lotteryResultFor A')
+    await select.setValue('3')
+    expect(wrapper.find('[data-testid="parking-lottery-results"]').exists()).toBe(false)
   })
 
   it('所属のない SYSTEM_ADMIN には申請ボタンも管理ボタンも出さない', async () => {

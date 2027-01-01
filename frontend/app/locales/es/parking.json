@@ -128,7 +128,8 @@
       "selectSpace": "Selecciona una plaza",
       "applicant": "Solicitante",
       "winner": "Seleccionado",
-      "notSelected": "No seleccionado"
+      "notSelected": "No seleccionado",
+      "lotteryResultFor": "Resultado del sorteo para la plaza {space}"
     }
   }
 }
