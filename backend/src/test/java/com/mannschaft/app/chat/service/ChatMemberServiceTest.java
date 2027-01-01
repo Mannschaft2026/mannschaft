@@ -371,11 +371,27 @@ class ChatMemberServiceTest {
             given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, USER_ID))
                     .willReturn(Optional.of(member));
 
+            given(channelService.initialUnreadBoundary(CHANNEL_ID)).willReturn(null);
+
             // when
             chatMemberService.markAsRead(CHANNEL_ID, USER_ID);
 
             // then
             verify(memberRepository).markLegacyRead(eq(CHANNEL_ID), eq(USER_ID), any());
+            verify(eventPublisher).publishUnreadInvalidated(CHANNEL_ID, USER_ID);
+        }
+
+        @Test
+        @DisplayName("切替後の既読は現在の連番へ進め、旧countを更新しない")
+        void 切替後の既読は連番境界を保存する() {
+            given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, USER_ID))
+                    .willReturn(Optional.of(createMember(ChannelMemberRole.MEMBER)));
+            given(channelService.initialUnreadBoundary(CHANNEL_ID)).willReturn(7L);
+
+            chatMemberService.markAsRead(CHANNEL_ID, USER_ID);
+
+            verify(memberRepository).markSequenceRead(eq(CHANNEL_ID), eq(USER_ID), eq(7L), any());
+            verify(memberRepository, never()).markLegacyRead(any(), any(), any());
             verify(eventPublisher).publishUnreadInvalidated(CHANNEL_ID, USER_ID);
         }
     }

@@ -1286,8 +1286,8 @@ class ChatMessageServiceTest {
         }
 
         @Test
-        @DisplayName("削除は未読数に触れない（減算は行わない）")
-        void 削除は未読数に触れない() {
+        @DisplayName("削除は保存済みの旧未読数を書き換えない")
+        void 削除は保存済みの旧未読数を書き換えない() {
             LocalDateTime at = LocalDateTime.of(2026, 11, 10, 9, 0);
             ChatMessageEntity msg = messageWithId(MESSAGE_ID, "消す本文", at);
             given(messageRepository.findById(MESSAGE_ID)).willReturn(Optional.of(msg));
@@ -1299,7 +1299,8 @@ class ChatMessageServiceTest {
 
             chatMessageService.deleteMessage(MESSAGE_ID, SENDER_ID);
 
-            org.mockito.Mockito.verifyNoInteractions(memberRepository);
+            verify(memberRepository).isUnreadCutoverActive();
+            org.mockito.Mockito.verifyNoMoreInteractions(memberRepository);
         }
     }
 }
