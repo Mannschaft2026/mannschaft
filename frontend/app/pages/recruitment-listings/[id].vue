@@ -19,6 +19,9 @@ const authStore = useAuthStore()
 const { handleApiError } = useErrorHandler()
 
 const listingId = computed(() => Number(route.params.id))
+// 正の整数でない id の募集は存在し得ない。API を呼ぶと 400 になり再試行しても直らないため、呼ばずに「見つからない」を出す。
+const isValidListingId = computed(() => /^\d+$/.test(String(route.params.id))
+  && Number.isSafeInteger(listingId.value) && listingId.value > 0)
 const listing = ref<RecruitmentListingResponse | null>(null)
 const loading = ref(false)
 const myParticipation = ref<RecruitmentParticipantResponse | null>(null)
@@ -27,7 +30,7 @@ const cancelling = ref(false)
 const participationLoaded = ref(false)
 const participationError = shallowRef<unknown>(null)
 const loadError = shallowRef<unknown>(null)
-const loadErrorNotFound = computed(() => getLoadErrorHttpStatus(loadError.value) === 404)
+const loadErrorNotFound = computed(() => !isValidListingId.value || getLoadErrorHttpStatus(loadError.value) === 404)
 
 const scopedListing = computed(() => listing.value?.scopeType === 'TEAM' || listing.value?.scopeType === 'ORGANIZATION')
 const scopedDraft = computed(() => listing.value?.status === 'DRAFT' && scopedListing.value)
@@ -138,6 +141,7 @@ async function loadParticipation() {
 }
 
 async function load() {
+  if (!isValidListingId.value) return
   loading.value = true
   loadError.value = null
   try {
@@ -346,10 +350,11 @@ onMounted(() => load())
     />
   </div>
 
-  <div v-else-if="loadError" class="container mx-auto max-w-3xl p-4">
+  <div v-else-if="!isValidListingId || loadError" class="container mx-auto max-w-3xl p-4">
     <BackButton to="/recruitment-listings" :label="t('recruitment.detail.backToList')" />
     <DashboardErrorState
       :error="loadError"
+      :kind="isValidListingId ? undefined : 'notFoundOrForbidden'"
       :title="loadErrorNotFound ? t('recruitment.detail.notFound.title') : undefined"
       :message="loadErrorNotFound ? t('recruitment.detail.notFound.message') : undefined"
       testid="recruitment-detail-load-error"
