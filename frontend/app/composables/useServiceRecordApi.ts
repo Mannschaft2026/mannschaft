@@ -3,6 +3,7 @@ import { isClientRuntime } from '~/utils/isClientRuntime'
 import { requestWithTimeout } from '~/utils/requestTimeout'
 import type {
   CreateServiceRecordRequest,
+  ServiceRecordPage,
   ServiceRecordResponse,
   ServiceRecordSettings,
   ServiceRecordTemplate,
@@ -37,10 +38,7 @@ export function useServiceRecordApi() {
   // === Records ===
   async function getRecords(teamId: string, params?: Record<string, unknown>) {
     const qs = buildApiQuery(params ?? {})
-    return api<{
-      data: ServiceRecordResponse[]
-      meta: { page: number; size: number; total: number; totalPages: number }
-    }>(`/api/v1/teams/${teamId}/service-records?${qs}`)
+    return api<ServiceRecordPage>(`/api/v1/teams/${teamId}/service-records?${qs}`)
   }
 
   async function getRecord(teamId: string, recordId: number) {
@@ -263,8 +261,9 @@ export function useServiceRecordApi() {
   }
 
   // === My History ===
-  async function getMyHistory() {
-    return api<{ data: ServiceRecordResponse[] }>('/api/v1/service-records/me')
+  /** 自分の確定済みの記録（在籍する全チーム、施術日の新しい順）。`page` は 0 始まり。 */
+  async function getMyHistory(params: { page: number }) {
+    return api<ServiceRecordPage>(`/api/v1/service-records/me?${buildApiQuery(params)}`)
   }
 
   return {

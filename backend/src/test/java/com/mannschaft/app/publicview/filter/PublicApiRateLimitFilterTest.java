@@ -1243,8 +1243,8 @@ class PublicApiRateLimitFilterTest {
     @CsvSource({
             "/api/v1/line/webhook/3f9a0c1d2e4b5a69788796a5b4c3d2e13f9a0c1d2e4b5a69788796a5b4c3d2e1, /api/v1/line/webhook/*",
             "/api/v1/line/webhook/af9a0c1d2e4b5a69788796a5b4c3d2e13f9a0c1d2e4b5a69788796a5b4c3d2e1, /api/v1/line/webhook/*",
-            "/incoming/7c1e5d2a-0b34-4f6e-9a7d-112233445566, /incoming/*",
-            "/incoming/ac1e5d2a-0b34-4f6e-9a7d-112233445566, /incoming/*"
+            "/api/v1/webhooks/incoming/7c1e5d2a-0b34-4f6e-9a7d-112233445566, /api/v1/webhooks/incoming/*",
+            "/api/v1/webhooks/incoming/ac1e5d2a-0b34-4f6e-9a7d-112233445566, /api/v1/webhooks/incoming/*"
     })
     @DisplayName("CMP-261224-1347: Webhook のパスの合言葉は、通過・超過どちらのメトリクスのタグにも残らない")
     void webhookSecret_isMaskedInMetricTags(String path, String expectedTag) throws Exception {

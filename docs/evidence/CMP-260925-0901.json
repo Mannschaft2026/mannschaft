@@ -1,0 +1,84 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260925-0901",
+  "scope": "app",
+  "implementation": {
+    "pr": 6999,
+    "sha": "7a19cb0b2ad703861ed0906d40a1ac23bfff43eb"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "シフト表作成を連打しても1件だけ保存される",
+      "tests": [
+        {
+          "name": "index.double-submit.spec.ts と実機 AC1 の画面と API 一覧",
+          "evidence": "docs/evidence/CMP-260925-0901-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "枠の個別・一括作成で1回分だけを保存し、意図した再試行は可能",
+      "tests": [
+        {
+          "name": "slot-edit-i18n.spec.ts、ShiftSlotEditDialog.spec.ts と AC2、時間差のある連打",
+          "evidence": "docs/evidence/CMP-260925-0901-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "ポジションの保存を連打しても1件だけ保存される",
+      "tests": [
+        {
+          "name": "実機 AC3 と時間差のある連打で送信数と保存数を照合",
+          "evidence": "docs/evidence/CMP-260925-0901-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "管理権限のない利用者には作成操作が出ない",
+      "tests": [
+        {
+          "name": "実機 AC4 と権限別の独立探索",
+          "evidence": "docs/evidence/CMP-260925-0901-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52986146542
+    },
+    {
+      "runId": 52986146578
+    },
+    {
+      "runId": 52986146621
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260925-0901-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260925-0901-review.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260925-0901-review.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "一括作成の成功後、ダイアログが消える前に同じ枠を再送できた",
+      "test": "成功後に閉じたダイアログでは再送せず、開き直すと再度作成できる",
+      "redEvidence": "docs/evidence/CMP-260925-0901-review.md",
+      "greenEvidence": "docs/evidence/CMP-260925-0901-review.md"
+    }
+  ]
+}

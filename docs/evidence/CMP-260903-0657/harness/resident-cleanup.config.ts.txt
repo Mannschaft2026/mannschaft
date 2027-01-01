@@ -1,0 +1,2 @@
+import config from './resident.config'
+export default { ...config, testMatch: 'resident-cleanup.spec.ts', outputDir: './resident-cleanup-results', reporter: [['list'], ['json', { outputFile: './resident-cleanup-results/report.json' }]] }

@@ -33,9 +33,18 @@ describe('resolveSurveyDisplayMode（表示モードの優先順位）', () => {
       allowMultipleSubmissions: false,
       responseRequested: false,
       resultsForbidden: false,
+      concealedFromSupportAccess: false,
       ...overrides,
     })
   }
+
+  it('サポート閲覧中に伏せるときは、下書き以外は回答・締切・権限によらず同じ表示にする', () => {
+    for (const status of ['PUBLISHED', 'CLOSED'] as const)
+      for (const hasResponded of [true, false])
+        for (const canViewResults of [true, false])
+          expect(mode({ concealedFromSupportAccess: true, status, hasResponded, canViewResults })).toBe('concealed-from-support-access')
+    expect(mode({ concealedFromSupportAccess: true, status: 'DRAFT' })).toBe('draft')
+  })
 
   /**
    * 実際のアンケート属性から、画面と同じ経路（プライバシー判定 → モード決定）で解決する。
@@ -66,6 +75,7 @@ describe('resolveSurveyDisplayMode（表示モードの優先順位）', () => {
       allowMultipleSubmissions: params.allowMultipleSubmissions ?? false,
       responseRequested: params.responseRequested ?? false,
       resultsForbidden: params.resultsForbidden ?? false,
+      concealedFromSupportAccess: false,
     })
   }
 
@@ -339,6 +349,7 @@ describe('shouldShowRespondCta（結果画面の回答導線）', () => {
         allowMultipleSubmissions: false,
         responseRequested: false,
         resultsForbidden: false,
+        concealedFromSupportAccess: false,
       }),
     ).toBe('results')
     expect(cta({ hasResponded: false })).toBe(true)

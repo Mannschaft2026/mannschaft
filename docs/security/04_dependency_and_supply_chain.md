@@ -118,7 +118,7 @@ updates:
 
 ### 4.3. picomatch の期限付き個別例外（2026-11-18）と、撤去済みの node-forge / braces 例外
 
-現状（2026-12-02〜）: **tar の high 19 件（GHSA-mhqm-9wj8-w7r4 / jmj2-9c5q-vw73 / hqgx-p3r3-2cfg / gvrf-jx37-rjv5 / 4pf9-5fpx-xmr6 / 3wwj-8j6r-q339 に加え、同日の追加公開分 wpwg-r92p-fjjh / rgjp-p5j7-w36x / qv2w-fc3h-pm27 / mpg7-vg3p-wc3m / ffhw-4r4q-5cwv / 7c32-79xj-j3jp / ph3c-p786-j4rp。追加 7 件も同じ理由・同じ期限でマスター再裁定 2026-12-02 により免除。2026-12-03 に新規公開分 p96f-8xj2-g85p（ReadEntry pending PAX size reapplication、>=7.0.0 <8.0.0）/ xm6h-2993-3ch9（PathReservations.getDirs() の二次メモリ消費、<8.0.0）/ 9hmx-4f52-v64x（比率上限内の展開がメモリにバッファされる、<8.0.0）の3件も同じ理由・同じ期限でマスター承認（2026-12-03）により追加免除。2026-12-05 に新規公開分 9239-v992-p74f（maxDecompressionRatio を迂回する無制限のメモリ確保による DoS、<8.0.0）も、修正版は tar 8.x のみで現行の @mapbox/node-pre-gyp 2.0.3 の宣言範囲 `^7.4.0` の外にあるため、同じ理由・同じ期限でマスター承認（2026-12-05）により追加免除。2026-12-08 に新規公開分 5qxq-cgm8-6j7r（async extract で深い symlink linkpath が二次計算量の getDirs に達し捕捉不能なヒープ枯渇、<8.0.0）/ 343g-5v7x-x325（上限のない linkpath が async のパス予約で二次計算量の getDirs を引き起こし捕捉不能な OOM、<8.0.0）の2件も、修正版は tar 8.x のみで、最新の @mapbox/node-pre-gyp 2.0.3 も宣言範囲 `^7.4.0` のままで未対応のため、同じ理由・同じ期限でマスター承認（2026-12-08）により追加免除。元の 6 件はいずれも symlink 展開時のパス脱出、範囲 <8.0.0 系）のみ**、`frontend/scripts/audit-with-exemption.mjs` の `EXEMPT_ADVISORY_URLS` で期限付き（2026-12-31T00:00:00Z に失効。2026-12-30 UTC 末日まで有効）に除外している。マスター承認 2026-12-02、追跡 CMP-261202-1157。2026-12-16 マスター承認で期限を 2026-12-30 まで延長（上流の node-pre-gyp 2.0.3 / @vercel/nft 1.11.23 は 2026-12-16 時点で tar 7 系のまま）。理由: 修正版は tar 8.x のみで、`@mapbox/node-pre-gyp` の宣言範囲 `^7.4.0` の外にあり、overrides で 8.x へ上げると宣言範囲を破る。経路は nuxt → @nuxt/nitro-server → nitropack → @vercel/nft → @mapbox/node-pre-gyp → tar のビルド時のみの依存で、実行時には読み込まれない。上流（@vercel/nft / node-pre-gyp）が tar 8.x に対応したら更新して本例外を撤去する。除外は GHSA 単位で、別の high/critical advisory が混ざれば従来どおり拒否する。期限切れ後は CI が落ちる。`--audit-level` の緩和は引き続き禁止。（旧例外の picomatch GHSA-fc5q-39xc-vjpf は 2026-12-02 に失効し、現在は audit に出ないため撤去した。）
+現状（2026-12-02〜）: **tar の high 19 件（GHSA-mhqm-9wj8-w7r4 / jmj2-9c5q-vw73 / hqgx-p3r3-2cfg / gvrf-jx37-rjv5 / 4pf9-5fpx-xmr6 / 3wwj-8j6r-q339 に加え、同日の追加公開分 wpwg-r92p-fjjh / rgjp-p5j7-w36x / qv2w-fc3h-pm27 / mpg7-vg3p-wc3m / ffhw-4r4q-5cwv / 7c32-79xj-j3jp / ph3c-p786-j4rp。追加 7 件も同じ理由・同じ期限でマスター再裁定 2026-12-02 により免除。2026-12-03 に新規公開分 p96f-8xj2-g85p（ReadEntry pending PAX size reapplication、>=7.0.0 <8.0.0）/ xm6h-2993-3ch9（PathReservations.getDirs() の二次メモリ消費、<8.0.0）/ 9hmx-4f52-v64x（比率上限内の展開がメモリにバッファされる、<8.0.0）の3件も同じ理由・同じ期限でマスター承認（2026-12-03）により追加免除。2026-12-05 に新規公開分 9239-v992-p74f（maxDecompressionRatio を迂回する無制限のメモリ確保による DoS、<8.0.0）も、修正版は tar 8.x のみで現行の @mapbox/node-pre-gyp 2.0.3 の宣言範囲 `^7.4.0` の外にあるため、同じ理由・同じ期限でマスター承認（2026-12-05）により追加免除。2026-12-08 に新規公開分 5qxq-cgm8-6j7r（async extract で深い symlink linkpath が二次計算量の getDirs に達し捕捉不能なヒープ枯渇、<8.0.0）/ 343g-5v7x-x325（上限のない linkpath が async のパス予約で二次計算量の getDirs を引き起こし捕捉不能な OOM、<8.0.0）の2件も、修正版は tar 8.x のみで、最新の @mapbox/node-pre-gyp 2.0.3 も宣言範囲 `^7.4.0` のままで未対応のため、同じ理由・同じ期限でマスター承認（2026-12-08）により追加免除。元の 6 件はいずれも symlink 展開時のパス脱出、範囲 <8.0.0 系）のみ**、`frontend/scripts/audit-with-exemption.mjs` の `EXEMPT_ADVISORY_URLS` で期限付き（2027-01-14T00:00:00Z に失効。2027-01-13 UTC 末日まで有効）に除外している。マスター承認 2026-12-02、追跡 CMP-261202-1157。2026-12-16 マスター承認で期限を 2026-12-30 まで延長（上流の node-pre-gyp 2.0.3 / @vercel/nft 1.11.23 は 2026-12-16 時点で tar 7 系のまま）。2026-12-30 マスター承認で期限を 2027-01-13 まで再延長（上流は 2026-12-30 時点でも tar 7 系のまま。除外の対象は増やしていない）。理由: 修正版は tar 8.x のみで、`@mapbox/node-pre-gyp` の宣言範囲 `^7.4.0` の外にあり、overrides で 8.x へ上げると宣言範囲を破る。経路は nuxt → @nuxt/nitro-server → nitropack → @vercel/nft → @mapbox/node-pre-gyp → tar のビルド時のみの依存で、実行時には読み込まれない。上流（@vercel/nft / node-pre-gyp）が tar 8.x に対応したら更新して本例外を撤去する。除外は GHSA 単位で、別の high/critical advisory が混ざれば従来どおり拒否する。期限切れ後は CI が落ちる。`--audit-level` の緩和は引き続き禁止。（旧例外の picomatch GHSA-fc5q-39xc-vjpf は 2026-12-02 に失効し、現在は audit に出ないため撤去した。）
 
 （以下は撤去済みの旧例外の記録）
 旧状態: 監査例外の仕組み（`EXEMPTIONS` 表）は畳んだ。個別除外は **ゼロ** で、`npm audit` の high/critical は **無条件で CI を落とす**。除外を再導入する場合は GHSA 単位・期限付き・到達経路限定で定義し、本書に理由を残すこと。`--audit-level` の緩和は引き続き禁止。
@@ -134,17 +134,13 @@ updates:
 
 新しい監査findingは `simple-git`（GHSA-x6jw-m9v5-85vh / GHSA-g4wm-2vf7-vfgr / GHSA-858h-whjf-mvg5）、`@simple-git/argv-parser`（GHSA-v5rq-49vh-5v5c）、`@vue/server-renderer`（GHSA-g2v6-rqmx-r4w6）、`seroval`（GHSA-jp82-f5mq-hwhp）、`source-map-js`（GHSA-68fv-2mgg-jv7q）。公式修正版をそれぞれ simple-git 4.0.1、argv-parser 2.0.1、Vue/server-renderer 3.5.42、seroval 1.6.3、source-map-js 1.2.2 へ引き上げる。simple-git 4.0.1 自身の argv-parser 依存は exact 2.0.0 のため、その子依存と他の消費者も exact 2.0.1 へ指定する。監査例外の追加・閾値緩和・Nuxtの降格は行わない。
 
-Nuxt DevTools は `@nuxt/devtools` override で3.4.1に固定する。安定版3.4.2も同じdefault importを持ち、4系betaへの更新はNuxt/Viteの変更を伴うため採用しない。Nuxt DevTools 3.4.1 は配布物 `dist/chunks/module-main.mjs` に default import を一つ持つ。一方、simple-git v4 は default export を削除したため、`scripts/patch-nuxt-devtools-simple-git.mjs` を正規 postinstall の `nuxt prepare` より前に実行し、その唯一の import を `import { simpleGit as Git } from 'simple-git'` へ合わせる。Gitの branch/revparse/status APIや本体の認可・Git unsafe guard は変更しない。対象版3.4.1・元配布SHA256 `13f0dbd2e845848ad98fe644eab152c43a0a8cb88d6ff04a4bd77d12a68ac784`・補正後SHA256 `e42d96ee5d9a85f68785341fcac20b161da70336c5a10a11da5ea703d6c7406e` が一致するものだけを受理し、既に同一補正済みの場合のみ冪等とする。未知版・改変bytes・symlink・任意pathは失敗させる。変更対象は install された node_modules 内の一ファイルだけで、公式配布物をリポジトリへ複製しない。追加npmパッケージは使わず、Dockerの依存インストール段階にも同じ厳格スクリプトを渡す。postcss-selector-parserは7.1.6へ固定する。
-
-解除条件は、安定版の公式DevToolsがnamed importへ対応し、適切な修正済みsimple-git/argv-parserへ依存し、正規npm ci→nuxt prepareと実監査ゲート・FE CIが通ること。その時に互換script/test・postinstall挿入を除去し、不要となった限定overrideも見直す。版を更新してSHA検査を単に緩める運用は禁止。監査例外の追加や閾値緩和は行わない。
-
-本節の版指定だけで検証済みとは扱わない。正規lock生成、実npm ci/nuxt prepare、配布bytesを用いた互換補正テスト、実auditと既監査ゲート、FE unit/lint/type/type-drift の実行結果が別途必要。
+Nuxt 4.7.1 と公式 DevTools 4.4.0 の移行に伴い、DevTools 3.4.1 用の補正と override は撤去した。DevTools 4.4.0 は simple-git を直接依存せず、通常設定では引き続き無効とする。残存する simple-git と argv-parser の解決版は監査する。監査例外と閾値は変更しない。
 
 ### 4.6. simple-git 等の修正版と DevTools 無効化（2026-10-07）
 
 新たに検出された [simple-git](https://github.com/advisories/GHSA-x6jw-m9v5-85vh) / [argv-parser](https://github.com/advisories/GHSA-v5rq-49vh-5v5c) の critical は例外に追加せず、simple-git 4.0.2（argv-parser 2.0.1）へ更新する。[Vue SSR](https://github.com/advisories/GHSA-g2v6-rqmx-r4w6) 3.5.43、[seroval](https://github.com/advisories/GHSA-jp82-f5mq-hwhp) 1.6.8、[source-map-js](https://github.com/advisories/GHSA-68fv-2mgg-jv7q) 1.2.2、[postcss-selector-parser](https://github.com/advisories/GHSA-rj75-hqrm-r3gf) 7.1.6 も既知 advisory の影響範囲外へ更新する。Vue compiler-sfc の実依存要求を満たすため、正規 npm resolver の PostCSS 8.5.29 / nanoid 3.3.20 の node を同期し、既存 platform binding は保持する。
 
-利用方針の選択により全環境で `devtools.enabled: false` とする。§4.5 の版・配布物 SHA を照合する互換パッチは保持する。Docker の依存インストール段階では製品 Nuxt 設定をまだコピーしていないため、このパッチが必要である。installed Nuxt の静的条件分岐を確認したが、修正後の実 dev 起動・CI・本番生成は別途検証が必要であり、本記録だけで合格とは扱わない。監査例外の追加や audit 閾値緩和は行わない（個別例外の仕組みは撤去済み。§4.3）。
+利用方針により全環境で `devtools.enabled: false` とする。DevTools 4 は開発依存として明示し、Nuxt の onboard による実行時ダウンロードを避ける。実開発起動・CI・本番生成は別途検証する。
 
 2026-10-07 の追加監査では [sharp の GHSA-wq5f-xc86-pv6w](https://github.com/lovell/sharp/security/advisories/GHSA-wq5f-xc86-pv6w) と [shell-quote の GHSA-pqg4-j6r4-53mv](https://github.com/ljharb/shell-quote/security/advisories/GHSA-pqg4-j6r4-53mv) が検出された。sharp 0.35.5（対応する全プラットフォーム配布物を含む）と shell-quote 1.11.0 を通常 npm 解決による修正版候補とする。候補 lock の読み取り監査は critical 0、既存の期限付き例外のみ high 18 で、既存 checkAudit の実終了値は 0。npm ci、実開発起動、Sharp の実ロード、本番生成の検証は別途必要であり、この候補監査だけで合格とは扱わない。新しい例外や閾値緩和は行わない。
 
@@ -167,19 +163,16 @@ Webhook の URL は Zod 4 により前後の空白と ASCII tab/CR/LF を除い�
 
 ### 4.8. Nitro/MLLY の限定モジュール解決補正（2026-11-12）
 
-Windows の標準 SSR production build で、Nitro 2.13.4 の外部化判定が `fileURLToPath` の native 逆slashと正規化済みidを直接比較し、主entry/公開subpathの一致を見失う。また MLLY 1.8.2 の `lookupNodeModuleSubpath` は対象fileに近い入れ子manifestを読み、Vue の root exports から正式な `./server-renderer` を逆引きできない。この2点だけを `frontend/scripts/patch-nitro-module-resolution.mjs` で補正する。Nitroは返却pathを既存の `normalize` へ通し、MLLYはparse済みのdir/nameでroot package.jsonを読む（CJS/ESM双方）。非公開 `vue/server-renderer/index.mjs` を公開したり、exportsの制限を迂回したりしない。
+Windows の SSR 外部化で発生した Nitro 2.13.4 のパス正規化不備は Nitro 2.14.0 の公式配布物で修正されたため、Nitro 自体への補正を撤去した。実配布物を使う正規化回帰は維持し、実 Windows build は別途確認する。
 
-| 対象（版） | 公式配布物SHA256 | 補正後SHA256 |
+MLly 1.8.2 の `lookupNodeModuleSubpath` は入れ子 manifest を読み Vue の root exports を逆引きできないため、`frontend/scripts/patch-nitro-module-resolution.mjs` で CJS と ESM を補正する。固定版、公式 SHA256、唯一一致置換と補正後 SHA256 を検査し、未知版・未知 bytes・symlink・任意パスを拒否する。両対象を事前検証し、一方の不一致時は書き込まない。
+
+| 対象 | 公式配布物 SHA256 | 補正後 SHA256 |
 |---|---|---|
-| nitropack 2.13.4 `dist/rollup/index.mjs` | `847ad3149fd532c8241293de7d8d08b1b181fe2ddc4793f1b1add59c4ad5a5ae` | `fad016c0a5be7bbf31874aee444272e02807ceab06107c942cfe7f61aee743aa` |
 | mlly 1.8.2 `dist/index.cjs` | `5eff0719b8c589ec720f013928a4b61063077b6220e5babc6133d81febf8d901` | `280232f73546025e6cb314bd618b0b0798e883fa78a0cffd7d129c62cd4cd0c1` |
 | mlly 1.8.2 `dist/index.mjs` | `170c8b21a62adf2803ad08305b5b7d1c0ad1c45db35136f5ffaa4572bf961656` | `a828dca32ee48caad4a6fe14c4d699ddbb5e305cc99e777d25ceef6030963612` |
 
-正規npm ci（Node 22.23.2/npm 10.9.8）のintegrity検証を通った対象bytesからSHAを採取し、lockは変更しない。3対象を固定版・全byteSHA・唯一一致置換・補正後SHAで限定し、同一適用済みbytesだけ冪等とする。所有frontendの実dirを起点とし、任意path引数・symlinkを拒否する。全対象を事前検証し、未知版/bytesが1つでもあれば全無書込。途中write失敗や書込後SHA不一致は非0となり、postinstallの `&& nuxt prepare` へ進まない。既存DevTools補正の後に実行し、Docker依存stageのCOPYと既存FE CIのNode回帰試験にも接続する。依存版・lock・SSR/CSP/auth・監査閾値/例外は変更しない。
-
-回帰は実MLLYのCJS/ESM公開APIでroot exports逆引き・公開guessの同一実file・主entry・非公開subpath拒否を検査する。Nitroは実配布物のtryResolveを切り出し、Windowsの実native pathと正規化済みidの一致を検査する。Linux上の逆slash合成境界試験は実Windows試験と区別する。固定bytesの唯一置換/冪等と、最終対象の未知bytes・後段版不一致・linkでの先行対象無書込も検査する。代表条件 `node/import/production` の単体回帰は実builderの全条件やbuild完走の証明ではない。標準SSR production build終端、実BE/FE/DBを使う権限横断UI、実機後のfresh3、独立検分とCIは別途必要で、単体GREENだけでは戦役完了としない（CMP-261112-0158）。
-
-解除条件は公式の安定版Nitro/MLLYが両原因を解消し、公開API回帰とWindows標準SSR production build・実機・CIを通ること。その時にhelper/test・postinstall挿入・Docker COPYを除去し、CIの試験列挙を更新する。版やSHAの検査を緩めて更新を通す運用は行わない。
+公開 API 回帰で主 entry と公開 subpath の解決および非公開 subpath の拒否を確認する。MLly の公式安定版が原因を解消し、公開 API 回帰・Windows SSR・実機・CI を通った時に補正を撤去する。版や SHA の検査を緩めない。
 
 ## 5. 脆弱性対応フロー
 
@@ -188,6 +181,17 @@ Windows の標準 SSR production build で、Nitro 2.13.4 の外部化判定が 
 3. **更新**: 依存を更新（Dependabot PR を利用 or 手動）
 4. **検証**: CI（ビルド・テスト）通過 + 必要に応じ実機確認
 5. **記録**: 重大なものは監査ログ / セキュリティスキャン状態表示（`GITHUB_API_TOKEN` 経由、system_admin_security_scan）で可視化
+
+### 5.1 バックエンドの Dependency-Check の抑制と BOM の上書き（CMP-261225-2113）
+
+- **抑制ファイル**: `backend/owasp-suppression.xml`。`backend/build.gradle.kts` の `dependencyCheck.suppressionFile` から読む。抑制してよいのは「このアプリでは到達しない」とコードで確かめた CVE だけで、版上げで消せるものは版上げで消す。
+- **抑制の書き方**: 1 つの `<suppress>` に `<notes>`（① CVE の要旨 ② 到達しない根拠＝使っていないクラス・設定名 ③ 解除条件）を必ず書き、`<cve>` で 1 件ずつ名指しし、`<packageUrl>` で対象のライブラリと解決後の版を絞る。`<cpe>` や packageUrl だけの全面抑制は禁止。到達しうる CVE（CVE-2026-59282・CVE-2026-65637）は抑制しない。
+- **番人**: `backend/build-logic/src/test/kotlin/OwaspSuppressionFileTest.kt`（CI の `./gradlew -p build-logic test`）が、notes の有無・CVE の名指し・packageUrl の有無・到達しうる CVE の抑制・suppressionFile の配線を検査する。
+- **BOM の上書き**: Spring Boot 3.5.16 の BOM の既定版に CVE が残るものは、`backend/build-logic/src/main/kotlin/mannschaft.backend-conventions.gradle.kts` の `extra["tomcat.version"]`・`extra["netty.version"]`・`extra["log4j2.version"]` で上書きし、web-push 5.1.1 の推移依存（jose4j・async-http-client）と swagger-ui の webjar（5.36.0）は constraints で上げる。いずれも Boot 4 移行で BOM が追いついたら消す。
+- **BOM の版を戻す上書き（mysql-connector-j）**: Boot 3.5.16 の BOM 既定の 9.7.0 には Oracle CPU 2026-07 の CVE-2026-60586（7.7）・CVE-2026-60623（7.1）・CVE-2026-60624・CVE-2026-61082（6.5）が残り（影響範囲 9.7.0〜9.7.1）、Maven Central に修正版が無い。そのため `extra["mysql.version"] = "9.6.0"` で範囲外の 9.6.0（Boot 3.5.13 まで使っていた版）に戻す。9.7.2 以上か 9.8 系の修正版が Maven Central に出たら外す（Boot 4 移行を待たない）。`backend/scripts/migration-baseline/lib.sh` の `CONNECTOR_VERSION` も同じ版にそろえる。
+- **swagger-ui 同梱の DOMPurify**: webjar の最新 5.36.0 が同梱する DOMPurify 3.4.17 の CVE-2026-144292・CVE-2026-140391（`SAFE_FOR_TEMPLATES` の回避、3.4.18 で修正）は、swagger-ui の `sanitize` 呼び出しが `SAFE_FOR_TEMPLATES` を使わず、本番（`application-prod.yml`）は swagger-ui・api-docs を無効にしているため到達しないとして抑制する。webjar が DOMPurify 3.4.18 以上を同梱したら外す。
+- **swagger-ui の webjar を上げるときは springdoc 側の版もそろえる**: springdoc 2.8.17 は同梱の `springdoc.config.properties` の `springdoc.swagger-ui.version`（5.32.2）で `META-INF/resources/webjars/swagger-ui/<版>/` を探すので、webjar だけを上げると `GET /swagger-ui/index.html` が 404 になる。`backend/src/main/java/com/mannschaft/app/config/SwaggerUiWebjarVersionEnvironmentPostProcessor.java` がクラスパス上の webjar の版（webjars-locator-lite で `pom.properties` から読む）を `springdoc.swagger-ui.version` に入れるので、版の正本は build-logic の constraints 1か所で足りる。`application.yml` に版を書かない（二重管理になり、上書きを外すときに逆向きに食い違う）。番人は `SwaggerUiWebjarVersionTest`（版の一致と `GET /swagger-ui/index.html` の 200）。
+- **H2**: openapi-gen 用の H2 は `developmentOnly`（bootRun・generateOpenApiDocs の runtimeClasspath には入るが、本番 bootJar の productionRuntimeClasspath には入らない）と `testRuntimeOnly` で宣言する。
 
 ---
 
@@ -203,6 +207,9 @@ Windows の標準 SSR production build で、Nitro 2.13.4 の外部化判定が 
 | 日付 | 変更 |
 |---|---|
 | 2026-12-29 | §2/§3/§4 に番人専用の npm マニフェスト `docs/features/early_release/scripts/ast/`（typescript・@vue/compiler-sfc を frontend と同じ版に固定）を追加。PR 軽量検査で `npm ci --ignore-scripts`・版の検査・`npm audit --audit-level=high` を実行し、Dependabot の対象にも加えた（陣 A4-7 T9） |
+| 2026-12-29 | §5.1 に swagger-ui の webjar を上げるときの springdoc 側の版のそろえ方（`SwaggerUiWebjarVersionEnvironmentPostProcessor`・番人 `SwaggerUiWebjarVersionTest`）を追記（CMP-261225-2113） |
+| 2026-12-27 | §5.1 に mysql-connector-j を 9.6.0 に戻す上書き（9.7.0 の CVE-2026-60586 ほか）と、swagger-ui 同梱の DOMPurify 3.4.17 の抑制（CVE-2026-144292・CVE-2026-140391）を追記（CMP-261225-2113） |
+| 2026-12-27 | §5.1 を追加。Boot 3.5.16 へ更新し、Tomcat・Netty・Log4j2 の BOM 上書き、web-push の推移依存の上書き、Dependency-Check の抑制ファイルの配線と番人、H2 の本番 jar からの除外を記録（CMP-261225-2113） |
 | 2026-11-18 | §4.3 に picomatch（GHSA-fc5q-39xc-vjpf、修正版なし）の期限付き例外を再導入（CMP-261118-0628）。@dxup/nuxt 等の high は同 advisory の伝播 |
 | 2026-11-03 | §4.3/§4.4 の node-forge・braces 個別例外と `EXEMPTIONS` を撤去済みの現状へ改め、経緯を履歴化（CMP-261003-1229）。high/critical は無条件で拒否 |
 | 2026-10-24 | 静的到達性の再評価とユーザー再承認によりnode-forgeの当該GHSAだけ10月30日UTC当日まで再承認。braces期限・対象・経路・拒否条件は不変 |

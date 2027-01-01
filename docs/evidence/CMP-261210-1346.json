@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261210-1346",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 5634,
+    "sha": "081b4b16b272e6a6fd753b37f661aafa63e15a62",
+    "baseFailureWaivers": [
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48477046700,
+        "baseEvidenceRunIds": [
+          48483675712
+        ],
+        "fixPr": 5645,
+        "reason": "別ブランチでも先行リリースのページ棚卸しと画面API正本の2工程が失敗。シフトの試験のみの変更で、#5645 の再生成で両工程が成功。"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "ロック中はNOWAITで409とSHIFT_018、解放後は204を検証する",
+      "tests": [
+        {
+          "name": "スケジュール削除は親行ロック中にNOWAITで409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleSlotFacadeRaceAndQueryIT.java"
+        },
+        {
+          "name": "対象クラスの連続成功とBackend CI",
+          "evidence": "docs/evidence/CMP-261210-1346-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48477046761
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261210-1346-review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "変更はシフトの並行試験に限られ、製品APIの動作に変更がない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "検査の前提と競合結果の観測だけを変更し、利用者の操作に変更がない"
+    }
+  },
+  "regressions": [
+    {
+      "description": "ロック中はNOWAITで409とSHIFT_018、解放後は204を検証する",
+      "test": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleSlotFacadeRaceAndQueryIT.java",
+      "redEvidence": "docs/evidence/CMP-261210-1346-review.md",
+      "greenEvidence": "docs/evidence/CMP-261210-1346-review.md"
+    }
+  ]
+}

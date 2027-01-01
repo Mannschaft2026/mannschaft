@@ -14,8 +14,6 @@ import com.mannschaft.app.recruitment.dto.RecruitmentListingSummaryResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentParticipantResponse;
 import com.mannschaft.app.recruitment.dto.SetDistributionTargetsRequest;
 import com.mannschaft.app.recruitment.dto.UpdateRecruitmentListingRequest;
-import com.mannschaft.app.recruitment.entity.RecruitmentListingEntity;
-import com.mannschaft.app.recruitment.service.RecruitmentCancellationPolicyService;
 import com.mannschaft.app.recruitment.service.RecruitmentListingFacade;
 import com.mannschaft.app.recruitment.service.RecruitmentListingService;
 import com.mannschaft.app.recruitment.service.RecruitmentMoneyFacade;
@@ -55,7 +53,6 @@ public class RecruitmentListingController {
     private final RecruitmentListingService listingService;
     private final RecruitmentListingFacade listingFacade;
     private final RecruitmentMoneyFacade moneyFacade;
-    private final RecruitmentCancellationPolicyService cancellationPolicyService;
 
     /**
      * 全体検索エンドポイント — 認証不要 (PUBLIC アクセス可)。
@@ -143,11 +140,8 @@ public class RecruitmentListingController {
     public ResponseEntity<ApiResponse<CancellationFeeEstimateResponse>> estimateCancellationFee(
             @PathVariable Long id,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime at) {
-        // 認可は GET 詳細と同じ（認可ファサードの getListing を再利用。本人/管理者のみ閲覧可）
-        listingFacade.getListing(id, SecurityUtils.getCurrentUserId());
-        RecruitmentListingEntity listing = listingService.findOrThrow(id);
-        CancellationFeeEstimateResponse estimate = cancellationPolicyService.estimateFee(listing, at);
-        return ResponseEntity.ok(ApiResponse.of(estimate));
+        return ResponseEntity.ok(ApiResponse.of(
+                listingFacade.estimateCancellationFee(id, SecurityUtils.getCurrentUserId(), at)));
     }
 
     // ===========================================

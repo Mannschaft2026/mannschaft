@@ -11,6 +11,7 @@
  * （ofetch ラッパー）が自動で行う。エラーは ofetch の FetchError を投げるため、
  * 呼び出し側で try-catch して errorCode を見て分岐する。</p>
  */
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type {
   CreateGroupRequest,
   CreateUserPointCardRequest,
@@ -103,7 +104,7 @@ export function useWalletApi() {
    * レート 600/h・監査ログは記録しない（呼び出し頻度高のため）。
    */
   async function recordUsed(id: string): Promise<void> {
-    await api(`${BASE}/${id}/used`, { method: 'POST' })
+    await api(`${BASE}/${id}/used`, { method: 'POST', ...AUTOMATIC_WRITE })
   }
 
   /**
@@ -178,7 +179,7 @@ export function useWalletApi() {
   async function startPresentation(id: string): Promise<PointCardGroupDetail> {
     const res = await api<{ data: PointCardGroupDetail }>(
       `${BASE}/groups/${id}/presentation-start`,
-      { method: 'POST' },
+      { method: 'POST', ...AUTOMATIC_WRITE },
     )
     return res.data
   }

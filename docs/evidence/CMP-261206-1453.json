@@ -1,0 +1,64 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261206-1453",
+  "scope": "app",
+  "implementation": {
+    "pr": 6998,
+    "sha": "dbedddf4671805436d51e4ee4f643faebcb206a7"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "復元と予定の削除に必要な権限・停止条件を現行実装に合わせる",
+      "tests": [
+        {
+          "name": "手順書と API 設計を復元処理、予定の削除処理と独立照合",
+          "evidence": "docs/evidence/CMP-261206-1453-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "所属・詳細・枠の取得に失敗した場合にエラーを示し、再試行で復帰する",
+      "tests": [
+        {
+          "name": "frontend/app/pages/shift/[id]/index.spec.ts と Chromium で通信遮断と復旧を確認",
+          "evidence": "docs/evidence/CMP-261206-1453-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52986137158
+    },
+    {
+      "runId": 52986137221
+    },
+    {
+      "runId": 52986137182
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261206-1453-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261206-1453-review.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261206-1453-review.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "初回の所属取得失敗を認識できず再試行で取り直せない",
+      "test": "所属一覧の失敗を表示し、再試行で所属一覧から全取得をやり直す",
+      "redEvidence": "docs/evidence/CMP-261206-1453-review.md",
+      "greenEvidence": "docs/evidence/CMP-261206-1453-review.md"
+    }
+  ]
+}

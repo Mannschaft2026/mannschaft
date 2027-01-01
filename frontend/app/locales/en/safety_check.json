@@ -2,6 +2,10 @@
   "safetyCheck": {
     "title": "Safety check",
     "load_failed": "Failed to load safety checks",
+    "scope_type": {
+      "TEAM": "Team",
+      "ORGANIZATION": "Organization"
+    },
     "start": "Start safety check",
     "drill": "[Drill]",
     "active": "Open",

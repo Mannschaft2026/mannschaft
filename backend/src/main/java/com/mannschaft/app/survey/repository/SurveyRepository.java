@@ -18,6 +18,13 @@ import java.util.Optional;
  */
 public interface SurveyRepository extends JpaRepository<SurveyEntity, Long> {
 
+    /**
+     * 指定 ID の匿名アンケートの件数（0 か 1）。論理削除済みも数える。削除後も回答は残って本人に返るため、
+     * サポート閲覧中に見せない判定（{@code SurveyResponseService#getMyResponses}）で削除済みを漏らさない。
+     */
+    @Query(value = "SELECT COUNT(*) FROM surveys WHERE id = :id AND is_anonymous = TRUE", nativeQuery = true)
+    long countAnonymousByIdIncludingDeleted(@Param("id") Long id);
+
     /** 指定状態のいずれかの未削除アンケートが存在するか（{@code SurveyPublicationStatusService} 用）。 */
     boolean existsByIdAndStatusIn(Long id, Collection<SurveyStatus> statuses);
 

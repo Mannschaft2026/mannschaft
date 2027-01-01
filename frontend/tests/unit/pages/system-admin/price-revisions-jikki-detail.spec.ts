@@ -81,7 +81,8 @@ const ButtonStub = defineComponent({
 
 async function mountPage(rev: ReturnType<typeof revision>) {
   getPriceRevision.mockResolvedValue({ data: rev })
-  const wrapper = await mountSuspended(Page, { global: { stubs: { Button: ButtonStub, Tag: true } } })
+  // Tag の value は BaseTag 由来なので、自動 stub で落とさず実部品で表示を検証する。
+  const wrapper = await mountSuspended(Page, { global: { stubs: { Button: ButtonStub, Tag: false } } })
   await flushPromises()
   await nextTick()
   return wrapper

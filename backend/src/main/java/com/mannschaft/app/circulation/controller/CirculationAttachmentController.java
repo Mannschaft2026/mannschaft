@@ -5,6 +5,7 @@ import com.mannschaft.app.circulation.dto.CirculationAttachmentDownloadUrlRespon
 import com.mannschaft.app.circulation.dto.CirculationAttachmentPresignRequest;
 import com.mannschaft.app.circulation.dto.CirculationAttachmentPresignResponse;
 import com.mannschaft.app.circulation.dto.CreateAttachmentRequest;
+import com.mannschaft.app.circulation.service.CirculationAttachmentRegistrationService;
 import com.mannschaft.app.circulation.service.CirculationService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
@@ -35,6 +36,7 @@ import java.util.List;
 public class CirculationAttachmentController {
 
     private final CirculationService circulationService;
+    private final CirculationAttachmentRegistrationService attachmentRegistrationService;
     private final com.mannschaft.app.circulation.service.CirculationScopeAccessGuard scopeAccessGuard;
 
     /**
@@ -75,10 +77,7 @@ public class CirculationAttachmentController {
     }
 
     /**
-     * 添付ファイルを追加する。
-     *
-     * <p><b>F13 Phase 5-a</b>: {@code SCOPE_TYPE = "TEAM"} 直書きバグを修正。
-     * ドキュメントエンティティから動的に scopeType/scopeId を取得する。</p>
+     * アップロード済みのファイルを添付として登録する（下書きのみ）。同じ fileKey の再送には登録済みの添付を返す。
      */
     @PostMapping
     @Operation(summary = "添付ファイル追加")
@@ -86,10 +85,9 @@ public class CirculationAttachmentController {
     public ResponseEntity<ApiResponse<AttachmentResponse>> addAttachment(
             @PathVariable Long documentId,
             @Valid @RequestBody CreateAttachmentRequest request) {
-        // F13 Phase 5-a: ドキュメントから動的にscopeType/scopeIdを解決（SCOPE_TYPE直書きバグ修正）
-        CirculationService.DocumentScope doc = circulationService.resolveDocumentScope(documentId, SecurityUtils.getCurrentUserId());
-        AttachmentResponse response = circulationService.addAttachment(
-                doc.scopeType(), doc.scopeId(), documentId, request);
+        Long actorId = SecurityUtils.getCurrentUserId();
+        scopeAccessGuard.requireReadableDocumentScope(actorId, circulationService.findDocumentScope(documentId));
+        AttachmentResponse response = attachmentRegistrationService.register(documentId, actorId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -106,6 +104,8 @@ public class CirculationAttachmentController {
     public ResponseEntity<ApiResponse<CirculationAttachmentPresignResponse>> presignUpload(
             @PathVariable Long documentId,
             @Valid @RequestBody CirculationAttachmentPresignRequest request) {
+        scopeAccessGuard.requireReadableDocumentScope(SecurityUtils.getCurrentUserId(),
+                circulationService.findDocumentScope(documentId));
         CirculationAttachmentPresignResponse response =
                 circulationService.presignAttachmentUpload(documentId, request);
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -124,10 +124,11 @@ public class CirculationAttachmentController {
     public ResponseEntity<Void> deleteAttachment(
             @PathVariable Long documentId,
             @PathVariable Long attachmentId) {
-        CirculationService.DocumentScope doc = circulationService.resolveDocumentScope(documentId, SecurityUtils.getCurrentUserId());
+        Long actorId = SecurityUtils.getCurrentUserId();
+        CirculationService.DocumentScope scope = scopeAccessGuard.requireReadableDocumentScope(
+                actorId, circulationService.findDocumentScope(documentId));
         circulationService.removeAttachment(
-                doc.scopeType(), doc.scopeId(), documentId, attachmentId,
-                SecurityUtils.getCurrentUserId());
+                scope.scopeType(), scope.scopeId(), documentId, attachmentId, actorId);
         return ResponseEntity.noContent().build();
     }
 }

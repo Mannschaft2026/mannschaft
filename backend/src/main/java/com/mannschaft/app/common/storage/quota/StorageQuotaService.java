@@ -222,6 +222,33 @@ public class StorageQuotaService {
                 referenceType, referenceId, null, actorId, StorageActionType.DELETE, false);
     }
 
+    /**
+     * 加算済みで、まだ減算していないファイルのときだけ使用量を減算する（CMP-261227-0758）。
+     *
+     * <p>容量への計上を後から始めた機能では、計上されていない過去のファイルが残る。それを削除したときに
+     * 使用量を引き過ぎないよう、契約行をロックした後に使用量ログ（{@code UPLOAD} と {@code DELETE} の差）を照合し、
+     * ログに残る量だけを減らす。同じファイルについて二度呼んでも、二度目は何もしない。</p>
+     *
+     * @return 減算したら true（計上が無い・減算済みなら false）
+     */
+    @Transactional
+    public boolean recordDeletionIfCounted(StorageScopeType scopeType, Long scopeId, StorageFeatureType featureType,
+                                           String referenceType, Long referenceId, Long actorId) {
+        if (!subscriptionRepository.existsByScopeTypeAndScopeId(scopeType.name(), scopeId)) {
+            // 契約が無ければ計上も無い。削除のために契約を自動作成しない
+            return false;
+        }
+        StorageSubscriptionEntity locked = lockSubscription(scopeType, scopeId);
+        StorageUsageLogRepository.UsageBalance balance = usageLogRepository.findUsageBalance(
+                locked.getId(), featureType.name(), referenceType, referenceId);
+        if (balance.getFileCount() <= 0) {
+            return false;
+        }
+        applyDelta(scopeType, scopeId, -balance.getBytes(), -1, featureType,
+                referenceType, referenceId, null, actorId, StorageActionType.DELETE, false);
+        return true;
+    }
+
     /** UUID主キーを持つコンテンツの削除使用量を記録する。 */
     @Transactional
     public void recordUuidDeletion(StorageScopeType scopeType, Long scopeId,

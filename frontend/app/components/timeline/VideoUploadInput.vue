@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import type { TimelineScopeType } from '~/types/timeline'
+import type { components } from '~/types/generated'
 
 interface Props {
   scopeType: TimelineScopeType
@@ -19,11 +20,11 @@ const props = defineProps<Props>()
 
 const emit = defineEmits<{
   uploaded: [payload: UploadedVideo]
-  error: [message: string]
 }>()
 
 const api = useApi()
 const { t } = useI18n()
+const { handleApiError } = useErrorHandler()
 const fileInputRef = ref<HTMLInputElement | null>(null)
 const uploading = ref(false)
 const uploadProgress = ref(0)
@@ -44,16 +45,17 @@ async function handleFileChange(event: Event) {
 
   try {
     // Step 1: Presigned URL を取得
+    const body: components['schemas']['VideoUploadUrlRequest'] = {
+      contentType: file.type,
+      scopeType: props.scopeType,
+      // VILLAGE は数値の scopeId を持たないので 0 を送る（この API は村への添付を受け付けず 403 を返す）
+      scopeId: typeof props.scopeId === 'number' ? props.scopeId : 0,
+    }
     const urlResult = await api<{
       data: { uploadUrl: string; fileKey: string; expiresInSeconds: number }
     }>('/api/v1/timeline/attachments/upload-url', {
       method: 'POST',
-      body: {
-        content_type: file.type,
-        scope_type: props.scopeType,
-        // VILLAGE スコープでは scope_id は不要（scope_village_id が主キー）なので 0 を送る
-        scope_id: typeof props.scopeId === 'number' ? props.scopeId : 0,
-      },
+      body,
     })
 
     const { uploadUrl, fileKey } = urlResult.data
@@ -74,11 +76,12 @@ async function handleFileChange(event: Event) {
         if (xhr.status >= 200 && xhr.status < 300) {
           resolve()
         } else {
-          reject(new Error(`R2 アップロード失敗: status=${xhr.status}`))
+          reject(new Error(`Video upload to storage failed: status=${xhr.status}`))
         }
       }
 
-      xhr.onerror = () => reject(new Error('R2 アップロード中にネットワークエラーが発生しました'))
+      // 「network error」と書くと useErrorReport が自前の API の通信断とみなして報告しない
+      xhr.onerror = () => reject(new Error('Video upload to storage failed: no response from storage'))
       xhr.send(file)
     })
 
@@ -89,8 +92,8 @@ async function handleFileChange(event: Event) {
       contentType: file.type,
     })
   } catch (err) {
-    const message = err instanceof Error ? err.message : t('timeline.videoUploadError')
-    emit('error', message)
+    // 例外の message（通信先の URL や状態コード）は画面に出さない。業務コードがあればその訳、無ければ失敗の文言を出す。
+    handleApiError(err, 'timeline-video-upload', t('timeline.videoUploadError'))
   } finally {
     uploading.value = false
     uploadProgress.value = 0

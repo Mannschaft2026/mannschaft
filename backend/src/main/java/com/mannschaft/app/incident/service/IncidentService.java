@@ -16,6 +16,7 @@ import com.mannschaft.app.incident.entity.IncidentAssignmentEntity;
 import com.mannschaft.app.incident.entity.IncidentCategoryEntity;
 import com.mannschaft.app.incident.entity.IncidentEntity;
 import com.mannschaft.app.incident.entity.IncidentStatusHistoryEntity;
+import com.mannschaft.app.incident.event.IncidentAssignedEvent;
 import com.mannschaft.app.incident.event.IncidentReportedEvent;
 import com.mannschaft.app.incident.event.IncidentStatusChangedEvent;
 import com.mannschaft.app.incident.repository.IncidentAssignmentRepository;
@@ -236,7 +237,8 @@ public class IncidentService {
                 saved.getScopeId(),
                 saved.getTitle(),
                 saved.getPriority(),
-                saved.getReportedBy()
+                saved.getReportedBy(),
+                reportedBy
         ));
 
         return toResponse(saved, reportedBy);
@@ -376,7 +378,8 @@ public class IncidentService {
                 saved.getScopeId(),
                 oldStatus,
                 newStatus,
-                changedBy
+                changedBy,
+                reason
         ));
 
         return toResponse(saved, changedBy);
@@ -384,7 +387,7 @@ public class IncidentService {
 
     /**
      * インシデントに担当者をアサインする。
-     * IncidentAssignmentEntityを保存する。
+     * IncidentAssignmentEntityを保存し、IncidentAssignedEventを発行する。
      *
      * <p>認可: ADMIN相当。entity 由来 scope に非所属なら存在秘匿のため 404、
      * 所属しているが ADMIN でない場合は 403。</p>
@@ -432,6 +435,7 @@ public class IncidentService {
 
         log.info("インシデント担当者アサイン: incidentId={}, assigneeId={}, type={}",
                 id, assigneeId, assigneeType);
+        eventPublisher.publish(new IncidentAssignedEvent(id, assigneeId, userId));
         return toResponse(incident, userId);
     }
 

@@ -35,7 +35,7 @@ defineExpose({ rootRef })
     </div>
     <!-- html は呼び出し元で marked + sanitizeHtml により sanitize 済みである前提 -->
     <!-- eslint-disable-next-line vue/no-v-html -->
-    <div class="preview-content px-5 pb-8" v-html="html" />
+    <div class="preview-content user-html px-5 pb-8" v-html="html" />
   </div>
 </template>
 

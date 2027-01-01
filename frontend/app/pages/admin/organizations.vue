@@ -4,6 +4,7 @@ import type { OrganizationEntity } from '~/types/system-admin'
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
 const { t } = useI18n()
+const { formatDate } = useDatetime()
 const systemAdminApi = useSystemAdminApi()
 const { success, error: showError } = useNotification()
 
@@ -120,7 +121,7 @@ onMounted(load)
       </Column>
       <Column :header="$t('admin_platform.organizations.column_created_at')" style="width: 140px">
         <template #body="{ data }">
-          <span class="text-sm">{{ data.createdAt?.substring(0, 10) }}</span>
+          <span class="text-sm">{{ formatDate(data.createdAt) }}</span>
         </template>
       </Column>
       <Column :header="$t('label.actions')" style="width: 160px">

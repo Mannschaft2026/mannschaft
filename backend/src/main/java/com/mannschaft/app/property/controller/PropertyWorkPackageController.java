@@ -2,6 +2,7 @@ package com.mannschaft.app.property.controller;
 
 import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
@@ -10,7 +11,9 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.visibility.MembershipBatchQueryService;
 import com.mannschaft.app.common.visibility.ScopeKey;
 import com.mannschaft.app.common.visibility.UserScopeRoleSnapshot;
+import com.mannschaft.app.property.PropertyHistoryErrorCode;
 import com.mannschaft.app.property.WorkPackageStatus;
+import com.mannschaft.app.property.WorkPackageVisibility;
 import com.mannschaft.app.property.WorkType;
 import com.mannschaft.app.property.dto.CategorySuggestionResponse;
 import com.mannschaft.app.property.dto.ChangeStatusRequest;
@@ -23,6 +26,7 @@ import com.mannschaft.app.property.entity.PropertyWorkPackageEntity;
 import com.mannschaft.app.property.entity.VendorEntity;
 import com.mannschaft.app.property.repository.PropertyWorkDocumentRepository;
 import com.mannschaft.app.property.repository.PropertyWorkPackageRepository;
+import com.mannschaft.app.property.repository.PropertyWorkPackageSpecs;
 import com.mannschaft.app.property.service.PropertyWorkDocumentService;
 import com.mannschaft.app.property.service.PropertyWorkExportService;
 import com.mannschaft.app.property.service.PropertyWorkPackageMaskingService;
@@ -35,6 +39,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.domain.Sort;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -90,9 +95,7 @@ public class PropertyWorkPackageController {
     /**
      * パッケージ一覧をページング取得する（フィルタ: from/to/workType/vendorId/status）。
      *
-     * <p>本フェーズでは Repository に専用 Specification を組まず、{@code workType} or
-     * {@code status} のいずれかで絞り込めるシンプルなパスのみ用意する。複合条件 / 期間指定は
-     * Phase 2 で {@link org.springframework.data.jpa.domain.Specification} 構築に切替予定。</p>
+     * <p>閲覧者に見える公開範囲のものだけを返し、件数とページもそれだけで数える（§5.5）。</p>
      */
     @GetMapping
     public PagedResponse<PropertyWorkPackageSummaryResponse> listPackages(
@@ -110,32 +113,17 @@ public class PropertyWorkPackageController {
         String scopeType = toScopeType(scope);
         scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
         UserScopeRoleSnapshot snapshot = loadSnapshot(scopeType, scopeId);
-        Pageable pageable = PageRequest.of(page, size);
+        // 並びを id で固定し、ページをまたいで重複・欠落しないようにする
+        Pageable pageable = PageRequest.of(page, size, Sort.by("id"));
 
-        Page<PropertyWorkPackageEntity> result;
-        if (status != null) {
-            result = packageRepository
-                    .findByScopeTypeAndScopeIdAndStatusAndDeletedAtIsNull(
-                            scopeType, scopeId, status, pageable);
-        } else if (workType != null) {
-            result = packageRepository
-                    .findByScopeTypeAndScopeIdAndWorkTypeAndDeletedAtIsNull(
-                            scopeType, scopeId, workType, pageable);
-        } else {
-            result = packageService.list(scopeType, scopeId, pageable);
-        }
+        Set<WorkPackageVisibility> visibilities =
+                maskingService.visibleVisibilities(scopeType, scopeId, snapshot);
+        Page<PropertyWorkPackageEntity> result = visibilities.isEmpty()
+                ? Page.empty(pageable)
+                : packageRepository.findAll(PropertyWorkPackageSpecs.visibleList(scopeType, scopeId,
+                        visibilities, status, workType, vendorId, from, to), pageable);
 
-        // from/to/vendorId は本フェーズでは Service にフィルタ機能を実装しないため、
-        // ここでメモリ上で簡易絞り込みを掛ける（負荷の本格対策は Phase 2 で Specification 化）。
-        List<PropertyWorkPackageEntity> filtered = result.getContent().stream()
-                .filter(e -> from == null || (e.getActualEndDate() != null
-                        && !e.getActualEndDate().isBefore(from)))
-                .filter(e -> to == null || (e.getActualEndDate() != null
-                        && !e.getActualEndDate().isAfter(to)))
-                .filter(e -> vendorId == null || vendorId.equals(e.getVendorId()))
-                .toList();
-
-        List<PropertyWorkPackageSummaryResponse> body = filtered.stream()
+        List<PropertyWorkPackageSummaryResponse> body = result.getContent().stream()
                 .map(e -> toSummary(e, snapshot))
                 .filter(s -> s != null)
                 .toList();
@@ -198,10 +186,15 @@ public class PropertyWorkPackageController {
             @PathVariable("scopeId") Long scopeId,
             @PathVariable("packageId") Long packageId) {
         String scopeType = toScopeType(scope);
-        // BOLA対策: entity由来scopeを path scope と照合（不一致は不在扱い＝存在秘匿）してから認可判定
-        PropertyWorkPackageEntity entity = packageService.getByIdInScope(scopeType, scopeId, packageId);
+        // 認可を先に済ませ、権限の無い人に 403 と 404 の差で ID の実在を知らせない
         scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
+        // BOLA対策: entity由来scopeを path scope と照合（不一致は不在扱い＝存在秘匿）
+        PropertyWorkPackageEntity entity = packageService.getByIdInScope(scopeType, scopeId, packageId);
         UserScopeRoleSnapshot snapshot = loadSnapshot(scopeType, scopeId);
+        // 不可視は不在と同じ応答にする
+        if (!maskingService.isVisible(entity, snapshot)) {
+            throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_001);
+        }
         return ApiResponse.of(toDetail(entity, snapshot));
     }
 
@@ -228,9 +221,9 @@ public class PropertyWorkPackageController {
             @Valid @RequestBody PropertyWorkPackageRequest request) {
         String scopeType = toScopeType(scope);
         Long userId = SecurityUtils.getCurrentUserId();
-        // BOLA対策: entity由来scopeを path scope と照合してから認可判定
-        packageService.getByIdInScope(scopeType, scopeId, packageId);
+        // 認可 → BOLA対策（entity由来scopeを path scope と照合）の順。逆だと ID の実在が漏れる
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        packageService.getByIdInScope(scopeType, scopeId, packageId);
         PropertyWorkPackageEntity updated =
                 packageService.update(packageId, userId, toServiceRequest(request));
         UserScopeRoleSnapshot snapshot = loadSnapshot(scopeType, scopeId);
@@ -245,9 +238,9 @@ public class PropertyWorkPackageController {
             @Valid @RequestBody ChangeStatusRequest request) {
         String scopeType = toScopeType(scope);
         Long userId = SecurityUtils.getCurrentUserId();
-        // BOLA対策: entity由来scopeを path scope と照合してから認可判定
-        packageService.getByIdInScope(scopeType, scopeId, packageId);
+        // 認可 → BOLA対策（entity由来scopeを path scope と照合）の順。逆だと ID の実在が漏れる
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        packageService.getByIdInScope(scopeType, scopeId, packageId);
         PropertyWorkPackageEntity updated =
                 packageService.changeStatus(packageId, userId, request.status());
         UserScopeRoleSnapshot snapshot = loadSnapshot(scopeType, scopeId);
@@ -260,9 +253,9 @@ public class PropertyWorkPackageController {
             @PathVariable("scopeId") Long scopeId,
             @PathVariable("packageId") Long packageId) {
         String scopeType = toScopeType(scope);
-        // BOLA対策: entity由来scopeを path scope と照合してから認可判定
-        packageService.getByIdInScope(scopeType, scopeId, packageId);
+        // 認可 → BOLA対策（entity由来scopeを path scope と照合）の順。逆だと ID の実在が漏れる
         accessControlService.checkAdminOrAbove(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
+        packageService.getByIdInScope(scopeType, scopeId, packageId);
         packageService.softDelete(packageId);
         return ResponseEntity.noContent().build();
     }
@@ -282,9 +275,9 @@ public class PropertyWorkPackageController {
         // Service 内で実施し、Controller はリクエスト → Service 呼出 → DTO 変換のみ担う。
         String scopeType = toScopeType(scope);
         Long userId = SecurityUtils.getCurrentUserId();
-        // 認可根治戦役 Wave3-B5: BOLA対策（entity由来scopeをpath scopeと照合）＋ checkAdminOrAbove
-        packageService.getByIdInScope(scopeType, scopeId, packageId);
+        // 認可根治戦役 Wave3-B5: checkAdminOrAbove → BOLA対策の順（逆だと ID の実在が漏れる）
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        packageService.getByIdInScope(scopeType, scopeId, packageId);
         com.mannschaft.app.property.entity.PropertyWorkDocumentEntity saved =
                 documentService.attach(
                         packageId,
@@ -306,9 +299,9 @@ public class PropertyWorkPackageController {
         // F09.13 Phase 2-α-1: PropertyWorkDocumentService.detach に集約。
         String scopeType = toScopeType(scope);
         Long userId = SecurityUtils.getCurrentUserId();
-        // 認可根治戦役 Wave3-B5: BOLA対策（entity由来scopeをpath scopeと照合）＋ checkAdminOrAbove
-        packageService.getByIdInScope(scopeType, scopeId, packageId);
+        // 認可根治戦役 Wave3-B5: checkAdminOrAbove → BOLA対策の順（逆だと ID の実在が漏れる）
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType);
+        packageService.getByIdInScope(scopeType, scopeId, packageId);
         documentService.detach(packageId, documentId, userId);
         return ResponseEntity.noContent().build();
     }
@@ -371,7 +364,11 @@ public class PropertyWorkPackageController {
         String scopeType = toScopeType(scope);
         scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), scopeId, scopeType);
         LocalDateTime since = LocalDateTime.now().minusMonths(Math.max(1, sinceMonths));
-        List<Object[]> rows = packageRepository.aggregateCategoriesSince(scopeType, scopeId, since);
+        Set<WorkPackageVisibility> visibilities =
+                maskingService.visibleVisibilities(scopeType, scopeId, loadSnapshot(scopeType, scopeId));
+        List<Object[]> rows = visibilities.isEmpty()
+                ? List.of()
+                : packageRepository.aggregateCategoriesSince(scopeType, scopeId, since, visibilities);
         List<CategorySuggestionResponse> body = rows.stream()
                 .map(r -> new CategorySuggestionResponse(
                         (String) r[0],

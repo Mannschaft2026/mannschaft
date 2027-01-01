@@ -265,6 +265,10 @@ public class PerformanceStatsService {
         // チーム名を一括解決
         Map<Long, String> teamNameMap = nameResolverService.resolveTeamNames(
                 teamIds.stream().collect(Collectors.toSet()));
+        if (teamId == null) {
+            // チームを削除しても在籍の行は残る。名前が引けるのは削除されていないチームだけなので、省略時はそれだけを対象にする
+            teamIds = teamIds.stream().filter(teamNameMap::containsKey).toList();
+        }
 
         List<MyPerformanceResponse> results = new ArrayList<>();
         for (Long tid : teamIds) {
@@ -302,9 +306,9 @@ public class PerformanceStatsService {
             BigDecimal total = metricRecords.stream().map(PerformanceRecordEntity::getValue)
                     .reduce(BigDecimal.ZERO, BigDecimal::add);
 
+            BigDecimal aggregated = getAggregatedValue(metric.getAggregationType(), metricRecords);
             BigDecimal achievementRate = null;
             if (metric.getTargetValue() != null && metric.getTargetValue().compareTo(BigDecimal.ZERO) > 0) {
-                BigDecimal aggregated = getAggregatedValue(metric.getAggregationType(), metricRecords);
                 achievementRate = aggregated.divide(metric.getTargetValue(), 4, RoundingMode.HALF_UP);
             }
 
@@ -324,7 +328,7 @@ public class PerformanceStatsService {
 
             summaries.add(new MyPerformanceResponse.MetricSummary(
                     metric.getId(), metric.getName(), metric.getUnit(), metric.getAggregationType().name(),
-                    total, metricRecords.size(), metric.getTargetValue(), achievementRate,
+                    total, aggregated, metricRecords.size(), metric.getTargetValue(), achievementRate,
                     previousValue, latestValue, changeRate, latestRecord));
         }
 

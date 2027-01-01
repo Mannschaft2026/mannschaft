@@ -1,5 +1,7 @@
 package com.mannschaft.app.actionmemo.service;
 
+import com.mannschaft.app.todo.security.TodoAccessGuard;
+import com.mannschaft.app.todo.policy.TodoAction;
 import com.mannschaft.app.actionmemo.ActionMemoErrorCode;
 import com.mannschaft.app.actionmemo.dto.ActionMemoListResponse;
 import com.mannschaft.app.actionmemo.dto.ActionMemoResponse;
@@ -53,6 +55,7 @@ public class ActionMemoAdminService {
     private final ActionMemoTagLinkRepository tagLinkRepository;
     private final TodoService todoService;
     private final TodoStatusService todoStatusService;
+    private final TodoAccessGuard todoAccessGuard;
     private final RoleService roles;
     private final TodoWriteLifecycleService lifecycle;
     private final AuditLogService auditLogService;
@@ -96,6 +99,13 @@ public class ActionMemoAdminService {
             throw new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_COMPLETED_BY_MEMO);
         }
         lifecycle.requireLiveScope(postedTeam, postedTeam.rejectionCode());
+        // 差し戻せるのは投稿先チームの TODO だけ。投稿先の管理者であることは、別の所の TODO を触れる根拠にならない
+        if (todo != null) {
+            todoAccessGuard.findAuthorized(TodoAction.PROGRESS, todoId, callerUserId)
+                    .filter(target -> target.scopeType() == TodoScopeType.TEAM
+                            && postedTeamId.equals(target.scopeId()))
+                    .orElseThrow(() -> new BusinessException(ActionMemoErrorCode.ACTION_MEMO_TODO_NOT_FOUND));
+        }
 
         if (todo != null && todo.status() != TodoStatus.OPEN) {
             lifecycle.requireLiveScope(todoScope, todoScope.rejectionCode());

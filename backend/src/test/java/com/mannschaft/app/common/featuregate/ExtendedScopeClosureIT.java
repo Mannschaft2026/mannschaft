@@ -57,7 +57,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *       <b>誰が叩いても</b>（スコープ ADMIN・MEMBER・非所属・他テナント ADMIN・SYSTEM_ADMIN）403 {@code FEATURE_GATE_001}。
  *       業務側の 403（{@code @PreAuthorize}・サービス内認可）や 404 より先に閉鎖が効く（AC1/AC2）。</li>
  *   <li>未認証は従来どおり Security が 401（AC3）。permitAll の範囲外パスは未認証の URL 直打ちでも 403（AC4）。</li>
- *   <li>受信口（Stripe・Stripe Connect・広告請求書・LINE・/incoming）は正しい形の POST でも 403 で、DB に一切書かない（AC5）。</li>
+ *   <li>受信口（Stripe・Stripe Connect・広告請求書・LINE・Incoming Webhook）は正しい形の POST でも 403 で、DB に一切書かない（AC5）。</li>
  *   <li>範囲内の代表 API は閉鎖 OFF でも従来どおり（AC8）。管理 API で閉鎖キーを ON にするとキャッシュが落ち、
  *       直後から範囲外が従来応答に戻る（AC9）。非 JSON を返す範囲外 API も Accept によらず 403（AC13）。</li>
  * </ul>
@@ -452,7 +452,7 @@ class ExtendedScopeClosureIT extends AbstractMySqlIntegrationTest {
                 "{\"id\":\"evt_a1_ad\",\"object\":\"event\",\"type\":\"invoice.paid\",\"data\":{\"object\":{}}}"),
         LINE("/api/v1/line/webhook/a1-closure-secret", "X-Line-Signature", "a1closure",
                 "{\"destination\":\"Ua1\",\"events\":[]}"),
-        INCOMING("/incoming/a1-closure-token", "X-Request-Id", "a1closure", "{\"text\":\"a1 closure\"}");
+        INCOMING("/api/v1/webhooks/incoming/a1-closure-token", "X-Request-Id", "a1closure", "{\"text\":\"a1 closure\"}");
 
         final String path;
         final String signatureHeader;

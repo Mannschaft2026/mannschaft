@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { PaymentRequestResponse, PaymentRequestStatus } from '~/types/paymentRequest'
 
 definePageMeta({ middleware: 'auth', layout: 'default' })
@@ -230,7 +231,7 @@ onUnmounted(() => {
         </div>
         <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
           <dt class="text-surface-500">{{ t('payment.membership.paymentRequest.due') }}</dt>
-          <dd>{{ request.dueDate || '-' }}</dd>
+          <dd>{{ formatNumericLocalDate(request.dueDate, locale) || '-' }}</dd>
           <dt class="text-surface-500">{{ t('payment.membership.paymentRequest.from') }}</dt>
           <dd>{{ request.organizationId || '-' }}</dd>
         </dl>

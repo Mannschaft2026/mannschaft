@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type {
   MemberCard,
   MemberCardListItem,
@@ -25,7 +26,7 @@ export function useMemberCardApi() {
 
   async function ensurePlatform() {
     return (await api<{ data: { memberCardId: number; scopeType: 'PLATFORM'; status: MemberCardStatus } }>(
-      '/api/v1/member-cards/platform/me', { method: 'POST' },
+      '/api/v1/member-cards/platform/me', { method: 'POST', ...AUTOMATIC_WRITE },
     )).data
   }
 

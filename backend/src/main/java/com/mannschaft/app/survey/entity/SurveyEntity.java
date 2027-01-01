@@ -267,6 +267,15 @@ public class SurveyEntity extends BaseEntity {
     }
 
     /**
+     * 内容・設定を編集できるかどうかを判定する。
+     *
+     * @return DRAFT ステータスの場合 true
+     */
+    public boolean isEditable() {
+        return this.status == SurveyStatus.DRAFT;
+    }
+
+    /**
      * 締め切り可能かどうかを判定する。
      *
      * @return PUBLISHED ステータスの場合 true

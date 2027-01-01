@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * 物件履歴パッケージ 詳細ページ（F09.13 Phase 1-ε）。
  *
@@ -22,7 +23,7 @@ import type {
 definePageMeta({ middleware: 'auth' })
 
 const route = useRoute()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { success: showSuccess, error: showError } = useNotification()
 
 const scope = computed<ScopeName>(() => {
@@ -271,12 +272,12 @@ const formattedAmounts = computed(() => {
             </span>
             <span
               v-if="detail.category"
-              class="text-sm text-surface-500"
+              class="min-w-0 text-sm text-surface-500 [overflow-wrap:anywhere]"
             >
               {{ detail.category }}
             </span>
           </div>
-          <h2 class="mt-2 text-xl font-semibold">
+          <h2 class="mt-2 text-xl font-semibold [overflow-wrap:anywhere]">
             {{ detail.title }}
           </h2>
         </template>
@@ -293,19 +294,19 @@ const formattedAmounts = computed(() => {
                 <dt class="font-medium text-surface-600 dark:text-surface-400">
                   {{ t('property.fields.plannedStartDate') }} - {{ t('property.fields.plannedEndDate') }}
                 </dt>
-                <dd>{{ detail.plannedStartDate ?? '-' }} ~ {{ detail.plannedEndDate ?? '-' }}</dd>
+                <dd>{{ formatNumericLocalDate(detail.plannedStartDate, locale) || '-' }} ~ {{ formatNumericLocalDate(detail.plannedEndDate, locale) || '-' }}</dd>
               </div>
               <div>
                 <dt class="font-medium text-surface-600 dark:text-surface-400">
                   {{ t('property.fields.actualStartDate') }} - {{ t('property.fields.actualEndDate') }}
                 </dt>
-                <dd>{{ detail.actualStartDate ?? '-' }} ~ {{ detail.actualEndDate ?? '-' }}</dd>
+                <dd>{{ formatNumericLocalDate(detail.actualStartDate, locale) || '-' }} ~ {{ formatNumericLocalDate(detail.actualEndDate, locale) || '-' }}</dd>
               </div>
               <div v-if="detail.warrantyUntil">
                 <dt class="font-medium text-surface-600 dark:text-surface-400">
                   {{ t('property.fields.warrantyUntil') }}
                 </dt>
-                <dd>{{ detail.warrantyUntil }}</dd>
+                <dd>{{ formatNumericLocalDate(detail.warrantyUntil, locale) }}</dd>
               </div>
             </dl>
 
@@ -338,14 +339,14 @@ const formattedAmounts = computed(() => {
             <h3 class="mb-1 text-sm font-medium text-surface-600">
               {{ t('property.fields.description') }}
             </h3>
-            <p class="whitespace-pre-wrap text-sm">{{ detail.description }}</p>
+            <p class="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{{ detail.description }}</p>
           </div>
 
           <div v-if="detail.incidentNarrative" class="mt-4">
             <h3 class="mb-1 text-sm font-medium text-surface-600">
               {{ t('property.fields.incidentNarrative') }}
             </h3>
-            <p class="whitespace-pre-wrap text-sm">{{ detail.incidentNarrative }}</p>
+            <p class="whitespace-pre-wrap text-sm [overflow-wrap:anywhere]">{{ detail.incidentNarrative }}</p>
           </div>
 
           <div v-if="detail.tags && detail.tags.length > 0" class="mt-4 flex flex-wrap gap-1">

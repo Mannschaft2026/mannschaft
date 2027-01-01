@@ -147,6 +147,9 @@ public class SharedFileLinkService {
     public void deleteLink(Long linkId) {
         SharedFileLinkEntity entity = linkRepository.findById(linkId)
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.LINK_NOT_FOUND));
+        // 親 fileId は Controller で受け取った値を、同じリンク照会の結果へ照合する。
+        // 前段で linkId を再照会すると管理操作の SQL 本数契約を壊すため、取引入口は増やさない。
+        SharedFileLinkParentGuard.requireParent(linkId, entity);
         Long userId = SecurityUtils.getCurrentUserIdOrNull();
         // PR-D 発行認可是正: 公開リンク削除もスコープの管理者（ADMIN/DEPUTY・PERSONAL は所有者）限定。
         // 判定は SharedFolderQueryService#authorizeLinkManageByFileId と同一で、応答だけを不在リンクと同一の LINK_NOT_FOUND にする

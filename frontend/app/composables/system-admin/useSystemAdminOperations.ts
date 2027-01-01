@@ -10,6 +10,7 @@ import type {
   BetaRestrictionConfigResponse,
   UpdateBetaRestrictionRequest,
 } from '~/types/system-admin'
+import type { components } from '~/types/generated'
 
 const BASE = '/api/v1/system-admin'
 
@@ -70,6 +71,18 @@ export function useSystemAdminOperations() {
     return api(`${BASE}/maintenance-schedules/${id}/complete`, { method: 'PATCH' })
   }
 
+  // ===== Maintenance Mode =====
+  async function getMaintenanceMode() {
+    return api<components['schemas']['ApiResponseMaintenanceModeResponse']>(`${BASE}/maintenance-mode`)
+  }
+
+  async function updateMaintenanceMode(body: components['schemas']['UpdateMaintenanceModeRequest']) {
+    return api<components['schemas']['ApiResponseMaintenanceModeResponse']>(`${BASE}/maintenance-mode`, {
+      method: 'PUT',
+      body,
+    })
+  }
+
   // ===== Modules =====
   async function getModules() {
     return api<{ data: ModuleResponse[] }>(`${BASE}/modules`)
@@ -122,6 +135,8 @@ export function useSystemAdminOperations() {
     deleteMaintenanceSchedule,
     activateMaintenanceSchedule,
     completeMaintenanceSchedule,
+    getMaintenanceMode,
+    updateMaintenanceMode,
     getModules,
     getModule,
     updateModuleLevelAvailability,

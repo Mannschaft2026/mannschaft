@@ -86,4 +86,11 @@ describe('公開共有ページ /shared/[token]', () => {
     expect(wrapper.find('.pi-exclamation-triangle').exists()).toBe(true)
     expect(wrapper.html()).not.toContain('file_sharing.')
   })
+
+  it('メンテナンスで開けないときは、リンクが無いとは案内しない（F10.1）', async () => {
+    accessLink.mockRejectedValue({ statusCode: 503, data: { error: { code: 'ADMIN_010' } } })
+    const wrapper = await mountPage()
+    expect(wrapper.text()).toContain(useNuxtApp().$i18n.t('maintenance_mode.banner.read_only'))
+    expect(wrapper.text()).not.toContain(useNuxtApp().$i18n.t('file_sharing.publicLink.errors.notFound'))
+  })
 })

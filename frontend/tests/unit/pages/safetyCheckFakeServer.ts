@@ -4,6 +4,7 @@ import type { SafetyCheck, SafetyCheckResults, SafetyResponder, SafetyUnresponde
  * 安否確認 API（F03.6）の擬似サーバー。CMP-261226-0027。
  *
  * 画面が期待する形ではなく、**BE が実際に受け付ける要求・返す応答の形**だけを再現する。
+ *  - チーム・組織の詳細は numericId と正式名（basicInfo.name）を返し、見られない人には 404
  *  - `POST /safety-checks` の scopeId は数値（Long）。slug など数値でない値は 400
  *  - 一覧・詳細の `SafetyCheckResponse` に responseStats は無い（totalTargetCount / respondedCount / myResponse）
  *  - respondedCount は管理者にだけ返し、一般メンバーには null
@@ -63,6 +64,10 @@ export function createSafetyCheckServer() {
     calls: [] as FakeCall[],
     /** 明示の GUEST ロールを持つか。在籍行も残っていれば role（権限 API の表示上のロール）は MEMBER になる。 */
     guest: false,
+    /** チーム・組織の正式名。 */
+    scopeNames: { teams: '青空FC', organizations: '青空協会' } as Record<'teams' | 'organizations', string>,
+    /** 閲覧者がチーム・組織の詳細を見られるか。 */
+    scopeVisible: true,
     /** 応答の前に割り込む。例外を投げれば失敗、Promise を返せば遅延になる。 */
     before: undefined as undefined | ((call: FakeCall) => void | Promise<void>),
   }
@@ -135,7 +140,11 @@ export function createSafetyCheckServer() {
 
   function respondTo(method: string, path: string, query: URLSearchParams, body: Record<string, unknown> = {}): unknown {
     if (/\/(teams|organizations)\/[^/]+\/me\/permissions$/.test(path)) return { data: { roleName: state.role, permissions: [] } }
-    if (/\/(teams|organizations)\/[^/]+$/.test(path)) return { data: { id: 'x', numericId: NUMERIC_SCOPE_ID } }
+    const scope = path.match(/\/(teams|organizations)\/[^/]+$/)
+    if (scope) {
+      if (!state.scopeVisible) throw new FakeApiError(404, 'COMMON_003')
+      return { data: { id: 'x', numericId: NUMERIC_SCOPE_ID, basicInfo: { name: state.scopeNames[scope[1] as 'teams' | 'organizations'] } } }
+    }
 
     if (path === '/api/v1/safety-checks' && method === 'POST') {
       requireAdmin()

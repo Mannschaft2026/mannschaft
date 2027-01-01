@@ -33,9 +33,13 @@ const catalog = ref<ModuleCatalog | null>(null)
 /** 表示中のカタログの表示版（BE が範囲外を隠した時点の開閉）。 */
 const catalogView = ref<ExtendedScopeView | null>(null)
 const storage = ref<StorageScopeUsage | null>(null)
+/** 表示中のカタログを取得した要求の番号。容量の取り直しの鍵に使う。 */
+const catalogRequestId = ref(0)
 const loading = ref(true)
 const loadError = ref(false)
 let loadRequestId = 0
+/** 容量の取得の世代。閉鎖・取り直しより前の要求は、応答を反映しない。 */
+let storageGeneration = 0
 
 const scopeKey = computed(() => props.scopeType === 'team' ? 'team' : 'organization')
 // 開放側の案内（有料の札・料金の Q&A・プランへの導線・範囲外の語）は、公開フラグとカタログの表示版の
@@ -45,6 +49,15 @@ const guideOpen = computed(() => scopeOpen.value && catalogView.value === 'OPEN'
 const featuresAvailable = computed(() => guideOpen.value || catalogView.value === 'CLOSED')
 const modules = computed<ModuleCatalogItem[]>(() =>
   featuresAvailable.value ? catalog.value?.modules ?? [] : [],
+)
+// 容量（ストレージ）の問い・導線・Q&A は開放側の案内と同じ条件のときだけ出し、使用量 API もそのときだけ呼ぶ
+// （閉鎖・未取得・失敗・食い違いでは出さず呼ばない。陣 A4-7 T15。マスター裁可 2026-12-30「どちらも閉鎖中は隠す」）。
+const storageVisible = computed(() => guideOpen.value)
+/** 組織の Q&A のうち容量に触れるもの（qa2「チームとストレージ容量は共通ですか？」）。 */
+const ORGANIZATION_STORAGE_QA = 2
+const qaIndexes = computed<number[]>(() =>
+  [1, 2, 3].filter(index =>
+    storageVisible.value || scopeKey.value !== 'organization' || index !== ORGANIZATION_STORAGE_QA),
 )
 
 function mismatchesClosure(view: ExtendedScopeView | null): boolean {
@@ -59,7 +72,6 @@ async function loadGuide(): Promise<void> {
   loadError.value = false
   catalog.value = null
   catalogView.value = null
-  storage.value = null
   const startedOpen = scopeOpen.value
 
   try {
@@ -73,6 +85,8 @@ async function loadGuide(): Promise<void> {
     }
     catalog.value = result.data
     catalogView.value = result.view
+    catalogRequestId.value = requestId
+    loading.value = false
     // 公開フラグが食い違う（未取得を含む）なら取り直す。
     void syncClosure(result.view)
   }
@@ -81,12 +95,16 @@ async function loadGuide(): Promise<void> {
       loadError.value = true
       loading.value = false
     }
-    return
   }
+}
 
+async function loadStorage(): Promise<void> {
+  const generation = ++storageGeneration
+  const requestedScopeType = props.scopeType
+  const requestedSlug = props.slug
   try {
     const usages = await storageApi.getMyStorageUsage()
-    if (requestId === loadRequestId) {
+    if (generation === storageGeneration) {
       storage.value = usages.find(usage =>
         usage.scopeType === (requestedScopeType === 'team' ? 'TEAM' : 'ORGANIZATION')
         && usage.slug === requestedSlug,
@@ -96,12 +114,18 @@ async function loadGuide(): Promise<void> {
   catch {
     // 機能案内は表示し、容量は専用画面への導線で確認できるようにする。
   }
-  finally {
-    if (requestId === loadRequestId) loading.value = false
-  }
 }
 
 watch(() => [props.scopeType, props.slug] as const, loadGuide)
+// 容量は、表示中のカタログが開放側の案内を出せるときだけ取る。閉鎖側になったら取得済みの値と応答待ちを捨てる。
+watch(
+  () => storageVisible.value && catalog.value ? catalogRequestId.value : null,
+  (key) => {
+    storageGeneration++
+    storage.value = null
+    if (key !== null) void loadStorage()
+  },
+)
 // 開閉が変わり、表示中のカタログがその版でなくなったら取り直す。
 watch(scopeOpen, () => {
   if (catalog.value && mismatchesClosure(catalogView.value)) void loadGuide()
@@ -189,11 +213,11 @@ onMounted(loadGuide)
               </GuardedLink>
             </dd>
           </div>
-          <div>
+          <div v-if="storageVisible" data-testid="scope-guide-storage">
             <dt class="font-semibold">{{ t('scopeGuide.storageQuestion') }}</dt>
             <dd class="mt-1 text-surface-600 dark:text-surface-300">
               <span v-if="storage">
-                {{ t(closable('scopeGuide.storageUsage'), {
+                {{ t('scopeGuide.storageUsage', {
                   used: formatBytes(storage.usedBytes),
                   included: formatBytes(storage.includedBytes),
                 }) }}
@@ -201,10 +225,10 @@ onMounted(loadGuide)
                   {{ t('scopeGuide.storageMax', { max: formatBytes(storage.maxBytes) }) }}
                 </span>
               </span>
-              <span v-else>{{ t(closable('scopeGuide.storageDynamic')) }}</span>
-              <NuxtLink to="/settings/storage" class="ml-1 text-primary underline">
+              <span v-else>{{ t('scopeGuide.storageDynamic') }}</span>
+              <GuardedLink to="/settings/storage" class="ml-1 text-primary underline">
                 {{ t('scopeGuide.viewStorage') }}
-              </NuxtLink>
+              </GuardedLink>
             </dd>
           </div>
         </dl>
@@ -212,7 +236,7 @@ onMounted(loadGuide)
 
       <SectionCard :title="t(`scopeGuide.${scopeKey}.qaTitle`)">
         <dl class="space-y-4 text-sm">
-          <div v-for="index in 3" :key="index">
+          <div v-for="index in qaIndexes" :key="index">
             <dt class="font-semibold">{{ t(`scopeGuide.${scopeKey}.qa${index}Question`) }}</dt>
             <dd class="mt-1 text-surface-600 dark:text-surface-300">
               {{ t(guideKey(`qa${index}Answer`)) }}

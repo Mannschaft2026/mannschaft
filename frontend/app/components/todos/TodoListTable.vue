@@ -2,11 +2,12 @@
 import type { TodoStatusLabelInfo } from '~/types/todoStatusLabel'
 import { formatNumericLocalDate } from '~/utils/localDate'
 import { createLatestGuard } from '~/utils/latestRequest'
+import { canEditTodoContent } from '~/utils/todoScopeAccess'
 
 const props = defineProps<{
   scopeType: 'team' | 'organization'
   scopeId: string
-  canEdit: boolean
+  isAdminOrDeputy: boolean
   canDelete: boolean
 }>()
 
@@ -16,6 +17,7 @@ const emit = defineEmits<{
 }>()
 
 const todoApi = useTodoApi()
+const authStore = useAuthStore()
 const notification = useNotification()
 const { showUndoToast } = useUndoToast()
 const { t, locale } = useI18n()
@@ -69,6 +71,9 @@ const hiddenSelectedCount = computed(() => {
 const allShownSelected = computed(
   () => todos.value.length > 0 && todos.value.every(todo => selectedIds.value.has(todo.id)),
 )
+/** 「編集」を出す行か（詳細の「編集」と同じ判定） */
+const canEdit = (todo: Todo) => canEditTodoContent(todo, authStore.currentUser?.id, props.isAdminOrDeputy)
+const showActions = computed(() => props.canDelete || todos.value.some(canEdit))
 /** 一覧の取得失敗（null は失敗なし）。denied は共通の「見つかりません」へ任せる 403/404 */
 const loadFailure = shallowRef<{ error: unknown; denied: boolean } | null>(null)
 
@@ -391,10 +396,10 @@ defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
           </span>
         </template>
       </Column>
-      <Column v-if="canEdit || canDelete" header-class="whitespace-nowrap" :header="$t('todo_page.actions')" style="width: 100px">
+      <Column v-if="showActions" header-class="whitespace-nowrap" :header="$t('todo_page.actions')" style="width: 100px">
         <template #body="{ data }">
           <div class="flex gap-1">
-            <Button v-if="canEdit" icon="pi pi-pencil" text rounded size="small" :data-testid="`team-todo-edit-${data.id}`" @click="emit('edit', data.id)" />
+            <Button v-if="canEdit(data)" icon="pi pi-pencil" text rounded size="small" :data-testid="`team-todo-edit-${data.id}`" @click="emit('edit', data.id)" />
             <Button v-if="canDelete" icon="pi pi-trash" text rounded size="small" severity="danger" :data-testid="`team-todo-delete-${data.id}`" @click="onDelete(data.id)" />
           </div>
         </template>

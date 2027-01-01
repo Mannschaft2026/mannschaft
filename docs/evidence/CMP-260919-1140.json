@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260919-1140",
+  "scope": "app",
+  "implementation": {
+    "pr": 5511,
+    "sha": "9579f6a9941497db01fc5f59eab00f4d95634913",
+    "baseFailureWaivers": [
+      {
+        "check": "Install",
+        "failedRunId": 48308665439,
+        "baseEvidenceRunIds": [
+          48303564067
+        ],
+        "fixPr": 5598,
+        "reason": "main由来のTeamPageHeaderのsm/md期待値と公開feature-flags通信混入。比較main runも同じvitestステップと同じ失敗、#5598で修正済み。詳細はreview-20261230.md。"
+      },
+      {
+        "check": "PR 軽量検査",
+        "failedRunId": 48308665414,
+        "baseEvidenceRunIds": [
+          48331775024
+        ],
+        "fixPr": 5565,
+        "reason": "main由来のscope-in-screen-apis.tsv抽出結果不一致。別の台帳ブランチも同じ2ステップで同じ失敗、#5565で同期済み。詳細はreview-20261230.md。"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "上部メンバーから一覧と紹介へ分岐し、既存URLと選択状態を保ち旧ダッシュボードカードを撤去する。",
+      "tests": [
+        {
+          "name": "子ナビの表示・選択・空/片方のみ",
+          "evidence": "frontend/app/components/scope/ScopePageShell.member-navigation.spec.ts"
+        },
+        {
+          "name": "旧カード撤去と設定保持",
+          "evidence": "frontend/app/composables/useDashboardWidgets.feature-display.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "公開中メイン紹介の本人IDとscopeを照合し、同姓同名・紹介なし・非公開を混同しない。",
+      "tests": [
+        {
+          "name": "一覧の本人照合と非同期応答の防御",
+          "evidence": "frontend/tests/unit/components/MemberTablePermissionGroups.spec.ts"
+        },
+        {
+          "name": "同姓同名の実機確認",
+          "evidence": "docs/evidence/CMP-260919-1140-verification-20261208.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "紹介カードの選択レコードを共通モーダルで閲覧し、年度とメインを区別して閉じた後に復帰できる。",
+      "tests": [
+        {
+          "name": "閲覧詳細と編集の区別",
+          "evidence": "frontend/app/components/member-profile/MemberProfileList.detail.spec.ts"
+        },
+        {
+          "name": "年度詳細・Esc・本人行への復帰実機",
+          "evidence": "frontend/tests/e2e/real/cmp-260919-1140-members-unified.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "既存URL・閲覧編集権限とテナント境界を維持する。",
+      "tests": [
+        {
+          "name": "チーム/組織の通常入口、非所属者と非表示紹介の拒否",
+          "evidence": "frontend/tests/e2e/real/cmp-260919-1140-members-unified.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "実アプリ・隔離DBで実機とPC/モバイルの独立探索を確認する。",
+      "tests": [
+        {
+          "name": "統合実機3件・住民3名探索・390px再確認",
+          "evidence": "docs/evidence/CMP-260919-1140-verification-20261208.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 48308665723
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260919-1140-review-20261230.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260919-1140-verification-20261208.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260919-1140-verification-20261208.md"
+    }
+  },
+  "regressions": []
+}

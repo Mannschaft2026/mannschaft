@@ -164,6 +164,42 @@ public class ScopeContentAccessGate {
     }
 
     /**
+     * {@link #resolveContentEnrollmentWithoutExemption} の結果。
+     *
+     * @param withinCap {@link #canAccessScopeContentWithoutExemption} と同じ判定（在籍し、親チーム上限の内側）
+     * @param supporter 在籍中の SUPPORTER 種別の行がある（{@code AccessControlService#isSupporter} と同じ判定）
+     */
+    public record ContentEnrollment(boolean withinCap, boolean supporter) {
+    }
+
+    /**
+     * 区分 (b) の在籍（{@link #canAccessScopeContentWithoutExemption}）と SUPPORTER であることを、<b>同じ在籍の読み取り</b>から
+     * 判定する（CMP-261224-1608 Codex P1）。在籍と SUPPORTER を別々に読むと、その間に commit された加入・付け替え
+     * （在籍の無い人の SUPPORTER としての加入など）で 2 つの判定が別の時点の事実になり、資格の無い人を通しうる。
+     *
+     * <p>在籍中の所属ロール種別を 1 本で読み（{@code AccessControlService#findActiveMembershipRoleKinds}）、親チーム上限は
+     * {@link #isBeyondTeamContentCap} と同じ規則（非公開チームでは正式メンバー以上 = MEMBER 種別の在籍、または在籍のある
+     * ADMIN / DEPUTY_ADMIN）を、読んだ種別に当てはめて判定する。SYSTEM_ADMIN の免除をしない。</p>
+     */
+    public ContentEnrollment resolveContentEnrollmentWithoutExemption(Long userId, Long scopeId, String scopeType) {
+        if (userId == null || scopeId == null) {
+            return new ContentEnrollment(false, false);
+        }
+        Set<String> kinds = accessControlService.findActiveMembershipRoleKinds(userId, scopeId, scopeType);
+        if (kinds.isEmpty()) {
+            return new ContentEnrollment(false, false);
+        }
+        boolean supporter = kinds.contains("SUPPORTER");
+        if (!TEAM.equals(scopeType)
+                || !membersOnlyTeamQuery.findMembersOnlyTeamIds(List.of(scopeId)).contains(scopeId)) {
+            return new ContentEnrollment(true, supporter);
+        }
+        // 非公開チーム: AccessControlService#isRegularMemberOrAbove と同じ規則を、読んだ在籍の種別に当てはめる。
+        boolean regular = kinds.contains("MEMBER") || accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
+        return new ContentEnrollment(regular, supporter);
+    }
+
+    /**
      * 複数チームの一括版。読めるチーム ID だけを入力順に返す。
      *
      * <p>在籍資格は既存の {@link AccessControlService#getTeamMembershipStates}（在籍と ADMIN / DEPUTY_ADMIN の
@@ -383,7 +419,8 @@ public class ScopeContentAccessGate {
      * {@code isAdminOrAbove} と同一（在籍行を持たない管理者の既存契約を変えない）。</p>
      *
      * <p>使う所: 中身の書き込み・管理操作（ファイル共有のファイルの作成・更新・移動・版の追加・削除、フォルダの更新・削除、
-     * 公開リンクの一覧・作成・削除）、ダイジェストの ID 指定操作の所属外判定（CMP-261226-0124）。閲覧者本人の読み取りで既存の SYSTEM_ADMIN の許可を回復する所は
+     * 公開リンクの一覧・作成・削除）、ダイジェストの ID 指定操作の所属外判定（CMP-261226-0124）、ダイジェストの手動生成と自動生成設定の作成・更新・削除
+     * （CMP-261229-0332）。閲覧者本人の読み取りで既存の SYSTEM_ADMIN の許可を回復する所は
      * {@link #isScopeAdminOrAbove}（区分 (a)）を使う。</p>
      */
     public boolean isScopeAdminOrAboveWithoutExemption(Long userId, Long scopeId, String scopeType) {
@@ -495,7 +532,7 @@ public class ScopeContentAccessGate {
      * SYSTEM_ADMIN か（{@link AccessControlService#isSystemAdmin} への委譲。判定は同一。CMP-261124-0159 PR-D4）。
      *
      * <p>門は在籍確認を通過した SYSTEM_ADMIN に上限を課さない（{@link #isBeyondTeamContentCap}。PR-SA で一元化）。本メソッドは、本戦役前に SYSTEM_ADMIN へ許可していた経路
-     * （チャットの閲覧・試合詳細と統計）で既存の結果を変えないため（F00 §20.2 規則 6・AC-0159-07）の照会であり、
+     * （試合詳細と統計。チャットの閲覧は CMP-261227-2127 で撤去）で既存の結果を変えないため（F00 §20.2 規則 6・AC-0159-07）の照会であり、
      * 読み取りの {@code @Transactional} 入口から role の Repository へ推移的に届かせないよう本部品を経由する（D-3T の境界）。</p>
      */
     public boolean isSystemAdmin(Long userId) {

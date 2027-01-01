@@ -136,6 +136,7 @@
       "deleteSuccess": "问卷已删除",
       "deleteFailed": "无法删除问卷",
       "closedNoPermission": "该问卷已截止，结果未公开。",
+      "concealedFromSupportAccess": "由于这是匿名问卷，支持查看期间不显示回答、结果和应答者",
       "form": {
         "alreadyResponded": "您已回答过该问卷。",
         "requiredBadge": "必答",

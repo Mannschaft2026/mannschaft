@@ -65,6 +65,20 @@ public class CirculationScopeAccessGuard {
         }
     }
 
+    /**
+     * 添付の発行・登録・削除の入口（CMP-261227-0758）。文書が無いときも、スコープの中身を読めないときも、
+     * 同じ {@code DOCUMENT_NOT_FOUND}（404）を返す。
+     *
+     * @param viewerUserId 操作者
+     * @param scope        文書のスコープ（{@link CirculationService#findDocumentScope}。不在なら空）
+     * @return 文書のスコープ
+     */
+    public CirculationService.DocumentScope requireReadableDocumentScope(
+            Long viewerUserId, Optional<CirculationService.DocumentScope> scope) {
+        return scope.filter(s -> canReadScope(viewerUserId, s.scopeType(), s.scopeId()))
+                .orElseThrow(() -> new BusinessException(CirculationErrorCode.DOCUMENT_NOT_FOUND));
+    }
+
     private boolean canReadScope(Long viewerUserId, String scopeType, Long scopeId) {
         return CirculationReadAccess.canReadScope(
                 accessControlService, scopeContentAccessGate, viewerUserId, scopeType, scopeId);

@@ -40,7 +40,7 @@ SCOPE_IN, SCOPE_CONTROLLER_EXCEPTIONS = read_scope_in()
 
 # 範囲外のまま閉じる受信口（補正 2: 決済・LINE を使わないため、A1 で他の範囲外と同じく 403 で閉じる）。
 # 判定には使わず、表の注記にだけ使う。
-CLOSED_RECEIVER_PATHS = ["/api/v1/webhooks/stripe", "/api/v1/line/webhook/*", "/incoming/*"]
+CLOSED_RECEIVER_PATHS = ["/api/v1/webhooks/stripe", "/api/v1/line/webhook/*", "/api/v1/webhooks/incoming/*"]
 
 # permitAll のうち @RestController を持たない入口（照合先が無い）の手動判定（陣 A3-6 で確定）。
 # パス → (判定, 理由)。判定は「範囲内」「範囲外」「基盤（範囲判定の対象外）」のいずれか。

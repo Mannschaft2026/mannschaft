@@ -136,6 +136,7 @@
       "deleteSuccess": "Encuesta eliminada",
       "deleteFailed": "No se pudo eliminar la encuesta",
       "closedNoPermission": "Esta encuesta se ha cerrado. Los resultados no son públicos.",
+      "concealedFromSupportAccess": "Como la encuesta es anónima, las respuestas, los resultados y los encuestados no se muestran durante la visualización de soporte",
       "form": {
         "alreadyResponded": "Ya has respondido a esta encuesta.",
         "requiredBadge": "Obligatoria",

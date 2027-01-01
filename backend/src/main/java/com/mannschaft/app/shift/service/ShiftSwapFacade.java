@@ -30,21 +30,31 @@ import java.util.stream.Stream;
  * 名前を {@code *AccessService} / {@code *AccessGate} にしないのは、呼んだだけで認可シグナル扱いになり
  * 本クラス内の認可漏れを AuthzControllerGuard が見逃すのを避けるため。</p>
  *
- * <h3>認可表（スコープの許可主体を維持し、作成資格をCMP-261021-0647で明確化）</h3>
+ * <h3>認可表（CMP-261224-1608 で承諾・承認/却下・取消の拒否を「閲覧できない人には不在と同一」にそろえた）</h3>
  * <pre>
  * 主体＼EP                      一覧(teamId)   作成(slot)        承諾(swap)        承認/却下(swap)   取消(swap)
- * 部外者(非メンバー)            403 COMMON_002 404 SHIFT_002     404 SHIFT_005     404 SHIFT_005     404 SHIFT_005
- * 同チーム SUPPORTER            403 COMMON_002 403 COMMON_002    403 COMMON_002    403 COMMON_002    403 COMMON_002
- * 同チーム一般メンバー          200(関係分のみ) 201(作成資格※)   200(承諾資格††)   403 COMMON_002    403 COMMON_002(本人以外)
- * ADMIN／MANAGE_SHIFTS 付き DEPUTY 200(全件)      201(作成資格※)   200(承諾資格††)   200(状態次第‡)    204(状態次第)
- * MANAGE_SHIFTS 無しの DEPUTY    切替OFF=一般メンバーと同じ／閲覧切替ON=一覧のみ全件（承諾の指名外は 403）。承認/却下・他人の取消は常に 403 COMMON_002
- * 申請者本人                    200            -                (自己承諾は 400 SWAP_SELF_REQUEST) - 204(PENDING のみ。親の存在に依存しない)
- * SYSTEM_ADMIN(チームロール無し) 一覧 403／承認・取消は部外者と同じ（CMP-261125-2114: SYSTEM_ADMIN を特別扱いしない）
- * user_roles のみの ADMIN       403 COMMON_002 403 COMMON_002    403 COMMON_002    403 COMMON_002    403 COMMON_002
+ * 部外者・他チーム              403 COMMON_002 404 SHIFT_002     404 SHIFT_005     404 SHIFT_005     404 SHIFT_005
+ * SYSTEM_ADMIN(チームロール無し) 403 COMMON_002 404 SHIFT_002     404 SHIFT_005     404 SHIFT_005     404 SHIFT_005（特別扱いしない）
+ * 同チーム SUPPORTER            403 COMMON_002 403 COMMON_002    404 SHIFT_005§    404 SHIFT_005     404 SHIFT_005
+ * user_roles のみの ADMIN 等    403 COMMON_002 403 COMMON_002    404 SHIFT_005     404 SHIFT_005     404 SHIFT_005
+ * 同チーム一般メンバー          200(関係分のみ) 201(作成資格※)   200(承諾資格††)   404 SHIFT_005     404 SHIFT_005(本人以外)
+ *   （指名された相手・承諾者・全体募集を見ている人を含む。切替 OFF の権限なし DEPUTY も同じ）
+ * 閲覧切替 ON の権限なし DEPUTY  200(全件)      201(作成資格※)   200(承諾資格††)   403 COMMON_002    403 COMMON_002
+ * ADMIN／MANAGE_SHIFTS 付き DEPUTY 200(全件)    201(作成資格※)   200(承諾資格††)   200(状態次第‡)    204(状態次第)
+ * 申請者本人                    200            -                400 SWAP_SELF_REQUEST 403 COMMON_002(管理者でなければ) 204(PENDING のみ。親の存在に依存しない)
  * 対象不在(swap/slot)           (n/a)          404 SHIFT_002    404 SHIFT_005     404 SHIFT_005     404 SHIFT_005
  * 親が不在(枠/スケジュール)     (n/a)          404 SHIFT_002    404 SHIFT_005     404 SHIFT_005     404 SHIFT_005(本人以外)
  * DB 変更: 拒否・不在はすべて変更なし。承認はswap・枠の担当・割当履歴を同時更新する。
  * </pre>
+ * <p><b>承諾・承認/却下・取消の拒否（CMP-261224-1608。マスター裁定 2026-12-29 Q1 A′・Q2 a・Q3 是・Q4）</b>: 申請者本人以外で、依頼を
+ * <b>管理者の形で閲覧できない人</b>は、公開状態・依頼の状態・action に依らず不在の依頼と status・本文・Content-Type まで同一の 404
+ * {@code SHIFT_005}（状態の 409・action の 400 に届かない。DB 不変）。403 {@code COMMON_002} を残すのは、管理者の形で閲覧できる人
+ * （閲覧切替 ON の権限なし DEPUTY の承認/却下・取消、管理者の形の人の承諾の指名外、指名外の受諾の承認）と、依頼者本人の承認/却下
+ * （本人は作成時に実在を知っている）だけ。判定は承認/却下・取消が {@link ShiftManageAccessGate#requireManageOrConcealFromNonViewer}、
+ * 承諾が {@link ShiftManageAccessGate#concealHiddenAsAbsentFromNonViewer} → {@link ShiftManageAccessGate#requireMemberOrConcealFromNonViewer}。
+ * 順序は scope の解決（各 EP 1 回）→ 門 → 状態の確認 → 保存。</p>
+ * <p>§承諾の SUPPORTER は、memberships は SUPPORTER・user_roles は DEPUTY_ADMIN といった食い違いで管理者の形で閲覧できる人だけ 403
+ * {@code COMMON_002}（承諾できる人の条件は変えない。Codex M-1）。</p>
  * <p>††承諾資格（CMP-261223-1753）: 全体募集（OPEN_CALL。旧行の isOpenCall を含む）なら誰でも、相手を指名した依頼（SPECIFIC）は
  * 指名に自分が含まれるときだけ。宛先が null・空・壊れた値の SPECIFIC は誰も承諾できない。資格の無い人は、依頼を閲覧できる
  * （{@code canView}）なら 403 {@code COMMON_002}、閲覧できなければ不在の依頼と同じ 404 {@code SHIFT_005}。状態（409）より前に
@@ -53,25 +63,24 @@ import java.util.stream.Stream;
  * <p>※作成資格はPUBLISHEDかつ現在のassigned_user_idsに本人を含むこと。スコープ認可通過後の業務TXで
  * 状態を先に確認し、非PUBLISHEDは409 SHIFT_012、本人外・未割当は403 SHIFT_019とする。
  * 管理者のスコープ認可バイパスも、この業務資格を免除しない。個別指名・全体募集とも同じ条件である。</p>
- * <p>user_roles のみの ADMIN（在籍の無い所属者）は、シフトが在籍を要求するため管理者の形にならず、全 EP で所属者向けの
- * 403 {@code COMMON_002}（CMP-261125-2114。{@link ShiftManageAccessGate#canManage}・{@code canView} は在籍を AND する）。
- * 以前この表は一覧 200・承認/却下 200・取消 204 と書いていたが、Gate の方針変更後の実装・IT（{@code ShiftSwapScopeContractIT}
- * AC-3）と食い違っていたので訂正した（CMP-260903-0701）。</p>
+ * <p>user_roles のみの ADMIN（在籍の無い所属者）は、シフトが在籍を要求するため管理者の形にならない（CMP-261125-2114。
+ * {@link ShiftManageAccessGate#canManage}・{@code canView} は在籍を AND する）。一覧・作成は所属者向けの 403 {@code COMMON_002}、
+ * 承諾・承認/却下・取消は CMP-261224-1608 から不在と同一の 404（Q2 a）。</p>
  * <p>親の不在・論理削除も入力リソースの不在コードへ畳む（CMP-260903-0657）。
  * スコープ解決とtx内の読み直しで同じ応答を返し、SYSTEM_ADMINにも親削除後の子の実在を漏らさない。
  * 本人取消だけは従来どおり親の存在に依存しない。</p>
  *
- * <h3>未公開のシフト表（CMP-260903-0701。変更依頼の作成・審査・取下げと同じ形）</h3>
- * <p>親シフト表が未公開（DRAFT・公開を経ない ARCHIVED・status null）のとき、閲覧権限（{@code canView}）の無い人には
- * 次のとおり不在と同じ応答で隠す（共通の入口は {@link ShiftManageAccessGate#concealHiddenFromNonViewer}。scope は各 EP で
- * 1 回だけ解決し、2 回目の解決をしない）。上の表の「一般メンバー」「MANAGE_SHIFTS 無しの DEPUTY（切替 OFF）」の欄が次のように変わる。</p>
+ * <h3>未公開のシフト表（CMP-260903-0701）</h3>
+ * <p>親シフト表が未公開（DRAFT・公開を経ない ARCHIVED・status null）のときの作成は、閲覧権限（{@code canView}）の無い人に
+ * 不在の枠と同じ 404 {@code SHIFT_002}（共通の入口は {@link ShiftManageAccessGate#concealHiddenFromNonViewer}。scope は各 EP で
+ * 1 回だけ解決する）。承諾・承認/却下・取消は上の規則が公開状態に依らないので、未公開でも同じ表になる。違いは次のとおり。</p>
  * <pre>
  * 主体＼EP（親が未公開）          一覧(teamId)          作成(slot)       承諾(swap)        承認/却下(swap)   取消(swap)
  * 一般メンバー・切替OFFの権限なしDEPUTY 200(未公開の枠を除く) 404 SHIFT_002    404 SHIFT_005     404 SHIFT_005     404 SHIFT_005
  * 申請者本人（同上の立場）        200(未公開の枠を除く) -                400 SWAP_SELF     403 COMMON_002    204(PENDING のみ)
  * 閲覧切替 ON の権限なし DEPUTY   200(全件)             409 SHIFT_012    200(承諾資格††)   403 COMMON_002    403 COMMON_002
  * ADMIN／MANAGE_SHIFTS 付き DEPUTY 200(全件)            409 SHIFT_012    200(承諾資格††)   却下200/承認409‡  204(状態次第)
- * SUPPORTER・user_roles のみの ADMIN 公開側と同じ（403。D-2127-1: 403/404 の差で公開状態を読ませない）
+ * SUPPORTER・user_roles のみの ADMIN 作成は 403（D-2127-1）、承諾・承認/却下・取消は公開側と同じ 404
  * 越境・SYSTEM_ADMIN(チームロール無し) 公開側と同じ（全状態で不在と同一の 404）
  * </pre>
  * <p>‡未公開でも、受諾者に承諾資格が無い（指名外の人が承諾した是正前のデータ）承認は 409 {@code SHIFT_012} より先に
@@ -151,16 +160,19 @@ public class ShiftSwapFacade {
      */
     public SwapRequestResponse acceptSwapRequest(Long swapId, Long accepterId) {
         ShiftSwapService.SwapScope scope = swapService.resolveSwapScope(swapId);
-        ShiftManageAccessGate.ViewAccess access = ShiftManageAccessGate.ViewAccess.UNCHECKED;
-        if (!accepterId.equals(scope.requesterId())) {
-            // CMP-260903-0701: 親シフト表が未公開なら、閲覧権限の無い申請者以外には不在の依頼と同じ 404（承諾の 200 との差で
-            // 読ませない）。申請者本人は従来どおり（自己承諾の 400）。SUPPORTER は直後のゲートで状態に依らず 403。
-            access = manageGate.concealHiddenFromNonViewer(
-                    accepterId, scope.schedule(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        if (accepterId.equals(scope.requesterId())) {
+            // 申請者本人は従来どおり（親の状態を読まず、自己承諾は tx の 400 SWAP_SELF_REQUEST）。
+            manageGate.requireMemberOrConceal(accepterId, scope.teamId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
+            return swapService.acceptSwapRequest(swapId, accepterId);
         }
-        manageGate.requireMemberOrConceal(
-                accepterId, scope.teamId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true, access);
-        if (!accepterId.equals(scope.requesterId()) && !scope.isAcceptableBy(accepterId)) {
+        // CMP-261224-1608（Q3 是）: 申請者以外の拒否は、依頼を管理者の形で閲覧できる人なら 403、閲覧できない人
+        // （一般メンバー・SUPPORTER・user_roles だけの元管理者・越境）は不在の依頼と同じ 404。承諾できる人の条件は変えない。
+        // 未公開の親は閲覧権限を 1 回だけ評価し（CMP-260903-0701）、閲覧できない人は所属を読み直さずに 404 で確定する。
+        ShiftManageAccessGate.ViewAccess access =
+                manageGate.concealHiddenAsAbsentFromNonViewer(accepterId, scope.schedule());
+        manageGate.requireMemberOrConcealFromNonViewer(
+                accepterId, scope.teamId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, access);
+        if (!scope.isAcceptableBy(accepterId)) {
             // CMP-261223-1753: 相手を指名した依頼は、指名された人しか承諾できない（全体募集は誰でも）。依頼を閲覧できる人
             // （管理者の形）には 403、閲覧できない人には不在の依頼と同じ 404（指名の有無・状態の差で実在を読ませない）。
             // 秘匿ゲートで評価した閲覧権限を使い、canView を 2 回評価しない。書き込み tx へは入らない。
@@ -183,14 +195,16 @@ public class ShiftSwapFacade {
     public SwapRequestResponse resolveSwapRequest(Long swapId, ResolveSwapRequestRequest req, Long adminId) {
         ShiftSwapService.SwapScope scope = swapService.resolveSwapScope(swapId);
         long generation = scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, scope.teamId());
-        ShiftManageAccessGate.ViewAccess access = ShiftManageAccessGate.ViewAccess.UNCHECKED;
-        if (!adminId.equals(scope.requesterId())) {
-            // CMP-260903-0701: 親シフト表が未公開なら、閲覧権限の無い申請者以外には不在の依頼と同じ 404（承認/却下の 403 との
-            // 差で読ませない）。評価した閲覧権限は後段へ渡し、canManage を 2 回評価しない。
-            access = manageGate.concealHiddenFromNonViewer(
-                    adminId, scope.schedule(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        if (adminId.equals(scope.requesterId())) {
+            // 申請者本人は従来どおり（管理者でなければ所属者向けの 403。本人は作成時に実在を知っている。Q1 A′）。
+            manageGate.requireManageOrConceal(adminId, scope.teamId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
+        } else {
+            // CMP-261224-1608: 申請者以外は、依頼を管理者の形で閲覧できない人（一般メンバー・指名された相手・SUPPORTER・
+            // user_roles だけの元管理者・越境）に公開状態に依らず不在の依頼と同じ 404。閲覧だけできる人は 403。
+            // 状態（409）・action（400）の確認より前に判定する。
+            manageGate.requireManageOrConcealFromNonViewer(
+                    adminId, scope.teamId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         }
-        manageGate.requireManageOrConceal(adminId, scope.teamId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, access);
         if (teamLifecycleQuery.readCommittedState(scope.teamId()).filter(state -> !state.deleted()).isEmpty()) {
             throw new BusinessException(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         }
@@ -221,12 +235,10 @@ public class ShiftSwapFacade {
     public void cancelSwapRequest(Long swapId, Long userId) {
         ShiftSwapService.SwapScope scope = swapService.resolveCancelScope(swapId, userId);
         if (!userId.equals(scope.requesterId())) {
-            // 申請者以外は管理操作の認可（本人判定は偽なので requireOwnerOrManageOrConceal と同じ判定）。
-            // CMP-260903-0701: 親シフト表が未公開なら、閲覧権限の無い人には不在の依頼と同じ 404（取消の 403 との差で読ませない）。
-            // 評価した閲覧権限は後段へ渡し、canManage を 2 回評価しない。
-            ShiftManageAccessGate.ViewAccess access = manageGate.concealHiddenFromNonViewer(
-                    userId, scope.schedule(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
-            manageGate.requireManageOrConceal(userId, scope.teamId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, access);
+            // 申請者以外は管理操作の認可。CMP-261224-1608: 依頼を管理者の形で閲覧できない人には、公開状態・依頼の状態に
+            // 依らず不在の依頼と同じ 404（取消の 403・409 との差で実在を読ませない）。閲覧だけできる人は 403。
+            manageGate.requireManageOrConcealFromNonViewer(
+                    userId, scope.teamId(), ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
         } else if (scope.teamId() != null && manageGate.isBeyondContentCap(userId, scope.teamId())
                 && !manageGate.canManage(userId, scope.teamId())) {
             // 申請者本人の成功経路にも親チーム上限を AND する（AC-0159-94）。上限を越える本人は、管理操作の資格もなければ

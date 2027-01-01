@@ -307,7 +307,7 @@ class CirculationStampServiceTest {
             RecipientResponse response = new RecipientResponse(1L, DOCUMENT_ID, USER_ID, 0,
                     "SKIPPED", null, null, null, (short) 0, false, null, null);
 
-            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID)).willReturn(Optional.of(document));
             given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
             given(recipientRepository.save(recipient)).willReturn(recipient);
             given(recipientRepository.countByDocumentIdAndStatus(DOCUMENT_ID, RecipientStatus.PENDING)).willReturn(1L);
@@ -326,7 +326,7 @@ class CirculationStampServiceTest {
         void 最後の受信者がスキップすると文書が完了する() {
             CirculationDocumentEntity document = createActiveDocument();
             CirculationRecipientEntity recipient = createPendingRecipient();
-            given(documentRepository.findById(DOCUMENT_ID)).willReturn(Optional.of(document));
+            given(documentRepository.findByIdForUpdate(DOCUMENT_ID)).willReturn(Optional.of(document));
             given(recipientRepository.findByDocumentIdAndUserId(DOCUMENT_ID, USER_ID)).willReturn(Optional.of(recipient));
             given(recipientRepository.save(recipient)).willReturn(recipient);
 

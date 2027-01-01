@@ -95,7 +95,9 @@ async function mountPage() {
   return mountSuspended(Page, {
     global: {
       stubs: {
-        Dialog: DialogStub, Button: true, Column: true, DataTable: true, Dropdown: true,
+        // Dropdown は Select から props を継承するため、自動 stub では optionLabel が失われる。
+        // 実部品で表示ラベルと内部値の契約を検証する。
+        Dialog: DialogStub, Button: true, Column: true, DataTable: true, Dropdown: false,
         InputNumber: true, InputText: true, Tag: true,
       },
     },
@@ -149,6 +151,12 @@ describe('/system-admin/price-revisions 日時送信値', () => {
       expect(label(value)).not.toBe(value)
       target!.vm.$emit('update:modelValue', value)
       await flushPromises()
+      if (id === 'pr-filter-status') {
+        // フィルタの変更だけでは検索しない。検索操作が内部値を送ることを作成前に確かめる。
+        await wrapper.find('[icon="pi pi-search"]').trigger('click')
+        await flushPromises()
+        expect(listPriceRevisions).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'DRAFT' }))
+      }
     }
     expect(wrapper.text()).toContain(i18n.t('billing.priceRevisions.taxBehaviorHelp'))
     vm.form.effectiveFrom = '2026-09-24T12:00'
@@ -163,7 +171,6 @@ describe('/system-admin/price-revisions 日時送信値', () => {
       scopeKind: 'TEAM',
       bands: [expect.objectContaining({ taxBehavior: 'EXCLUSIVE' })],
     }))
-    expect(listPriceRevisions).toHaveBeenLastCalledWith(expect.objectContaining({ status: 'DRAFT' }))
   })
 
   it('DRAFT 作成の effectiveFrom はオフセット付き ISO-8601 で送信され、入力した壁時計を保つ', async () => {

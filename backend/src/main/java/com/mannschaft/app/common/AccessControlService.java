@@ -107,6 +107,42 @@ public interface AccessControlService {
     void checkAdminOrHasPermissionInScope(
             Long userId, Long scopeId, String scopeType, String permissionName);
 
+    /**
+     * {@link #resolveScopeManagerRole} の結果。{@link #hasAdminOrPermissionInScope} と {@link #isAdminOrAbove} の
+     * 2 つの判定を 1 回で返す形（CMP-261224-1608）。
+     *
+     * <ul>
+     *   <li>{@link #ADMIN}・{@link #PERMITTED_DEPUTY}: {@link #hasAdminOrPermissionInScope} が真</li>
+     *   <li>{@link #UNPERMITTED_DEPUTY}: {@link #isAdminOrAbove} は真だが {@link #hasAdminOrPermissionInScope} は偽
+     *       （指定権限の無い DEPUTY_ADMIN、または DEPUTY_ADMIN の在籍が無い人）</li>
+     *   <li>{@link #NONE}: {@link #isAdminOrAbove} が偽（MEMBER・SUPPORTER・ロール無し・SYSTEM_ADMIN だけ・退会済み・非 ACTIVE）</li>
+     * </ul>
+     */
+    enum ScopeManagerRole {
+        ADMIN, PERMITTED_DEPUTY, UNPERMITTED_DEPUTY, NONE;
+
+        /** {@link #hasAdminOrPermissionInScope} が真か。 */
+        public boolean permitted() {
+            return this == ADMIN || this == PERMITTED_DEPUTY;
+        }
+    }
+
+    /**
+     * 当該スコープでの管理系ロールの形を返す（CMP-261224-1608）。判定の意味論は {@link #hasAdminOrPermissionInScope}・
+     * {@link #isAdminOrAbove} と同一で、照会は有効な利用者のスコープのロール 1 本（DEPUTY_ADMIN のときだけ権限の 1 本を足す）。
+     * SYSTEM_ADMIN を特別扱いしない。
+     *
+     * @throws IllegalArgumentException scopeType が TEAM / ORGANIZATION 以外の場合
+     */
+    ScopeManagerRole resolveScopeManagerRole(Long userId, Long scopeId, String scopeType, String permissionName);
+
+    /**
+     * 当該スコープの在籍中（{@code left_at IS NULL}）の所属ロール種別（{@code MEMBER} / {@code SUPPORTER}）を 1 本の照会で返す
+     * （CMP-261224-1608）。在籍が無ければ空。{@link #isMember}・{@link #isSupporter} と同じ在籍の条件で、両者を同じ読み取りから
+     * 判定するために使う（2 回に分けて読むと、その間の加入・付け替えで食い違う）。
+     */
+    Set<String> findActiveMembershipRoleKinds(Long userId, Long scopeId, String scopeType);
+
     /** SYSTEM_ADMINか判定する。 */
     boolean isSystemAdmin(Long userId);
 

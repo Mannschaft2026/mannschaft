@@ -1,5 +1,6 @@
 package com.mannschaft.app.common.featuregate;
 
+import com.mannschaft.app.admin.maintenance.MaintenanceModeFixture;
 import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -18,6 +19,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.cache.CacheManager;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.ApplicationContext;
 import org.springframework.core.DefaultParameterNameDiscoverer;
 import org.springframework.core.MethodParameter;
 import org.springframework.core.ResolvableType;
@@ -160,6 +162,8 @@ class ExtendedScopeInScopePatrolIT extends AbstractMySqlIntegrationTest {
     private FeatureFlagRepository featureFlagRepository;
     @Autowired
     private CacheManager cacheManager;
+    @Autowired
+    private ApplicationContext context;
 
     /**
      * 本番・開発 DB と同じく、範囲内画面が使う機能別キーは有効にしておく（V187 の seed で全キー有効。試験スキーマは
@@ -174,6 +178,15 @@ class ExtendedScopeInScopePatrolIT extends AbstractMySqlIntegrationTest {
     @BeforeEach
     void enableSeededFeatureKeys() {
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, SEEDED_FEATURE_KEYS_USED_IN_SCOPE);
+    }
+
+    /**
+     * 稼働モードの正本の1行も、本番では migration（V310）が置く。試験スキーマには無く、無いままだと
+     * {@code GET /api/v1/system-admin/maintenance-mode} が 500 になるため、同じ通常稼働の行を置く。
+     */
+    @BeforeEach
+    void seedMaintenanceModeState() {
+        new MaintenanceModeFixture(context).restoreNormal();
     }
 
     @BeforeEach

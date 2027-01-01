@@ -15,6 +15,7 @@ vi.setConfig({ testTimeout: 30000 })
 
 mockNuxtImport('useScopeFeatureVisibility', () => () => ({
   loading: ref(false),
+  ready: ref(true),
   error: ref(undefined),
   refresh: vi.fn(),
   isVisible: () => true,

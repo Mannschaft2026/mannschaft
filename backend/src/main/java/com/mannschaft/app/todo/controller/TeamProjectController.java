@@ -1,5 +1,7 @@
 package com.mannschaft.app.todo.controller;
 
+import com.mannschaft.app.todo.security.TodoAccessGuard;
+import com.mannschaft.app.todo.policy.TodoAction;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.todo.ProjectStatus;
@@ -50,6 +52,7 @@ public class TeamProjectController {
     private final TeamService teamService;
     // 各 EP 入口の認可ゲート（チームメンバーシップ + プロジェクトのスコープ束縛）。
     private final ProjectAccessGuard projectAccessGuard;
+    private final TodoAccessGuard todoAccessGuard;
 
 
     /**
@@ -246,6 +249,9 @@ public class TeamProjectController {
             @PathVariable Long id) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
         projectAccessGuard.validateTeamProjectAccess(SecurityUtils.getCurrentUserId(), internalTeamId, id);
+        // プロジェクトを見られても TODO を見られるとは限らない（サポーターは TODO を見られない）
+        todoAccessGuard.authorizeScope(
+                TodoAction.VIEW, TodoScopeType.TEAM, internalTeamId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(todoService.listProjectTodos(id));
     }
 }

@@ -39,6 +39,7 @@
     },
     "detail": {
       "members": "成员",
+      "members_with_count": "成员（{count}）",
       "members_load_failed": "无法加载成员列表。",
       "invite": "邀请成员",
       "distributions": "传达记录",
@@ -46,6 +47,7 @@
       "close": "结束活动",
       "archive": "归档",
       "leave": "离开委员会",
+      "leave_confirm": "确定要离开委员会吗？",
       "remove_member": "移除成员",
       "remove_member_confirm": "解除{name}的委员职务？",
       "edit": "编辑委员会信息",
@@ -100,7 +102,7 @@
       "send": "发送邀请",
       "cancel": "取消邀请",
       "proposed_role": "拟定角色",
-      "invitee": "受邀者"
+      "invitee_ids": "受邀者（用户ID，以逗号分隔）"
     },
     "create_dialog": {
       "title": "成立委员会",

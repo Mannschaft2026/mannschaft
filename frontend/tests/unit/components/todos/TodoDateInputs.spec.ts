@@ -120,6 +120,22 @@ describe('CMP-260910-1557 ToDo 日付入力', () => {
     }
   })
 
+  // PUT は全項目の置き換え。送らないとプロジェクトから外れ、子を持つ TODO は 400 で断られる（CMP-261230-1248）
+  it('チームの TODO を編集しても、プロジェクトとマイルストーンの紐付けを送り返す', async () => {
+    api.getTodo.mockResolvedValue({ data: { ...record, scope: { projectId: 5, milestoneId: 6 } } })
+    const wrapper = await mountSuspended(TodoForm, {
+      props: { visible: true, scopeType: 'team', scopeId: 'team-a', todoId: 41 },
+      global: { stubs },
+    })
+    try {
+      await flushPromises()
+      await wrapper.get('[data-testid="team-todo-form-submit"]').trigger('click')
+      expect(api.updateTodo).toHaveBeenCalledExactlyOnceWith('team', 'team-a', 41, expect.objectContaining({ projectId: 5, milestoneId: 6 }))
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
   it('チーム期限の暦日は端末とプロフィールTZが異なっても同じ日を表示・保存する', async () => {
     const wrapper = await mountSuspended(TodoForm, {
       props: { visible: true, scopeType: 'team', scopeId: 'team-a', todoId: 41 },

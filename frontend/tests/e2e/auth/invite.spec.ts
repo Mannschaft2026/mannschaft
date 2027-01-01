@@ -53,6 +53,7 @@ test.describe('AUTH-009: 招待リンク', () => {
       '/api/v1/settings/nav',
       '/api/v1/dashboard/scope-tabs',
       '/api/v1/active-incidents',
+      '/api/v1/public/maintenance-status',
     ]
     page.on('request', (request) => {
       const path = new URL(request.url()).pathname
@@ -72,6 +73,13 @@ test.describe('AUTH-009: 招待リンク', () => {
         status: 200,
         contentType: 'application/json',
         body: JSON.stringify({ data: [] }),
+      }),
+    )
+    await page.route('**/api/v1/public/maintenance-status', (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: 'application/json',
+        body: JSON.stringify({ data: { mode: 'NORMAL', upcoming: [] } }),
       }),
     )
     await page.route('**/api/v1/settings/nav', (route) =>

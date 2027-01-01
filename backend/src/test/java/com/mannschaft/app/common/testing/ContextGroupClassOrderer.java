@@ -258,9 +258,17 @@ public final class ContextGroupClassOrderer implements ClassOrderer {
     /**
      * テストクラス自身を指すフィールド（Boot の customizer が持つ testClassName 等）。MCC の同一性には使われず
      * （Spring の equals は別の key で比べる）、含めるとテストクラスごとにキーが割れて同じ構成をまとめられない。
+     *
+     * <p>{@code testClassNames} は Spring Boot 3.5.16 の {@code ImportsContextCustomizer} が持つフィールド。3.5.13 までは
+     * {@code String testClassName}（テストクラス名1つ）だったが、3.5.16 で {@code String[] testClassNames}
+     * （テストクラスと、{@code @Nested} の外側クラスの名前。{@code collectClassNames} が集める）に変わった。
+     * {@code equals}/{@code hashCode} は従来どおり {@code key}（{@code @Import} 等から集めた構成）だけで比べるので、
+     * Spring の TestContext Cache 自体は割れていない。旧名だけを除外していたため、新しい配列のテストクラス名が
+     * 正規化文字列に混ざり、ほぼ全クラスの構成キーが別々になっていた（CMP-261225-2113 の Boot 3.5.16 更新で発覚）。</p>
      */
     private static boolean isTestClassReference(java.lang.reflect.Field field) {
-        return field.getName().equals("testClass") || field.getName().equals("testClassName");
+        String name = field.getName();
+        return name.equals("testClass") || name.equals("testClassName") || name.equals("testClassNames");
     }
 
     private static Object[] toObjectArray(Object array) {

@@ -1,7 +1,8 @@
 package com.mannschaft.app.todo.service;
 
+import com.mannschaft.app.todo.security.ViewableTodoScopes;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.organization.service.OrganizationService;
-import com.mannschaft.app.membership.service.MembershipService;
 import com.mannschaft.app.team.service.TeamService;
 import com.mannschaft.app.todo.TodoPriority;
 import com.mannschaft.app.todo.TodoScopeType;
@@ -27,9 +28,9 @@ class TodoCalendarServiceTest {
         var repository = mock(TodoRepository.class);
         var teamService = mock(TeamService.class);
         var organizationService = mock(OrganizationService.class);
-        var membershipService = mock(MembershipService.class);
+        var guard = mock(TodoAccessGuard.class);
         var service = new TodoCalendarService(
-                repository, teamService, organizationService, membershipService);
+                repository, teamService, organizationService, guard);
         Long userId = 10L;
         LocalDate from = LocalDate.of(2030, 1, 1);
         LocalDate to = LocalDate.of(2030, 1, 31);
@@ -39,8 +40,8 @@ class TodoCalendarServiceTest {
         TodoEntity anotherPersonalTodo = todo(3L, TodoScopeType.PERSONAL, 99L);
         when(repository.findMyCalendarTodos(userId, from, to))
                 .thenReturn(List.of(activeTeamTodo, departedOrgTodo, anotherPersonalTodo));
-        when(membershipService.getActiveTeamIdsIncludingRoleAssignments(userId)).thenReturn(List.of(100L));
-        when(membershipService.getActiveOrgIdsIncludingRoleAssignments(userId)).thenReturn(List.of());
+        when(guard.findViewableAssignedScopes(userId)).thenReturn(
+                new ViewableTodoScopes(userId, java.util.Set.of(100L), java.util.Set.of()));
         when(teamService.getSlugsByIds(java.util.Set.of(100L))).thenReturn(Map.of(100L, "family"));
         when(teamService.getNamesByIds(java.util.Set.of(100L))).thenReturn(Map.of(100L, "家族"));
         when(organizationService.getSlugsByIds(java.util.Set.of())).thenReturn(Map.of());
@@ -52,22 +53,22 @@ class TodoCalendarServiceTest {
     }
 
     @Test
-    @DisplayName("membership-only の通常メンバー/SUPPORTERのTODOも返す")
-    void includesTodosFromMembershipOnlyScopes() {
+    @DisplayName("見られるチーム・組織のTODOを返す")
+    void includesTodosFromViewableScopes() {
         var repository = mock(TodoRepository.class);
         var teamService = mock(TeamService.class);
         var organizationService = mock(OrganizationService.class);
-        var membershipService = mock(MembershipService.class);
+        var guard = mock(TodoAccessGuard.class);
         var service = new TodoCalendarService(
-                repository, teamService, organizationService, membershipService);
+                repository, teamService, organizationService, guard);
         Long userId = 10L;
         LocalDate from = LocalDate.of(2030, 1, 1);
         LocalDate to = LocalDate.of(2030, 1, 31);
         when(repository.findMyCalendarTodos(userId, from, to)).thenReturn(List.of(
                 todo(1L, TodoScopeType.TEAM, 100L),
                 todo(2L, TodoScopeType.ORGANIZATION, 200L)));
-        when(membershipService.getActiveTeamIdsIncludingRoleAssignments(userId)).thenReturn(List.of(100L));
-        when(membershipService.getActiveOrgIdsIncludingRoleAssignments(userId)).thenReturn(List.of(200L));
+        when(guard.findViewableAssignedScopes(userId)).thenReturn(
+                new ViewableTodoScopes(userId, java.util.Set.of(100L), java.util.Set.of(200L)));
         when(teamService.getSlugsByIds(java.util.Set.of(100L))).thenReturn(Map.of(100L, "family"));
         when(teamService.getNamesByIds(java.util.Set.of(100L))).thenReturn(Map.of(100L, "家族"));
         when(organizationService.getSlugsByIds(java.util.Set.of(200L))).thenReturn(Map.of(200L, "home"));

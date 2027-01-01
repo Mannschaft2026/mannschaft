@@ -3,6 +3,7 @@ package com.mannschaft.app.admin.service;
 import com.mannschaft.app.admin.AdminErrorCode;
 import com.mannschaft.app.admin.AdminMapper;
 import com.mannschaft.app.admin.MaintenanceMode;
+import com.mannschaft.app.admin.MaintenanceNoticeRound;
 import com.mannschaft.app.admin.MaintenanceStatus;
 import com.mannschaft.app.admin.SystemOperationMode;
 import com.mannschaft.app.admin.dto.CreateMaintenanceScheduleRequest;
@@ -16,15 +17,21 @@ import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.cache.annotation.CacheEvict;
 import org.springframework.cache.annotation.Cacheable;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.Arrays;
 import java.util.List;
+import java.util.UUID;
 
 /**
  * メンテナンススケジュールサービス。メンテナンスの登録・更新・削除と、手動・自動の開始・完了を担当する。
@@ -50,6 +57,13 @@ public class MaintenanceScheduleService {
     private final AdminMapper adminMapper;
     private final MaintenanceModeSwitchService modeSwitchService;
     private final ApplicationEventPublisher eventPublisher;
+
+    /**
+     * 事前通知の「登録した時刻」「開始日時を変えた時刻」を得る壁時計。
+     * その時点で過ぎている回を送らない判定に使うため、この2つの時刻はここから得る。
+     */
+    @Qualifier("wallClock")
+    private final Clock wallClock;
 
     /**
      * メンテナンススケジュール一覧を取得する。
@@ -93,6 +107,7 @@ public class MaintenanceScheduleService {
         modeSwitchService.lockMode();
         rejectOverlap(req.getStartsAt(), req.getEndsAt(), null);
 
+        Instant registeredAt = wallClock.instant();
         MaintenanceScheduleEntity entity = MaintenanceScheduleEntity.builder()
                 .title(req.getTitle())
                 .message(req.getMessage())
@@ -100,6 +115,8 @@ public class MaintenanceScheduleService {
                 .startsAt(req.getStartsAt())
                 .endsAt(req.getEndsAt())
                 .createdBy(userId)
+                .registeredNoticeBaseAt(registeredAt)
+                .startsAtDecidedAt(registeredAt)
                 .build();
         entity = repository.save(entity);
         eventPublisher.publishEvent(new MaintenanceScheduledEvent(entity.getId(), entity.getMode(),
@@ -133,6 +150,9 @@ public class MaintenanceScheduleService {
                 : entity.getMode();
 
         rejectOverlap(req.getStartsAt(), req.getEndsAt(), id);
+        if (!toStoredPrecision(req.getStartsAt()).equals(entity.getStartsAt())) {
+            entity.startsAtDecidedAt(wallClock.instant());
+        }
         entity.update(req.getTitle(), req.getMessage(), mode, req.getStartsAt(), req.getEndsAt());
         entity = repository.save(entity);
 
@@ -265,7 +285,46 @@ public class MaintenanceScheduleService {
         return true;
     }
 
+    /**
+     * いま送るべき事前通知の回を返す。対象は開始前の SCHEDULED の予定だけで、回の時刻から
+     * {@link MaintenanceNoticeRound#ALLOWED_DELAY} を超えて遅れた回は含めない。登録済みかどうかは見ない。
+     *
+     * @param now 現在の壁時計（予定の日時と同じ JST）
+     */
+    public List<DueNotice> findDueNotices(LocalDateTime now) {
+        Instant nowInstant = toInstant(now);
+        return repository.findNoticeCandidates(now, nowInstant.minus(MaintenanceNoticeRound.ALLOWED_DELAY),
+                        now.plus(MaintenanceNoticeRound.DAY_BEFORE.leadTime()))
+                .stream()
+                .flatMap(entity -> Arrays.stream(MaintenanceNoticeRound.values())
+                        .filter(round -> round.isDue(toInstant(entity.getStartsAt()),
+                                entity.getRegisteredNoticeBaseAt(), entity.getStartsAtDecidedAt(), nowInstant))
+                        .map(round -> new DueNotice(entity.getId(), entity.getTitle(), entity.getMode(), round,
+                                noticeKey(entity, round))))
+                .toList();
+    }
+
+    /**
+     * いま送るべき事前通知の1回分。
+     *
+     * @param idempotencyKey 「予定 ID・回・開始日時」（登録時の回は「予定 ID・回」）から決まる冪等キー
+     */
+    public record DueNotice(Long scheduleId, String title, MaintenanceMode mode, MaintenanceNoticeRound round,
+                            UUID idempotencyKey) {
+    }
+
     // ---- private helpers ----
+
+    private static UUID noticeKey(MaintenanceScheduleEntity entity, MaintenanceNoticeRound round) {
+        String name = "maintenance-notice:" + entity.getId() + ":" + round
+                + (round == MaintenanceNoticeRound.REGISTERED ? "" : ":" + entity.getStartsAt());
+        return UUID.nameUUIDFromBytes(name.getBytes(StandardCharsets.UTF_8));
+    }
+
+    /** 開始日時の列は秒精度で、DB は端数を四捨五入する。保存済みの値と比べる前にそろえる。 */
+    private static LocalDateTime toStoredPrecision(LocalDateTime value) {
+        return value.plusNanos(500_000_000).truncatedTo(ChronoUnit.SECONDS);
+    }
 
     private MaintenanceScheduleEntity findOrThrow(Long id) {
         return repository.findById(id)

@@ -69,6 +69,8 @@ export function useRoleAccess(
   const roleResolved = ref(false)
   /** 直近のロール解決が失敗したか（roleResolved=true かつ true のとき取得失敗）。 */
   const roleLoadFailed = ref(false)
+  /** 直近のロール解決の失敗の中身（失敗していなければ undefined）。403/404 と一時的な失敗を見分けるために使う。 */
+  const roleLoadError = shallowRef<unknown>()
 
   const resolvedId = computed(() => isRef(scopeId) ? scopeId.value : scopeId)
 
@@ -120,6 +122,7 @@ export function useRoleAccess(
         scopeAdminFromApi.value = response.data.scopeAdmin ?? null
         roleResolved.value = true
         roleLoadFailed.value = false
+        roleLoadError.value = undefined
         canGrantFromApi.value = response.data.canGrantAdminOnlyPermissions ?? null
         voteCreationAccess.value = {
           scopeId: requestedId,
@@ -148,6 +151,7 @@ export function useRoleAccess(
         scopeAdminFromApi.value = null
         roleResolved.value = true
         roleLoadFailed.value = true
+        roleLoadError.value = error
         canGrantFromApi.value = null
         voteCreationAccess.value = null
         scopeAdminOrDeputyFromApi.value = null
@@ -253,6 +257,7 @@ export function useRoleAccess(
     confirmableAccess.value = null
     roleResolved.value = false
     roleLoadFailed.value = false
+    roleLoadError.value = undefined
     loading.value = false
   }
   if (isRef(scopeId)) {
@@ -279,6 +284,7 @@ export function useRoleAccess(
     roleName,
     roleResolved,
     roleLoadFailed,
+    roleLoadError,
     loading,
     loadPermissions,
     can,

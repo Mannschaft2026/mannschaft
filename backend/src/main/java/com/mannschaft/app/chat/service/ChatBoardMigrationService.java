@@ -12,6 +12,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.Comparator;
@@ -31,7 +32,7 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 // TODO: chatドメインがbulletinドメイン（BulletinThreadService）をまたいでいる。
 //       将来はChatBoardMigrationRequestedEventで分離予定。Phase F04.2
-@Transactional
+@Transactional(propagation = Propagation.MANDATORY)
 public class ChatBoardMigrationService {
 
     /** 掲示板移行時のデフォルト優先度 */
@@ -45,13 +46,12 @@ public class ChatBoardMigrationService {
 
     private final ChatMessageRepository messageRepository;
     private final BulletinThreadService bulletinThreadService;
-    private final ChatChannelAccessGuard channelAccessGuard;
 
     /**
-     * チャットスレッドを掲示板スレッドに移行する。
+     * 認可済みの移行を行う。ファサードが取得した親ロックのある同一TXで、移行先と通知を作成する。
      *
      * @param rootMessageId  移行するスレッドのルートメッセージID
-     * @param targetBoardId  移行先の掲示板カテゴリID（ScopeId として使用）
+     * @param targetBoardId  移行先掲示板のスコープID
      * @param scopeType      移行先のスコープ種別
      * @param categoryId     移行先の掲示板カテゴリID
      * @param title          掲示板スレッドのタイトル
@@ -59,7 +59,7 @@ public class ChatBoardMigrationService {
      * @param requesterId    移行操作者のユーザーID
      * @return 作成された掲示板スレッドのID
      */
-    public Long migrateToBoard(
+    Long migrateToBoard(
             Long rootMessageId,
             Long targetBoardId,
             ScopeType scopeType,
@@ -71,10 +71,6 @@ public class ChatBoardMigrationService {
         // ルートメッセージの存在確認
         ChatMessageEntity root = messageRepository.findById(rootMessageId)
                 .orElseThrow(() -> new BusinessException(ChatErrorCode.MESSAGE_NOT_FOUND));
-
-        // チャンネルメンバーシップ確認（存在を知り得ない利用者は不在メッセージと同一応答・CMP-261105-1507）
-        channelAccessGuard.requireMembershipRowOrConceal(
-                channelAccessGuard.channelOfMessage(root), requesterId, ChatErrorCode.MESSAGE_NOT_FOUND);
 
         // 本文の構築（コピーあり: チャット履歴を引用形式で結合）
         String body = buildBoardBody(root, copyHistory);

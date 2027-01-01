@@ -36,7 +36,7 @@ mockNuxtImport('useErrorReport', () => () => ({ capture: vi.fn(), captureQuiet: 
 mockNuxtImport('useTeamAccessGate', () => () => ({ state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => void) => fn() }))
 mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: computed(() => false), isAdminOrDeputy: computed(() => role.value === 'ADMIN'), roleName: role, roleResolved: ref(true), loadPermissions: async () => ({ ok: true }) }))
 mockNuxtImport('useDatetime', () => () => ({ formatDateTime: (v: string) => v }))
-mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId: async () => 1 }))
+mockNuxtImport('useScopeNumericId', () => () => ({ resolveScopeNumericId: async () => 1, resolveScopeNumericIdAndName: async () => ({ id: 1, name: null }) }))
 mockNuxtImport('useOrganizationApi', () => () => ({ getOrganization: vi.fn() }))
 mockNuxtImport('useSafetyCheckApi', () => () => pick(['listSafetyChecks', 'triggerSafetyCheck', 'getSafetyCheck', 'getSafetyCheckResults', 'getUnresponded', 'closeSafetyCheck', 'sendReminder', 'respondToSafetyCheck']))
 mockNuxtImport('useQueueApi', () => () => pick(['getCounters', 'getCategories', 'getQueueStatus', 'callNextTicket', 'ticketAction', 'createCounterTicket']))

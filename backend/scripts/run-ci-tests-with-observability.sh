@@ -38,6 +38,9 @@ PYTHON
 
 # always stepが実際のGHA outcomeを付加する。未実行はnullのまま残す。
 if [ "${1:-}" = '--finalize' ]; then
+  # CMP-261014-1428: 打ち切り後のログに未終了クラスの候補を残す。要約の失敗は後続の記録と終了コードに影響させない。
+  python3 "$(dirname "${BASH_SOURCE[0]}")/ci_open_classes.py" "$CI_DIAGNOSTIC_DIR" 2>/dev/null \
+    || echo '[ci-open-classes] error=1'
   write_result preserve "${2:?step outcomeが必要}"
   exit 0
 fi

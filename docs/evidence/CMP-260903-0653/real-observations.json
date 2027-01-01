@@ -1,0 +1,50 @@
+[
+  {
+    "label": "dedicated-feature-profile",
+    "original": false,
+    "during": true,
+    "operatorId": 11,
+    "configurationApi": "/api/v1/system-admin/feature-flags/FEATURE_EXTENDED_SCOPE_ENABLED"
+  },
+  {
+    "label": "published-history",
+    "url": "http://localhost:13083/my/shifts",
+    "requestId": 1,
+    "swapId": 1,
+    "requestStatus": 200,
+    "swapStatus": 200
+  },
+  {
+    "label": "unpublished-history",
+    "url": "http://localhost:13083/my/shifts",
+    "requestId": 1,
+    "swapId": 1,
+    "requestStatus": 200,
+    "swapStatus": 200
+  },
+  {
+    "label": "unpublished-assignment-masked",
+    "url": "http://localhost:13083/shift/1",
+    "responseStatus": 200,
+    "assignmentMasked": true,
+    "assignedUserIds": []
+  },
+  {
+    "label": "peer-empty",
+    "url": "http://localhost:13083/my/shifts",
+    "text": "シフト希望履歴\n\nシフトがありません",
+    "swapsText": "交代申請履歴\n\n交代申請はありません"
+  },
+  {
+    "label": "other-tenant-empty",
+    "url": "http://localhost:13083/my/shifts",
+    "text": "シフト希望履歴\n\nシフトがありません",
+    "swapsText": "交代申請履歴\n\n交代申請はありません"
+  },
+  {
+    "label": "draft-parent-denied",
+    "url": "http://localhost:13083/shift/2",
+    "responseStatus": 404,
+    "text": "お探しの情報を表示できませんでした\n\n情報が見つからないか、表示できる範囲が変更された可能性があります。"
+  }
+]

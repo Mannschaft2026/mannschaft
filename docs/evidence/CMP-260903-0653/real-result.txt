@@ -1,0 +1,6 @@
+
+Running 1 test using 1 worker
+
+  ✓  1 tests/e2e/real/cmp0653-real.spec.ts:10:1 › 本人希望と交代履歴を公開取消後も本人画面に保持する (1.7m)
+
+  1 passed (1.7m)

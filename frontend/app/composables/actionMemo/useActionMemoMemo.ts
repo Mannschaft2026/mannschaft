@@ -64,11 +64,12 @@ export function useActionMemoMemo() {
 
   // === Memo CRUD ===
 
-  async function createMemo(payload: CreateActionMemoPayload): Promise<ActionMemo> {
+  async function createMemo(payload: CreateActionMemoPayload, options?: { userInitiated?: boolean }): Promise<ActionMemo> {
     try {
       const res = await api<{ data: RawMemo }>(BASE, {
         method: 'POST',
         body: buildCreateBody(payload),
+        ...options,
       })
       return normalizeMemo(res.data)
     } catch (error) {

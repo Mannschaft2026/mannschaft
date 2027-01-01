@@ -201,3 +201,4 @@ pages/organizations/[slug].vue	472	code	'SYSTEM_ADMIN'#canViewMemberSubtab	if (r
 pages/organizations/[slug].vue	483	code	'SYSTEM_ADMIN'#-	&& ((roleName.value === 'SYSTEM_ADMIN' && adminLens.value) || memberIntroductionEnabled.value),	i	main 由来（#5511）。運営ロールの管理者レンズで member_intro の有効状態を問わず紹介タブを出す導線。死にコードのため削除し member_intro の有効状態だけで判定する
 pages/teams/[slug].vue	606	code	'SYSTEM_ADMIN'#-	&& ((roleName.value === 'SYSTEM_ADMIN' && adminLens.value) || memberIntroductionEnabled.value),	i	main 由来（#5511）。組織版と同じ（チーム版）。死にコードのため削除し、直前のコメントも実ロール前提に更新
 pages/teams/[slug].vue	601	comment	-	* SYSTEM_ADMIN の管理者レンズでは既存サイドバーと同様にモジュール状態を問わない。	i	main 由来（#5511）。上の分岐の説明。分岐の削除に合わせて記述を更新
+components/maintenance/MaintenanceScreen.vue	23	code	isSystemAdmin#recoveryLink	return authStore.isSystemAdmin	ii	完全メンテナンスの案内から運営画面への導線。残す（CMP-261224-2207）

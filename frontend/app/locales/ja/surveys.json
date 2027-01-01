@@ -136,6 +136,7 @@
       "deleteSuccess": "アンケートを削除しました",
       "deleteFailed": "アンケートの削除に失敗しました",
       "closedNoPermission": "このアンケートは締切られました。結果は公開されていません。",
+      "concealedFromSupportAccess": "匿名アンケートのため、サポート閲覧中は回答・結果・回答者を表示しません",
       "form": {
         "alreadyResponded": "このアンケートには既に回答済みです。",
         "requiredBadge": "必須",

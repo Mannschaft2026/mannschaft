@@ -9,7 +9,7 @@ import CirculationPage from '~/pages/teams/[slug]/circulation.vue'
  * 回覧板の案内はレンズの状態を受け取らない（資格だけで判定する）。
  */
 type PermissionData = Record<string, unknown>
-const state = vi.hoisted(() => ({ ok: true, perm: {} as Record<string, unknown> }))
+const state = vi.hoisted(() => ({ ok: true, perm: {} as Record<string, unknown>, refresh: vi.fn(), showDrafts: vi.fn() }))
 const { apiMock } = vi.hoisted(() => ({ apiMock: vi.fn() }))
 vi.mock('~/composables/useApi', () => ({ useApi: () => (url: string, ...args: unknown[]) => apiMock(url, ...args) }))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 't' } }))
@@ -27,7 +27,8 @@ function installApi() {
   })
 }
 
-const List = defineComponent({ emits: ['select'], setup(_, { emit }) { return () => h('button', { 'data-testid': 'circulation-list', onClick: () => emit('select', { id: 55, scopeId: 8 }) }) } })
+const List = defineComponent({ emits: ['select', 'create'], setup(_, { emit, expose }) { expose({ refresh: state.refresh, showDrafts: state.showDrafts }); return () => h('div', [h('button', { 'data-testid': 'circulation-list', onClick: () => emit('select', { id: 55, scopeId: 8 }) }), h('button', { 'data-testid': 'create', onClick: () => emit('create') })]) } })
+const Create = defineComponent({ props: ['visible', 'scopeType', 'scopeSlug'], emits: ['created', 'draftSaved', 'update:visible'], setup: () => () => h('div') })
 const Detail = defineComponent({ props: ['visible', 'documentId', 'scopeType', 'scopeId', 'scopeSlug', 'canManage'], setup() { return () => h('div') } })
 const stub = (testid: string) => defineComponent({ setup() { return () => h('div', { 'data-testid': testid }) } })
 let wrapper: Awaited<ReturnType<typeof mountPage>> | undefined
@@ -40,7 +41,7 @@ async function mountPage() {
         ConfirmableCirculationGuide: stub('guide'),
         CirculationList: List,
         CirculationDetailModal: Detail,
-        CirculationCreateModal: true,
+        CirculationCreateModal: Create,
       },
     },
   })
@@ -97,5 +98,24 @@ describe('CMP-261013-0821 チーム回覧ページの単一ルート', () => {
     expectSingleRoot(wrapper)
     expect(wrapper.find('[data-testid="circulation-list"]').exists()).toBe(false)
     expect(wrapper.text()).toContain('common.scopeShell.load_error_title')
+  })
+})
+
+describe('CMP-261227-0758 AC-16: チームの回覧作成', () => {
+  beforeEach(() => { state.ok = true; state.perm = ADMIN; installApi(); state.refresh.mockClear(); state.showDrafts.mockClear() })
+  afterEach(() => { wrapper?.unmount(); wrapper = undefined })
+
+  it('「回覧作成」で作成モーダルがチームあてに開き、結果に応じて一覧を更新する', async () => {
+    wrapper = await mountPage()
+    const modal = wrapper.getComponent(Create)
+    expect(modal.props('visible')).toBe(false)
+    await wrapper.get('[data-testid="create"]').trigger('click')
+    expect(modal.props()).toMatchObject({ visible: true, scopeType: 'team', scopeSlug: 't' })
+    modal.vm.$emit('created')
+    expect(state.refresh).toHaveBeenCalledOnce()
+    expect(state.showDrafts).not.toHaveBeenCalled()
+    modal.vm.$emit('draftSaved')
+    expect(state.showDrafts).toHaveBeenCalledOnce()
+    expect(state.refresh).toHaveBeenCalledOnce()
   })
 })

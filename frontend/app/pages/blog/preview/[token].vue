@@ -94,7 +94,7 @@ onMounted(() => load())
           </div>
           <!-- 本文（renderedBody は renderMarkdown でサニタイズ済み） -->
           <!-- eslint-disable vue/no-v-html -->
-          <div class="article-body max-w-none text-surface-800 dark:text-surface-100" v-html="renderedBody" />
+          <div class="article-body user-html max-w-none text-surface-800 dark:text-surface-100" v-html="renderedBody" />
           <!-- eslint-enable vue/no-v-html -->
         </article>
       </SectionCard>

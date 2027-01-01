@@ -447,6 +447,22 @@ public class NotificationHelper {
                                    NotificationScopeType scopeType, Long scopeId,
                                    String actionUrl, Long actorId,
                                    LocalizedMessageBuilder bodyBuilder) {
+        notifyAllLocalized(userIds, notificationType, NotificationPriority.NORMAL, sourceType, sourceId,
+                scopeType, scopeId, actionUrl, actorId, bodyBuilder);
+    }
+
+    /**
+     * 受信者ごとに locale の異なる本文で、優先度を指定して一括通知を作成・配信する。
+     *
+     * @param priority 優先度
+     * @see #notifyAllLocalized(List, String, String, Long, NotificationScopeType, Long, String, Long,
+     *      LocalizedMessageBuilder)
+     */
+    public void notifyAllLocalized(List<Long> userIds, String notificationType, NotificationPriority priority,
+                                   String sourceType, Long sourceId,
+                                   NotificationScopeType scopeType, Long scopeId,
+                                   String actionUrl, Long actorId,
+                                   LocalizedMessageBuilder bodyBuilder) {
         List<Long> filtered = filterAccessibleRecipients(userIds, sourceType, sourceId);
         if (filtered.isEmpty()) {
             log.info("一括通知送信(locale別): type={}, userCount=0（visibility絞込後）", notificationType);
@@ -461,7 +477,7 @@ public class NotificationHelper {
             try {
                 Locale locale = Locale.forLanguageTag(locales.getOrDefault(userId, "ja"));
                 LocalizedMessage message = bodyBuilder.build(userId, locale);
-                notify(userId, notificationType, message.title(), message.body(),
+                notify(userId, notificationType, priority, message.title(), message.body(),
                         sourceType, sourceId, scopeType, scopeId, actionUrl, actorId);
                 successCount++;
             } catch (Exception e) {

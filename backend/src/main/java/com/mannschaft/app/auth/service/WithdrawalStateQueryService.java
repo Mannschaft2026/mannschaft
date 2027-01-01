@@ -92,6 +92,19 @@ public class WithdrawalStateQueryService {
         return Optional.of(new WithdrawalAttempt(attemptId, toInstant(deletedAt.get())));
     }
 
+    /**
+     * 利用者行をロックし、退会・消去・凍結と新規外部課金の予約を同時に進めない。
+     * 呼び出し元は、同じトランザクションで購入予約を記録する。
+     */
+    @Transactional
+    public boolean lockAndIsActive(long userId) {
+        return userRepository.findByIdForUpdateIncludingDeleted(userId)
+                .filter(user -> user.getDeletedAt() == null && user.getPurgeStartedAt() == null
+                        && user.getPurgedAt() == null
+                        && user.getStatus() == com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE)
+                .isPresent();
+    }
+
     /** {@code HEX(BINARY(16))} の32桁を {@link UUID} へ復元する（正規表現を使わず素直に区切る）。 */
     private static UUID toUuid(String hex) {
         if (hex == null || hex.length() != 32) {

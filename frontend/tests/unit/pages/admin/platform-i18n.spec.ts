@@ -14,6 +14,7 @@ const { api, success } = vi.hoisted(() => ({
     createMaintenanceSchedule: vi.fn(),
     activateMaintenanceSchedule: vi.fn(),
     completeMaintenanceSchedule: vi.fn(),
+    getMaintenanceMode: vi.fn(),
     getDashboardOrganizations: vi.fn(),
     freezeOrganization: vi.fn(),
     unfreezeOrganization: vi.fn(),
@@ -21,6 +22,8 @@ const { api, success } = vi.hoisted(() => ({
   success: vi.fn(),
 }))
 mockNuxtImport('useSystemAdminApi', () => () => api)
+// 「開始」の確認（CMP-261224-2207 AC-32）は、ここでは承諾して先へ進める
+mockNuxtImport('useConfirm', () => () => ({ require: (options: { accept: () => void }) => options.accept() }))
 mockNuxtImport('useNotification', () => () => ({ success, error: vi.fn(), info: vi.fn(), warn: vi.fn() }))
 
 describe('管理画面（メンテナンス・組織）の表示言語', () => {
@@ -33,6 +36,7 @@ describe('管理画面（メンテナンス・組織）の表示言語', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks()
+    api.getMaintenanceMode.mockResolvedValue({ data: { mode: 'NORMAL' } })
     await useNuxtApp().$i18n.setLocale('ja')
   })
 

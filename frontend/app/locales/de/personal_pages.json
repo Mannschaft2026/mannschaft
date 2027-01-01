@@ -9,11 +9,27 @@
     },
     "performance": {
       "load_error": "Leistungsdaten konnten nicht geladen werden",
-      "empty": "Keine Leistungsdaten vorhanden"
+      "empty": "Keine Leistungsdaten vorhanden",
+      "latest_record": "Letzter Eintrag",
+      "achievement_rate": "Zielerreichung: {rate} %",
+      "target": "Ziel: {value}",
+      "aggregation": {
+        "SUM": "Summe",
+        "AVG": "Durchschnitt",
+        "MAX": "Maximum",
+        "MIN": "Minimum",
+        "LATEST": "Aktuell"
+      }
     },
     "service_records": {
       "load_error": "Serviceverlauf konnte nicht geladen werden",
-      "empty": "Kein Serviceverlauf vorhanden"
+      "empty": "Kein Serviceverlauf vorhanden",
+      "empty_hint": "Vom Team nicht freigegebene Einträge werden nicht angezeigt",
+      "load_more": "Mehr anzeigen",
+      "load_more_error": "Weitere Einträge konnten nicht geladen werden",
+      "attachments": "Anhänge",
+      "yes": "Ja",
+      "no": "Nein"
     },
     "mentions": {
       "type_post": "Beitrag",

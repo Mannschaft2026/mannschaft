@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * F06.5 テーマ一覧（§7 #1）。テーマの CRUD 導線。
  *
@@ -17,7 +18,7 @@ import type {
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const notification = useNotification()
 const reflectionApi = useReflectionApi()
 const router = useRouter()
@@ -190,7 +191,7 @@ async function doArchive(theme: ReflectionThemeResponse) {
           </div>
           <p v-if="theme.description" class="mt-0.5 truncate text-xs text-surface-500">{{ theme.description }}</p>
           <p v-if="theme.examDate" class="mt-0.5 text-xs text-amber-600">
-            <i class="pi pi-calendar mr-1" />{{ theme.examDate }}
+            <i class="pi pi-calendar mr-1" />{{ formatNumericLocalDate(theme.examDate, locale) }}
           </p>
         </div>
         <div class="flex flex-shrink-0 items-center">

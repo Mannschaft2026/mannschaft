@@ -3,19 +3,34 @@ package com.mannschaft.app.gallery.repository;
 import com.mannschaft.app.gallery.AlbumVisibility;
 import com.mannschaft.app.gallery.entity.PhotoAlbumEntity;
 import com.mannschaft.app.gallery.visibility.PhotoAlbumVisibilityProjection;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.util.Collection;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * 写真アルバムリポジトリ。
  */
 public interface PhotoAlbumRepository extends JpaRepository<PhotoAlbumEntity, Long> {
+
+    /**
+     * アルバムの行を悲観ロック（SELECT ... FOR UPDATE）で読む。枚数を変える処理（写真の登録・削除）と、
+     * 行全体を書き戻す処理（アルバムの編集・削除）を直列にする。
+     *
+     * <p>そのアルバムをトランザクションの中で最初に読むときに呼ぶこと（読み込み済みのエンティティは更新されない）。
+     * 写真の行もロックする処理は、必ずアルバム → 写真の順に取る。写真の INSERT は外部キーの確認でアルバムの行に
+     * 共有ロックを取るため、先にこのロックを取らないと、枚数の更新で同時の登録どうしがデッドロックになる。</p>
+     */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT a FROM PhotoAlbumEntity a WHERE a.id = :id")
+    Optional<PhotoAlbumEntity> findByIdForUpdate(@Param("id") Long id);
 
     /**
      * チーム別アルバム一覧をイベント日降順で取得する。
