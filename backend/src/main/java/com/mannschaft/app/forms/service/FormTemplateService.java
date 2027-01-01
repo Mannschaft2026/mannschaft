@@ -24,6 +24,7 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.HashSet;
@@ -110,6 +111,12 @@ public class FormTemplateService {
     public FormTemplateResponse createTemplate(
             String scopeType, Long scopeId, Long userId, CreateFormTemplateRequest request) {
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
+        return createTemplateAfterAuthorization(scopeType, scopeId, userId, request);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    FormTemplateResponse createTemplateAfterAuthorization(
+            String scopeType, Long scopeId, Long userId, CreateFormTemplateRequest request) {
         if (request.getFields() != null) {
             validateFields(request.getFields(), false);
         }
@@ -158,6 +165,12 @@ public class FormTemplateService {
     public FormTemplateResponse updateTemplate(
             String scopeType, Long scopeId, Long userId, Long templateId, UpdateFormTemplateRequest request) {
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
+        return updateTemplateAfterAuthorization(scopeType, scopeId, templateId, request);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    FormTemplateResponse updateTemplateAfterAuthorization(
+            String scopeType, Long scopeId, Long templateId, UpdateFormTemplateRequest request) {
         FormTemplateEntity entity = lockTemplateOrThrow(scopeType, scopeId, templateId);
 
         boolean clearDeadline = Boolean.TRUE.equals(request.getClearDeadline());
@@ -214,6 +227,12 @@ public class FormTemplateService {
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public FormTemplateResponse publishTemplate(String scopeType, Long scopeId, Long userId, Long templateId) {
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
+        return publishTemplateAfterAuthorization(scopeType, scopeId, templateId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    FormTemplateResponse publishTemplateAfterAuthorization(
+            String scopeType, Long scopeId, Long templateId) {
         FormTemplateEntity entity = lockTemplateOrThrow(scopeType, scopeId, templateId);
 
         if (!entity.isPublishable()) {
@@ -249,6 +268,12 @@ public class FormTemplateService {
     @Transactional
     public FormTemplateResponse closeTemplate(String scopeType, Long scopeId, Long userId, Long templateId) {
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
+        return closeTemplateAfterAuthorization(scopeType, scopeId, templateId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    FormTemplateResponse closeTemplateAfterAuthorization(
+            String scopeType, Long scopeId, Long templateId) {
         FormTemplateEntity entity = findTemplateOrThrow(scopeType, scopeId, templateId);
 
         if (!entity.isClosable()) {
@@ -288,6 +313,12 @@ public class FormTemplateService {
     public FormTemplateResponse duplicateTemplate(
             String scopeType, Long scopeId, Long templateId, Long userId) {
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
+        return duplicateTemplateAfterAuthorization(scopeType, scopeId, templateId, userId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    FormTemplateResponse duplicateTemplateAfterAuthorization(
+            String scopeType, Long scopeId, Long templateId, Long userId) {
         FormTemplateEntity original = findTemplateOrThrow(scopeType, scopeId, templateId);
         List<FormTemplateFieldEntity> originalFields =
                 fieldRepository.findByTemplateIdOrderBySortOrderAsc(templateId);
@@ -345,6 +376,12 @@ public class FormTemplateService {
     @Transactional
     public void deleteTemplate(String scopeType, Long scopeId, Long userId, Long templateId) {
         accessControlService.checkAdminOrAbove(userId, scopeId, FormScopes.canonical(scopeType));
+        deleteTemplateAfterAuthorization(scopeType, scopeId, templateId);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void deleteTemplateAfterAuthorization(
+            String scopeType, Long scopeId, Long templateId) {
         FormTemplateEntity entity = findTemplateOrThrow(scopeType, scopeId, templateId);
         entity.softDelete();
         templateRepository.save(entity);

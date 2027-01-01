@@ -15,18 +15,24 @@ import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
 import com.mannschaft.app.filesharing.repository.SharedFileRepository;
 import com.mannschaft.app.filesharing.repository.SharedFileVersionRepository;
 import com.mannschaft.app.filesharing.repository.SharedFolderRepository;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.filesharing.service.SharedFolderCreationScope;
+import com.mannschaft.app.filesharing.service.SharedFolderCreationWriter;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFileQuotaService;
 import com.mannschaft.app.filesharing.service.SharedFolderAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFolderNameValidator;
 import com.mannschaft.app.filesharing.service.SharedFolderQueryService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.test.util.ReflectionTestUtils;
@@ -109,8 +115,24 @@ class SharedFolderQueryServiceTest {
     @Mock
     private SharedFolderNameValidator folderNameValidator;
 
-    @InjectMocks
+    @Mock private ScopeLifecycleLockService locks;
+    @Mock private TeamWaiverScopeLifecycleQuery teams;
+    @Mock private OrganizationWaiverScopeLifecycleQuery organizations;
+
     private SharedFolderQueryService service;
+
+    @BeforeEach
+    void setUpCreation() {
+        var creationScope = new SharedFolderCreationScope(locks, teams, organizations);
+        var creationWriter = new SharedFolderCreationWriter(locks, folderRepository, folderAccessGuard, folderNameValidator);
+        service = new SharedFolderQueryService(folderRepository, fileRepository, accessControlService, scopeContentAccessGate,
+                folderAccessGuard, nameResolverService, sharedFileQuotaService, versionRepository, storageAclService,
+                creationScope, creationWriter);
+        org.mockito.Mockito.lenient().when(teams.readCommittedState(TEAM_ID))
+                .thenReturn(java.util.Optional.of(new ScopeClosureState(false, 0L)));
+        org.mockito.Mockito.lenient().when(organizations.readCommittedState(ORG_ID))
+                .thenReturn(java.util.Optional.of(new ScopeClosureState(false, 0L)));
+    }
 
     private static final Long USER_ID = 10L;
     private static final Long OTHER_USER_ID = 99L;

@@ -46,7 +46,6 @@ import java.util.List;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class SharedFolderService {
 
     private final SharedFolderRepository folderRepository;
@@ -61,6 +60,8 @@ public class SharedFolderService {
     private final SharedFolderAccessGuard folderAccessGuard;
     /** CMP-261224-1829: 作成時の名前の重複判定（ルート直下は作成先スコープの中だけで見る）。 */
     private final SharedFolderNameValidator folderNameValidator;
+    private final SharedFolderCreationScope creationScope;
+    private final SharedFolderCreationWriter creationWriter;
 
     /**
      * チームのルートフォルダ一覧を取得する。
@@ -72,6 +73,7 @@ public class SharedFolderService {
      * @param userId 操作ユーザーID
      * @return フォルダレスポンスリスト
      */
+    @Transactional(readOnly = true)
     public List<FolderResponse> listTeamRootFolders(Long teamId, Long userId) {
         scopeContentAccessGate.checkScopeContentAccess(userId, teamId, "TEAM");
         List<SharedFolderEntity> folders = folderRepository.findByTeamIdAndParentIdIsNullOrderByNameAsc(teamId);
@@ -87,6 +89,7 @@ public class SharedFolderService {
      * @param userId         操作ユーザーID
      * @return フォルダレスポンスリスト
      */
+    @Transactional(readOnly = true)
     public List<FolderResponse> listOrgRootFolders(Long organizationId, Long userId) {
         scopeContentAccessGate.checkScopeContentAccess(userId, organizationId, "ORGANIZATION");
         List<SharedFolderEntity> folders = folderRepository.findByOrganizationIdAndParentIdIsNullOrderByNameAsc(organizationId);
@@ -99,6 +102,7 @@ public class SharedFolderService {
      * @param userId ユーザーID
      * @return フォルダレスポンスリスト
      */
+    @Transactional(readOnly = true)
     public List<FolderResponse> listPersonalRootFolders(Long userId) {
         List<SharedFolderEntity> folders = folderRepository.findByUserIdAndScopeTypeAndParentIdIsNullOrderByNameAsc(
                 userId, FileScopeType.PERSONAL);
@@ -115,6 +119,7 @@ public class SharedFolderService {
      * @param userId   操作ユーザーID
      * @return フォルダレスポンスリスト
      */
+    @Transactional(readOnly = true)
     public List<FolderResponse> listChildFolders(Long folderId, Long userId) {
         checkFolderViewAccess(findFolderOrThrow(folderId), userId);
         List<SharedFolderEntity> folders = folderRepository.findByParentIdOrderByNameAsc(folderId);
@@ -130,6 +135,7 @@ public class SharedFolderService {
      * @param userId   操作ユーザーID
      * @return フォルダレスポンス
      */
+    @Transactional(readOnly = true)
     public FolderResponse getFolder(Long folderId, Long userId) {
         SharedFolderEntity entity = findFolderOrThrow(folderId);
         checkFolderViewAccess(entity, userId);
@@ -149,10 +155,10 @@ public class SharedFolderService {
      * @param request 作成リクエスト
      * @return 作成されたフォルダレスポンス
      */
-    @Transactional
     public FolderResponse createTeamFolder(Long teamId, Long userId, CreateFolderRequest request) {
+        var expected = creationScope.capture(FileScopeType.TEAM, teamId);
         scopeContentAccessGate.checkMembershipForWrite(userId, teamId, "TEAM");
-        checkParentWithinScope(request.getParentId(), FileScopeType.TEAM, teamId);
+        expected.ifPresent(creationScope::requireLiveParent);
         SharedFolderEntity entity = SharedFolderEntity.builder()
                 .scopeType(FileScopeType.TEAM)
                 .teamId(teamId)
@@ -163,9 +169,7 @@ public class SharedFolderService {
                 .downloadDisabled(Boolean.TRUE.equals(request.getDownloadDisabled()))
                 .createdBy(userId)
                 .build();
-        folderNameValidator.requireUniqueAmongSiblings(entity);
-
-        SharedFolderEntity saved = folderRepository.save(entity);
+        SharedFolderEntity saved = creationWriter.create(entity, teamId, expected);
         log.info("チームフォルダ作成: teamId={}, folderId={}", teamId, saved.getId());
         return fileSharingMapper.toFolderResponse(saved);
     }
@@ -181,10 +185,10 @@ public class SharedFolderService {
      * @param request        作成リクエスト
      * @return 作成されたフォルダレスポンス
      */
-    @Transactional
     public FolderResponse createOrgFolder(Long organizationId, Long userId, CreateFolderRequest request) {
+        var expected = creationScope.capture(FileScopeType.ORGANIZATION, organizationId);
         scopeContentAccessGate.checkMembershipForWrite(userId, organizationId, "ORGANIZATION");
-        checkParentWithinScope(request.getParentId(), FileScopeType.ORGANIZATION, organizationId);
+        expected.ifPresent(creationScope::requireLiveParent);
         SharedFolderEntity entity = SharedFolderEntity.builder()
                 .scopeType(FileScopeType.ORGANIZATION)
                 .organizationId(organizationId)
@@ -195,9 +199,7 @@ public class SharedFolderService {
                 .downloadDisabled(Boolean.TRUE.equals(request.getDownloadDisabled()))
                 .createdBy(userId)
                 .build();
-        folderNameValidator.requireUniqueAmongSiblings(entity);
-
-        SharedFolderEntity saved = folderRepository.save(entity);
+        SharedFolderEntity saved = creationWriter.create(entity, organizationId, expected);
         log.info("組織フォルダ作成: organizationId={}, folderId={}", organizationId, saved.getId());
         return fileSharingMapper.toFolderResponse(saved);
     }
@@ -240,6 +242,7 @@ public class SharedFolderService {
      * @param scopeRefId 大会 ID / ディビジョン ID
      * @return フォルダレスポンスリスト
      */
+    @Transactional(readOnly = true)
     public List<FolderResponse> listTournamentScopedRootFolders(FileScopeType scopeType, Long scopeRefId) {
         List<SharedFolderEntity> folders =
                 folderRepository.findByScopeTypeAndScopeRefIdAndParentIdIsNullOrderByNameAsc(scopeType, scopeRefId);
@@ -397,6 +400,7 @@ public class SharedFolderService {
     /**
      * フォルダを取得する。存在しない場合は例外をスローする。
      */
+    @Transactional(readOnly = true)
     public SharedFolderEntity findFolderOrThrow(Long folderId) {
         return folderRepository.findById(folderId)
                 .orElseThrow(() -> new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND));

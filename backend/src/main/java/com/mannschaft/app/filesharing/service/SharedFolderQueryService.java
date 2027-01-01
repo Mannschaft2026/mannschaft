@@ -59,7 +59,6 @@ import java.util.Set;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class SharedFolderQueryService {
 
     private final SharedFolderRepository folderRepository;
@@ -71,8 +70,8 @@ public class SharedFolderQueryService {
     private final SharedFileQuotaService sharedFileQuotaService;
     private final SharedFileVersionRepository versionRepository;
     private final StorageAclService storageAclService;
-    /** CMP-261224-1829: 作成時の名前の重複判定（ルート直下は作成先スコープの中だけで見る）。 */
-    private final SharedFolderNameValidator folderNameValidator;
+    private final SharedFolderCreationScope creationScope;
+    private final SharedFolderCreationWriter creationWriter;
 
     /** パンくず構築時の祖先探索の深さ上限（循環・異常データ防御）。 */
     private static final int MAX_BREADCRUMB_DEPTH = 50;
@@ -91,6 +90,7 @@ public class SharedFolderQueryService {
      * @param userId   操作ユーザー ID
      * @return フォルダ詳細レスポンス
      */
+    @Transactional(readOnly = true)
     public FolderDetailResponse getFolderDetail(Long folderId, Long userId) {
         SharedFolderEntity folder = findFolderOrThrow(folderId);
         authorizeView(folder, userId);
@@ -172,6 +172,7 @@ public class SharedFolderQueryService {
      * @param userId    操作ユーザー ID
      * @return フォルダ要約リスト
      */
+    @Transactional(readOnly = true)
     public List<FolderDetailResponse.FolderSummary> listFolders(
             String scopeType, String scopeId, Long parentId, Long userId) {
         List<SharedFolderEntity> folders;
@@ -205,15 +206,19 @@ public class SharedFolderQueryService {
      * @param userId  操作ユーザー ID
      * @return 作成されたフォルダ要約
      */
-    @Transactional
     public FolderDetailResponse.FolderSummary createFolder(
             CreateFolderRequest request, String scopeId, Long userId) {
         String scopeType = request.getScopeType();
-        authorizeScopeView(scopeType, scopeId, userId);
-        // 認可根治 Wave7: parentId 指定時は親が同一スコープであることを検証する（接ぎ木封鎖）。
-        checkParentWithinScope(request.getParentId(), FileScopeType.valueOf(scopeType), scopeId, userId);
-
         FileScopeType type = FileScopeType.valueOf(scopeType);
+        Long targetId = switch (type) {
+            case TEAM, ORGANIZATION -> parseScopeId(scopeId);
+            case PERSONAL -> userId;
+            default -> throw new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND);
+        };
+        var expected = creationScope.capture(type, targetId);
+        authorizeScopeView(scopeType, scopeId, userId);
+        expected.ifPresent(creationScope::requireLiveParent);
+
         var builder = SharedFolderEntity.builder()
                 .scopeType(type)
                 .parentId(request.getParentId())
@@ -224,20 +229,18 @@ public class SharedFolderQueryService {
                 .downloadDisabled(Boolean.TRUE.equals(request.getDownloadDisabled()))
                 .createdBy(userId);
         switch (type) {
-            case TEAM -> builder.teamId(parseScopeId(scopeId));
-            case ORGANIZATION -> builder.organizationId(parseScopeId(scopeId));
+            case TEAM -> builder.teamId(targetId);
+            case ORGANIZATION -> builder.organizationId(targetId);
             case PERSONAL -> builder.userId(userId);
             default -> throw new BusinessException(FileSharingErrorCode.FOLDER_NOT_FOUND);
         }
 
         SharedFolderEntity unsaved = builder.build();
-        // CMP-261224-1829: 認可・親の検証の後、組み立てたフォルダの作成先スコープの中だけで名前の重複を判定する。
-        folderNameValidator.requireUniqueAmongSiblings(unsaved);
-
-        SharedFolderEntity saved = folderRepository.save(unsaved);
+        // 表示名は保存前に解決し、書き込みTXに他ドメインの照会を持ち込まない。
+        Map<Long, String> nameMap = resolveDisplayNames(unsaved, List.of(), List.of());
+        SharedFolderEntity saved = creationWriter.create(unsaved, targetId, expected);
         log.info("フォルダ作成(汎用EP): scopeType={}, scopeId={}, folderId={}", scopeType, scopeId, saved.getId());
 
-        Map<Long, String> nameMap = resolveDisplayNames(saved, List.of(), List.of());
         return toFolderSummary(saved, 0, nameMap);
     }
 
@@ -359,6 +362,7 @@ public class SharedFolderQueryService {
      * @param folderId フォルダ ID
      * @param userId   操作ユーザー ID（未認証は null。null は見られない者として 404）
      */
+    @Transactional(readOnly = true)
     public void authorizeFolderViewById(Long folderId, Long userId) {
         SharedFolderEntity folder = findFolderOrThrow(folderId);
         folderAccessGuard.authorizeView(folder, userId);
@@ -375,6 +379,7 @@ public class SharedFolderQueryService {
      * @param fileId ファイル ID（不在は {@code FILE_NOT_FOUND} → 404）
      * @param userId 操作ユーザー ID（未認証は null）
      */
+    @Transactional(readOnly = true)
     public void authorizeFileViewById(Long fileId, Long userId) {
         SharedFileEntity file = findFileOrThrow(fileId);
         SharedFolderEntity folder = findFolderOrThrow(file.getFolderId());
@@ -394,6 +399,7 @@ public class SharedFolderQueryService {
      * @param fileId ファイル ID
      * @param userId 操作ユーザー ID
      */
+    @Transactional(readOnly = true)
     public void authorizeDownload(Long fileId, Long userId) {
         SharedFileEntity file = findFileOrThrow(fileId);
         SharedFolderEntity folder = findFolderOrThrow(file.getFolderId());
@@ -421,6 +427,7 @@ public class SharedFolderQueryService {
      * @param fileId 対象ファイル ID
      * @param userId 操作ユーザー ID
      */
+    @Transactional(readOnly = true)
     public void authorizeLinkManageByFileId(Long fileId, Long userId) {
         SharedFileEntity file = findFileOrThrow(fileId);
         SharedFolderEntity folder = findFolderOrThrow(file.getFolderId());
@@ -445,6 +452,7 @@ public class SharedFolderQueryService {
      *
      * @param fileId 対象ファイル ID
      */
+    @Transactional(readOnly = true)
     public void checkDownloadDisabledForSharedLink(Long fileId) {
         SharedFileEntity file = findFileOrThrow(fileId);
         SharedFolderEntity folder = findFolderOrThrow(file.getFolderId());
@@ -460,6 +468,7 @@ public class SharedFolderQueryService {
      * @param fileId 対象ファイル ID
      * @return フォルダまたはファイルが DL 禁止なら {@code true}
      */
+    @Transactional(readOnly = true)
     public boolean isDownloadDisabledForSharedLink(Long fileId) {
         SharedFileEntity file = findFileOrThrow(fileId);
         SharedFolderEntity folder = findFolderOrThrow(file.getFolderId());
@@ -497,6 +506,7 @@ public class SharedFolderQueryService {
      * @param userId 操作ユーザー ID
      * @return 満たすレベル集合（全許可なら {@code null}）
      */
+    @Transactional(readOnly = true)
     public Set<FileVisibilityRole> resolveVisibleFileLevels(SharedFolderEntity folder, Long userId) {
         return folderAccessGuard.resolveVisibleFileLevels(folder, userId);
     }
@@ -509,6 +519,7 @@ public class SharedFolderQueryService {
      * @param userId   操作ユーザー ID
      * @return 満たすレベル集合（全許可なら {@code null}）
      */
+    @Transactional(readOnly = true)
     public Set<FileVisibilityRole> resolveVisibleFileLevels(Long folderId, Long userId) {
         return resolveVisibleFileLevels(findFolderOrThrow(folderId), userId);
     }
@@ -537,31 +548,6 @@ public class SharedFolderQueryService {
      */
     private void authorizeDelete(SharedFolderEntity folder, Long userId) {
         folderAccessGuard.authorizeDelete(folder, userId);
-    }
-
-    /**
-     * 親フォルダが作成先スコープと同一であることを検証する（認可根治 Wave7・接ぎ木封鎖）。
-     *
-     * <p>{@code parentId} が null（ルート直下）なら何もしない。非 null のとき、親が存在しない／
-     * スコープ種別が違う／同種でもスコープ ID が違う場合はいずれも {@code FOLDER_NOT_FOUND}（404）とし、
-     * 他スコープの folderId の存在有無を漏らさない。PERSONAL は操作者本人の所有であることを要求する。</p>
-     *
-     * @param parentId  リクエスト由来の親フォルダ ID（null 可）
-     * @param type      作成先スコープ種別
-     * @param scopeId   作成先スコープ ID（teamId / organizationId の文字列。PERSONAL では未使用）
-     * @param userId    操作ユーザー ID（PERSONAL の所有者判定に使う）
-     */
-    private void checkParentWithinScope(Long parentId, FileScopeType type, String scopeId, Long userId) {
-        if (parentId == null) {
-            return;
-        }
-        SharedFolderEntity parent = findFolderOrThrow(parentId);
-        Long expectedScopeId = switch (type) {
-            case TEAM, ORGANIZATION -> parseScopeId(scopeId);
-            case PERSONAL -> userId;
-            case TOURNAMENT, TOURNAMENT_DIVISION -> null;
-        };
-        folderAccessGuard.requireParentWithinScope(parent, type, expectedScopeId);
     }
 
     /**
