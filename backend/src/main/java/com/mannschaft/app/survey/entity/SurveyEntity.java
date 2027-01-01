@@ -308,7 +308,7 @@ public class SurveyEntity extends BaseEntity {
         if (this.status != SurveyStatus.PUBLISHED) {
             return false;
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = currentTime();
         if (this.startsAt != null && now.isBefore(this.startsAt)) {
             return false;
         }
@@ -322,9 +322,14 @@ public class SurveyEntity extends BaseEntity {
     public boolean isPastClose() {
         return switch (this.status) {
             case CLOSED, ARCHIVED -> true;
-            case PUBLISHED -> this.expiresAt != null && LocalDateTime.now().isAfter(this.expiresAt);
+            case PUBLISHED -> this.expiresAt != null && currentTime().isAfter(this.expiresAt);
             case DRAFT -> false;
         };
+    }
+
+    /** 受付中か・受付が終わったかを、必ず同じ時計で判定するための現在時刻。 */
+    private static LocalDateTime currentTime() {
+        return LocalDateTime.now();
     }
 
     /**
