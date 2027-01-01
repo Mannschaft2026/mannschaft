@@ -435,8 +435,18 @@ class AnnouncementDelegatedAccessGuardArchTest {
         }
     }
 
-    /** 呼び出し側の関数の先のインタフェース（実装が禁止の呼び出しをする）。 */
+    /**
+     * 呼び出し側の関数の先のインタフェース（実装が禁止の呼び出しをする）。抽象メソッドが 2 つなので lambda では実装できず、
+     * 実装は取り込んだクラスの階層で決まる（関数値としてではなく、実装を辿って検出する）。
+     */
     interface S7RoleStep {
+        Object roleOf(Long feed);
+
+        String label();
+    }
+
+    /** 抽象メソッドが 1 つの自前の関数型（@FunctionalInterface は付けない）。 */
+    interface S7RoleFunction {
         Object roleOf(Long feed);
     }
 
@@ -446,6 +456,11 @@ class AnnouncementDelegatedAccessGuardArchTest {
         @Override
         public Object roleOf(Long feed) {
             return accessControlService.getRoleName(feed, null, "PLATFORM");
+        }
+
+        @Override
+        public String label() {
+            return "platform";
         }
     }
 
@@ -509,6 +524,93 @@ class AnnouncementDelegatedAccessGuardArchTest {
         }
     }
 
+    /** 親クラスの具象メソッドが禁止の呼び出しをする（実装クラスは宣言を持たず継承する）。 */
+    static class S7RoleBase {
+        private com.mannschaft.app.common.AccessControlService accessControlService;
+
+        public Object roleOf(Long feed) {
+            return accessControlService.getRoleName(feed, null, "PLATFORM");
+        }
+
+        public String label() {
+            return "base";
+        }
+    }
+
+    static class S7InheritedRoleStep extends S7RoleBase implements S7RoleStep {
+    }
+
+    /** 負例: 呼び出し側の lambda が、取り込んだ別の関数値を呼ぶ（中身を特定できない）。 */
+    static class S7CallerCapturedFunction {
+        private com.mannschaft.app.common.AccessControlService accessControlService;
+
+        List<Long> page(List<Long> feeds, Long userId) {
+            java.util.function.Function<Long, Object> real = feed -> accessControlService.isSystemAdmin(userId);
+            return filterAnnouncementGated(feeds, userId, feed -> real.apply(feed));
+        }
+
+        List<Long> filterAnnouncementGated(List<Long> feeds, Long userId, java.util.function.Function<Long, Object> ownerRoleOf) {
+            feeds.forEach(ownerRoleOf::apply);
+            return feeds;
+        }
+    }
+
+    /** 負例: 関数値を受け手にするメソッド参照（real::apply）を渡す。 */
+    static class S7CallerCapturedMethodReference {
+        private com.mannschaft.app.common.AccessControlService accessControlService;
+
+        List<Long> page(List<Long> feeds, Long userId) {
+            java.util.function.Function<Long, Object> real = feed -> accessControlService.isSystemAdmin(userId);
+            return filterAnnouncementGated(feeds, userId, real::apply);
+        }
+
+        List<Long> filterAnnouncementGated(List<Long> feeds, Long userId, java.util.function.Function<Long, Object> ownerRoleOf) {
+            feeds.forEach(ownerRoleOf::apply);
+            return feeds;
+        }
+    }
+
+    /** 負例: 片方の分岐だけ lambda を代入し、もう片方は引数のまま渡す（引数の経路を合流で落とさない）。 */
+    static class S7CallerBranchParameter {
+        List<Long> page(List<Long> feeds, Long userId, java.util.function.Function<Long, Object> given, boolean replace) {
+            if (replace) {
+                given = feed -> null;
+            }
+            return filterAnnouncementGated(feeds, userId, given);
+        }
+
+        List<Long> filterAnnouncementGated(List<Long> feeds, Long userId, java.util.function.Function<Long, Object> ownerRoleOf) {
+            feeds.forEach(ownerRoleOf::apply);
+            return feeds;
+        }
+    }
+
+    /** 負例: 関数の引数が @FunctionalInterface の無い自前のインタフェース（抽象メソッド 1 つ）。 */
+    static class S7CallerCustomSam {
+        private com.mannschaft.app.common.AccessControlService accessControlService;
+
+        List<Long> page(List<Long> feeds, Long userId) {
+            return filterAnnouncementGated(feeds, userId, feed -> accessControlService.getRoleName(feed, null, "PLATFORM"));
+        }
+
+        List<Long> filterAnnouncementGated(List<Long> feeds, Long userId, S7RoleFunction ownerRoleOf) {
+            feeds.forEach(ownerRoleOf::roleOf);
+            return feeds;
+        }
+    }
+
+    /** 負例: 合成の下の補助メソッドが受け取った関数値を呼ぶ（中身を特定できない）。 */
+    static class S7HelperAppliesFunction {
+        List<Long> filterAnnouncementGated(List<Long> feeds, Long userId, java.util.function.Function<Long, Object> ownerRoleOf) {
+            feeds.forEach(feed -> applyRole(ownerRoleOf, feed));
+            return feeds;
+        }
+
+        private Object applyRole(java.util.function.Function<Long, Object> function, Long feed) {
+            return function.apply(feed);
+        }
+    }
+
     @Nested
     @DisplayName("CMP-261231-1620 AC-1620-13(g1) 告知の課金と元の判定の合成（DashboardService#filterAnnouncementGated）から管理者判定・役割の解決・F00 の snapshot に到達しない")
     class S7GatedFilterReachability {
@@ -554,6 +656,37 @@ class AnnouncementDelegatedAccessGuardArchTest {
             JavaClasses unresolved = new ClassFileImporter().importClasses(S7CallerUnresolvedFunction.class);
             GateRoots unresolvedRoots = gateRoots(unresolved, S7CallerUnresolvedFunction.class);
             assertThat(unresolvedRoots.violations()).singleElement().asString().contains(UNRESOLVED);
+        }
+
+        @Test
+        @DisplayName("負例: 実装クラスが親クラスから継承した具象メソッド（禁止の呼び出し）まで辿って検出する")
+        void 継承した実装を検出する() {
+            JavaClasses fixtures = new ClassFileImporter().importClasses(
+                    S7CallerLambdaViaInterface.class, S7RoleStep.class, S7RoleBase.class, S7InheritedRoleStep.class);
+            GateRoots roots = gateRoots(fixtures, S7CallerLambdaViaInterface.class);
+            assertThat(allViolations(fixtures, roots))
+                    .containsExactly(S7RoleBase.class.getName() + "#roleOf -> " + ACCESS_CONTROL + "#getRoleName");
+        }
+
+        @Test
+        @DisplayName("負例（fail-closed）: 取り込んだ関数値の呼び出し・関数値のメソッド参照・どれか 1 つの経路で引数から来る値・補助メソッドでの関数値の呼び出しは、中身を特定できないとして違反にする")
+        void 特定できない関数値は違反にする() {
+            for (Class<?> caller : List.of(S7CallerCapturedFunction.class, S7CallerCapturedMethodReference.class,
+                    S7CallerBranchParameter.class, S7HelperAppliesFunction.class)) {
+                JavaClasses fixtures = new ClassFileImporter().importClasses(caller);
+                List<String> violations = allViolations(fixtures, gateRoots(fixtures, caller));
+                assertThat(violations).as(caller.getSimpleName()).isNotEmpty().allMatch(v -> v.contains(UNRESOLVED));
+            }
+        }
+
+        @Test
+        @DisplayName("負例: @FunctionalInterface の無い自前の関数型（抽象メソッド 1 つ）の引数も関数として辿る")
+        void 自前の関数型の引数を辿る() {
+            JavaClasses fixtures = new ClassFileImporter().importClasses(S7CallerCustomSam.class, S7RoleFunction.class);
+            GateRoots roots = gateRoots(fixtures, S7CallerCustomSam.class);
+            assertThat(roots.functionsPerSite()).containsExactly(1);
+            assertThat(allViolations(fixtures, roots).stream().map(v -> v.substring(v.indexOf(" -> ") + 4)).toList())
+                    .containsExactly(ACCESS_CONTROL + "#getRoleName");
         }
 
         @Test
@@ -639,21 +772,48 @@ class AnnouncementDelegatedAccessGuardArchTest {
         return new GateRoots(units, violations, sites, perSite);
     }
 
-    /** 関数型の引数か（java.util.function の型、または @FunctionalInterface のインタフェース）。 */
+    /** 関数型の引数か（抽象メソッドが 1 つのインタフェース。型を確かめられないものも関数として扱う＝fail-closed）。 */
     private static boolean isFunctionType(org.objectweb.asm.Type type) {
-        if (type.getSort() != org.objectweb.asm.Type.OBJECT) {
+        return type.getSort() == org.objectweb.asm.Type.OBJECT && samMethodName(type.getClassName()) != null;
+    }
+
+    /** 関数値を表さない印（確かめられない型）。 */
+    private static final String UNKNOWN_SAM = "<不明>";
+
+    /**
+     * 抽象メソッドが 1 つのインタフェース（SAM）ならその抽象メソッド名、そうでなければ null。Object の public メソッドの再宣言は
+     * 数えない。読み込めない型は {@link #UNKNOWN_SAM}（fail-closed で関数として扱う）。
+     */
+    static String samMethodName(String className) {
+        Class<?> loaded;
+        try {
+            loaded = Class.forName(className, false, AnnouncementDelegatedAccessGuardArchTest.class.getClassLoader());
+        } catch (ClassNotFoundException | LinkageError failure) {
+            return UNKNOWN_SAM;
+        }
+        if (!loaded.isInterface()) {
+            return null;
+        }
+        List<String> abstracts = java.util.Arrays.stream(loaded.getMethods())
+                .filter(m -> java.lang.reflect.Modifier.isAbstract(m.getModifiers()))
+                .filter(m -> !isObjectMethod(m))
+                .map(java.lang.reflect.Method::getName).distinct().toList();
+        return abstracts.size() == 1 ? abstracts.get(0) : null;
+    }
+
+    private static boolean isObjectMethod(java.lang.reflect.Method method) {
+        try {
+            Object.class.getMethod(method.getName(), method.getParameterTypes());
+            return true;
+        } catch (NoSuchMethodException notObject) {
             return false;
         }
-        String name = type.getClassName();
-        if (name.startsWith("java.util.function.")) {
-            return true;
-        }
-        try {
-            Class<?> loaded = Class.forName(name, false, AnnouncementDelegatedAccessGuardArchTest.class.getClassLoader());
-            return loaded.isInterface() && loaded.isAnnotationPresent(FunctionalInterface.class);
-        } catch (ClassNotFoundException failure) {
-            return true; // 型を確かめられないものは関数として扱う（fail-closed）
-        }
+    }
+
+    /** 関数値（SAM）の抽象メソッドの呼び出しか。中身を特定できないので、合成の下では fail-closed で違反にする。 */
+    static boolean isFunctionValueCall(String ownerClassName, String methodName) {
+        String sam = samMethodName(ownerClassName);
+        return sam != null && (sam.equals(UNKNOWN_SAM) || sam.equals(methodName));
     }
 
     /** スタック上の値の出どころを、局所変数の格納・キャスト・複製を遡って invokedynamic の実装まで特定する。 */
@@ -662,10 +822,15 @@ class AnnouncementDelegatedAccessGuardArchTest {
                                        org.objectweb.asm.tree.analysis.SourceValue value, Set<org.objectweb.asm.Handle> handles,
                                        List<String> violations, String site, Set<org.objectweb.asm.tree.AbstractInsnNode> seen) {
         if (value.insns.isEmpty()) {
-            violations.add(site + " -> " + UNRESOLVED + "（メソッドの引数）");
+            violations.add(site + " -> " + UNRESOLVED + "（出どころの無い値）");
             return;
         }
         for (org.objectweb.asm.tree.AbstractInsnNode insn : value.insns) {
+            if (insn == ENTRY_VALUE) {
+                // どれか 1 つの経路でもメソッドの引数・例外から来るなら特定できない（合流で他の経路と和集合になっても落とさない）
+                violations.add(site + " -> " + UNRESOLVED + "（メソッドの引数・例外の値）");
+                continue;
+            }
             if (!seen.add(insn)) {
                 continue;
             }
@@ -694,12 +859,39 @@ class AnnouncementDelegatedAccessGuardArchTest {
         }
     }
 
+    /** メソッドの引数・例外の値の出どころに付ける印（命令列には無い）。 */
+    private static final org.objectweb.asm.tree.AbstractInsnNode ENTRY_VALUE =
+            new org.objectweb.asm.tree.InsnNode(org.objectweb.asm.Opcodes.NOP);
+
+    /**
+     * SourceInterpreter は引数の値の出どころを空集合にするので、合流（和集合）で他の経路の値に紛れて消える。引数・例外の値に
+     * 印を付け、どの経路から来ても見分けられるようにする。
+     */
+    private static final class EntryMarkingInterpreter extends org.objectweb.asm.tree.analysis.SourceInterpreter {
+        EntryMarkingInterpreter() {
+            super(org.objectweb.asm.Opcodes.ASM9);
+        }
+
+        @Override
+        public org.objectweb.asm.tree.analysis.SourceValue newParameterValue(boolean isInstanceMethod, int local,
+                                                                           org.objectweb.asm.Type type) {
+            return new org.objectweb.asm.tree.analysis.SourceValue(type.getSize(), ENTRY_VALUE);
+        }
+
+        @Override
+        public org.objectweb.asm.tree.analysis.SourceValue newExceptionValue(
+                org.objectweb.asm.tree.TryCatchBlockNode tryCatchBlockNode,
+                org.objectweb.asm.tree.analysis.Frame<org.objectweb.asm.tree.analysis.SourceValue> handlerFrame,
+                org.objectweb.asm.Type exceptionType) {
+            return new org.objectweb.asm.tree.analysis.SourceValue(1, ENTRY_VALUE);
+        }
+    }
+
     @SuppressWarnings("unchecked")
     private static org.objectweb.asm.tree.analysis.Frame<org.objectweb.asm.tree.analysis.SourceValue>[] frames(
             org.objectweb.asm.tree.ClassNode owner, org.objectweb.asm.tree.MethodNode method) {
         try {
-            return new org.objectweb.asm.tree.analysis.Analyzer<>(new org.objectweb.asm.tree.analysis.SourceInterpreter())
-                    .analyze(owner.name, method);
+            return new org.objectweb.asm.tree.analysis.Analyzer<>(new EntryMarkingInterpreter()).analyze(owner.name, method);
         } catch (org.objectweb.asm.tree.analysis.AnalyzerException failure) {
             throw new IllegalStateException(owner.name + "#" + method.name + " を解析できない", failure);
         }
@@ -727,9 +919,21 @@ class AnnouncementDelegatedAccessGuardArchTest {
                         }
                     }
                 } else if (insn instanceof org.objectweb.asm.tree.MethodInsnNode call) {
+                    if (call.getOpcode() != org.objectweb.asm.Opcodes.INVOKESTATIC
+                            && isFunctionValueCall(call.owner.replace('/', '.'), call.name)) {
+                        // 取り込んだ別の関数値（例: feed -> real.apply(feed)）の呼び出しは中身を特定できない（fail-closed）
+                        violations.add(handle.getName() + " -> " + UNRESOLVED + "（関数値の呼び出し "
+                                + call.owner.replace('/', '.') + "#" + call.name + "）");
+                        continue;
+                    }
                     target(classes, call.owner, call.name, call.desc, handle.getName(), units, violations);
                 }
             }
+        } else if (handle.getTag() != org.objectweb.asm.Opcodes.H_INVOKESTATIC
+                && isFunctionValueCall(handle.getOwner().replace('/', '.'), handle.getName())) {
+            // 関数値を受け手にするメソッド参照（例: real::apply）は中身を特定できない（fail-closed）
+            violations.add("関数 -> " + UNRESOLVED + "（関数値のメソッド参照 " + handle.getOwner().replace('/', '.') + "#"
+                    + handle.getName() + "）");
         } else {
             target(classes, handle.getOwner(), handle.getName(), handle.getDesc(), "関数", units, violations);
         }
@@ -791,6 +995,17 @@ class AnnouncementDelegatedAccessGuardArchTest {
             overrides(unit).forEach(queue::add);
             List<com.tngtech.archunit.core.domain.AccessTarget.CodeUnitAccessTarget> targets = new java.util.ArrayList<>();
             unit.getMethodCallsFromSelf().forEach(call -> targets.add(call.getTarget()));
+            // 合成の下の関数値（SAM）の抽象メソッドの呼び出し・メソッド参照は中身を特定できない（fail-closed）。合成そのものの
+            // 関数の引数（ownerRoleOf）の呼び出しは gateRoots が渡る値を特定して根に加えているので除く
+            if (!unit.getName().equals(FILTER_GATED)) {
+                java.util.stream.Stream.concat(
+                                unit.getMethodCallsFromSelf().stream().map(call -> call.getTarget()),
+                                unit.getMethodReferencesFromSelf().stream().map(ref -> ref.getTarget()))
+                        .filter(target -> isFunctionValueCall(target.getOwner().getFullName(), target.getName()))
+                        .forEach(target -> violations.add(unit.getOwner().getFullName() + "#" + unit.getName() + " -> "
+                                + UNRESOLVED + "（関数値の呼び出し " + target.getOwner().getFullName() + "#"
+                                + target.getName() + "）"));
+            }
             unit.getConstructorCallsFromSelf().forEach(call -> targets.add(call.getTarget()));
             unit.getMethodReferencesFromSelf().forEach(ref -> targets.add(ref.getTarget()));
             unit.getConstructorReferencesFromSelf().forEach(ref -> targets.add(ref.getTarget()));
@@ -834,9 +1049,13 @@ class AnnouncementDelegatedAccessGuardArchTest {
         if (method.isConstructor() || method.getModifiers().contains(com.tngtech.archunit.core.domain.JavaModifier.STATIC)) {
             return java.util.stream.Stream.empty();
         }
+        // 下位の型ごとに、実際に呼ばれる実装（自身の宣言、無ければ親クラスから継承した宣言）を取る
         return method.getOwner().getAllSubclasses().stream()
-                .flatMap(sub -> sub.getCodeUnits().stream())
-                .filter(u -> u.getName().equals(method.getName()) && u.getDescriptor().equals(method.getDescriptor()));
+                .map(sub -> java.util.stream.Stream.concat(java.util.stream.Stream.of(sub), sub.getAllRawSuperclasses().stream())
+                        .flatMap(type -> type.getCodeUnits().stream())
+                        .filter(u -> u.getName().equals(method.getName()) && u.getDescriptor().equals(method.getDescriptor()))
+                        .findFirst())
+                .flatMap(java.util.Optional::stream);
     }
 
     // ════════════════════════════════════════ 共通 ════════════════════════════════════════

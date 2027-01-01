@@ -160,6 +160,16 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
                 .map(e -> e.getClassName() + "#" + e.getMethodName()).toList();
     }
 
+    /** 呼び出しの記録はせず、テストのスレッド以外での呼び出しだけを記録して実処理へ通す。 */
+    private Answer<Object> threadChecked(String method) {
+        return invocation -> {
+            if (Thread.currentThread() != testThread) {
+                offThreadSpyCalls.add(method + "@" + Thread.currentThread().getName());
+            }
+            return invocation.callRealMethod();
+        };
+    }
+
     private Answer<Object> record(String method) {
         return invocation -> {
             // SQL は呼び出したスレッドでだけ記録するので、spy の呼び出しも同じスレッドであることを確かめる（別スレッドなら数え落とす）。
@@ -179,6 +189,13 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
         offThreadSpyCalls.clear();
         doAnswer(record("resolveViewerRolesFresh")).when(roleResolver).resolveViewerRolesFresh(any(), any());
         doAnswer(record("resolveViewerRoleForPreview")).when(roleResolver).resolveViewerRoleForPreview(any(), any(), any());
+        // キャッシュ付きの resolveViewerRole は回数を Mockito の呼び出し履歴で数える（cachedRoleInvocations）。スレッドの検査だけ通す。
+        // @Cacheable の代理を通して stub すると、キャッシュが当たったときに spy まで届かず stub が壊れるので、代理の内側の spy へ掛ける。
+        // 数え方は cachedRoleInvocations と同じ（代理の内側へ届いた＝キャッシュに当たらず実際に解決した呼び出し）。キャッシュに当たった
+        // 呼び出しは役割を解かない（SQL も出ない）ので、どちらの数にも入らない
+        RoleResolver roleResolverSpy = org.springframework.test.util.AopTestUtils.getUltimateTargetObject(roleResolver);
+        assertThat(org.mockito.Mockito.mockingDetails(roleResolverSpy).isSpy()).as("RoleResolver の spy").isTrue();
+        doAnswer(threadChecked("resolveViewerRole")).when(roleResolverSpy).resolveViewerRole(any(), any(), any());
         doAnswer(record("checkAccessBatch")).when(paymentGateService).checkAccessBatch(
                 any(), org.mockito.ArgumentMatchers.anyCollection(), any(), org.mockito.ArgumentMatchers.anyMap());
 
@@ -240,7 +257,7 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
 
     /** spy の呼び出しがすべてテストのスレッドで起きたこと（別スレッドのものは record で記録だけしている）。 */
     private void assertNoOffThreadSpyCalls() {
-        assertThat(List.copyOf(offThreadSpyCalls)).as("テストのスレッド以外での RoleResolver・PaymentGateService の呼び出し")
+        assertThat(List.copyOf(offThreadSpyCalls)).as("テストのスレッド以外での RoleResolver（resolveViewerRole を含む）・PaymentGateService の呼び出し")
                 .isEmpty();
     }
 
