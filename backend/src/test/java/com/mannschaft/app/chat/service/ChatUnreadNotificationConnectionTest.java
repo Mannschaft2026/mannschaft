@@ -6,7 +6,6 @@ import com.zaxxer.hikari.HikariConfig;
 import com.zaxxer.hikari.HikariDataSource;
 import org.junit.jupiter.api.Test;
 import org.springframework.context.annotation.AnnotationConfigApplicationContext;
-import org.springframework.context.annotation.Configuration;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
@@ -32,7 +31,7 @@ import static org.mockito.Mockito.*;
 
 /** 実SpringのAFTER_COMMIT時は元接続がまだ5本保持される。通知の照会がcommit側を待たせない契約。 */
 class ChatUnreadNotificationConnectionTest {
-    @Configuration
+    @org.springframework.boot.test.context.TestConfiguration
     @EnableAsync
     @EnableTransactionManagement
     static class Infrastructure { }

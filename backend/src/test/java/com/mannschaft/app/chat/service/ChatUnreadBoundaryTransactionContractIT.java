@@ -256,8 +256,6 @@ class ChatUnreadBoundaryTransactionContractIT extends AbstractMySqlIntegrationTe
     @DisplayName("AC-4: 削除rollbackで未読と通知が不変、commit後だけ削除通知して未読0")
     void 削除の確定境界() {
         join();
-        Long id = send();
-        assertThat(unread()).isEqualTo(1);
         AtomicInteger delivered = new AtomicInteger();
         AtomicInteger invalidated = new AtomicInteger();
         observedChannel = (AbstractMessageChannel) messaging.getMessageChannel();
@@ -279,6 +277,12 @@ class ChatUnreadBoundaryTransactionContractIT extends AbstractMySqlIntegrationTe
             }
         };
         observedChannel.addInterceptor(interceptor);
+        Long id = send();
+        org.awaitility.Awaitility.await().untilAsserted(() -> assertThat(invalidated).hasValue(1));
+        // 準備投稿の非同期通知を観測し終えてから、削除だけのcommit/rollback境界を測る。
+        delivered.set(0);
+        invalidated.set(0);
+        assertThat(unread()).isEqualTo(1);
         TransactionTemplate template = new TransactionTemplate(transactionManager);
         template.executeWithoutResult(status -> {
             messages.deleteMessage(id, SENDER);
