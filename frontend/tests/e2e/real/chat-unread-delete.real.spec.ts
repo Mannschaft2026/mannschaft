@@ -1,5 +1,5 @@
 import path from 'node:path'
-import { test, expect, type BrowserContext } from '@playwright/test'
+import { test, expect, type BrowserContext, type WebSocketRoute } from '@playwright/test'
 import { assertChatUnreadIsolation } from './helpers/chat-unread-isolation'
 import {
   API, RUN, apiAs, createActor, createTeam, gotoAndHydrate, joinAsMember, must, openAs, writeAssets,
@@ -54,7 +54,7 @@ test.afterAll(async () => {
   if (failures.length) throw new Error(`専用 fixture の後始末に失敗: ${failures.join('; ')}`)
 })
 
-test('別会員が未読投稿を削除すると、パネル未開封の一覧バッジが1件から消える', async ({ browser }, testInfo) => {
+test('別会員が未読投稿を削除すると、パネル未開封の一覧が通知・再接続で追いつく', async ({ browser }, testInfo) => {
   for (const label of ['UnreadOwner', 'UnreadSender', 'UnreadViewer', 'UnreadOutsider']) actors.push(await createActor(label))
   const [owner, sender, viewer, outsider] = actors as [Actor, Actor, Actor, Actor]
   team = await createTeam(owner, `未読削除専用 ${RUN}`, 'MEMBERS_AND_ABOVE', ledger)
@@ -127,4 +127,50 @@ test('別会員が未読投稿を削除すると、パネル未開封の一覧�
   expect(viewerPanelRequests).toEqual([])
   expect([...viewerSession.apiOrigins]).toEqual([new URL(API).origin])
   await viewerSession.page.screenshot({ path: testInfo.outputPath('削除後未読0件.png'), fullPage: true })
+
+  // AC-8: 別文脈の実接続を切り、削除通知を取り逃しても再接続時の再取得で追いつく。
+  // 接続時はソケットを実サーバーに接続し、フレームには手を加えない。
+  const reconnectingViewer = await openAs(browser, viewer)
+  contexts.push(reconnectingViewer.context)
+  const liveSockets: WebSocketRoute[] = []
+  let disconnected = false
+  await reconnectingViewer.page.routeWebSocket(
+    url => url.host === new URL(API).host && url.pathname === '/ws/websocket',
+    async socket => {
+      if (disconnected) {
+        await socket.close({ code: 1013 })
+      } else {
+        socket.connectToServer()
+        liveSockets.push(socket)
+      }
+    },
+  )
+  await gotoAndHydrate(reconnectingViewer.page, `/teams/${team.slug}/chat`)
+  const reconnectingRow = reconnectingViewer.page.getByTestId(`chat-channel-${channelId}`)
+  const reconnectingBadge = reconnectingRow.getByTestId('chat-channel-unread')
+  await expect(reconnectingRow).toBeVisible()
+  await expect.poll(() => liveSockets.length).toBeGreaterThan(0)
+  const missedBody = `再接続中に削除する未読投稿 ${RUN}`
+  await input.fill(missedBody)
+  await input.press('Enter')
+  await expect(reconnectingBadge).toHaveText('1')
+
+  disconnected = true
+  const connectionsBeforeDelete = liveSockets.length
+  await Promise.all(liveSockets.map(socket => socket.close({ code: 1013 })))
+  const missedMessage = senderSession.page.getByTestId('chat-message').filter({ hasText: missedBody })
+  await missedMessage.hover()
+  const [missedDeletion] = await Promise.all([
+    senderSession.page.waitForResponse(response => response.request().method() === 'DELETE'
+      && /^\/api\/v1\/chat\/messages\/\d+$/.test(new URL(response.url()).pathname)),
+    missedMessage.getByTestId('chat-message-delete').click(),
+  ])
+  expect(missedDeletion.status()).toBe(204)
+  await expect(missedMessage).toHaveCount(0)
+  await expect(reconnectingBadge).toHaveText('1')
+  disconnected = false
+  await expect.poll(() => liveSockets.length, { timeout: 30_000 }).toBeGreaterThan(connectionsBeforeDelete)
+  await expect(reconnectingBadge).toHaveCount(0)
+  await expect(reconnectingViewer.page.getByTestId('team-chat-input')).toHaveCount(0)
+  await reconnectingViewer.page.screenshot({ path: testInfo.outputPath('再接続後未読0件.png'), fullPage: true })
 })
