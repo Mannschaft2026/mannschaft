@@ -1,13 +1,6 @@
 package com.mannschaft.app.jobmatching.service;
 
-import com.mannschaft.app.chat.ChannelMemberRole;
 import com.mannschaft.app.chat.ChannelType;
-import com.mannschaft.app.chat.entity.ChatChannelEntity;
-import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
-import com.mannschaft.app.chat.entity.ChatMessageEntity;
-import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
-import com.mannschaft.app.chat.repository.ChatChannelRepository;
-import com.mannschaft.app.chat.repository.ChatMessageRepository;
 import com.mannschaft.app.jobmatching.entity.JobContractEntity;
 import com.mannschaft.app.jobmatching.entity.JobPostingEntity;
 import lombok.RequiredArgsConstructor;
@@ -23,7 +16,7 @@ import org.springframework.transaction.annotation.Transactional;
  * {@link JobContractEntity#assignChatRoom(Long)} 経由で契約レコードに保存される。</p>
  *
  * <p>既存 {@code ChatChannelService.startKabine} と同等のレイアウト（DM 型、両者を OWNER/MEMBER で登録）で
- * レコードを直接組み立てる方針を採った。これは求人契約チャットでは
+ * chatドメインの公開窓口へID・タイトルだけを渡す。求人契約チャットでは
  * ブロック・DM 受信制限等の個人設定を無視して強制作成したいため（契約成立時の連絡断絶を防ぐ）。</p>
  */
 @Slf4j
@@ -32,12 +25,7 @@ import org.springframework.transaction.annotation.Transactional;
 @RequiredArgsConstructor
 public class JobChatService {
 
-    /** システムメッセージ発信者（senderId = null でシステム投稿）。 */
-    private static final Long SYSTEM_SENDER_ID = null;
-
-    private final ChatChannelRepository channelRepository;
-    private final ChatChannelMemberRepository channelMemberRepository;
-    private final ChatMessageRepository messageRepository;
+    private final com.mannschaft.app.chat.service.ChatJobContractChannelService contractChannels;
 
     /**
      * 求人契約用の 1 対 1 チャットチャンネルを作成する。
@@ -56,42 +44,10 @@ public class JobChatService {
      */
     @Transactional
     public Long createRoomForContract(JobContractEntity contract, JobPostingEntity posting) {
-        ChatChannelEntity channel = ChatChannelEntity.builder()
-                .channelType(ChannelType.DM)
-                .name("求人: " + posting.getTitle())
-                .createdBy(contract.getRequesterUserId())
-                .sourceType("JOB_CONTRACT")
-                .sourceId(contract.getId())
-                .build();
-        ChatChannelEntity savedChannel = channelRepository.save(channel);
-
-        Long initialUnreadBoundary = channelMemberRepository.isUnreadCutoverActive() ? 0L : null;
-
-        channelMemberRepository.save(ChatChannelMemberEntity.builder()
-                .channelId(savedChannel.getId())
-                .lastReadSequence(initialUnreadBoundary)
-                .userId(contract.getRequesterUserId())
-                .role(ChannelMemberRole.OWNER)
-                .build());
-        channelMemberRepository.save(ChatChannelMemberEntity.builder()
-                .channelId(savedChannel.getId())
-                .lastReadSequence(initialUnreadBoundary)
-                .userId(contract.getWorkerUserId())
-                .role(ChannelMemberRole.MEMBER)
-                .build());
-
-        // 契約成立の初期システムメッセージ
-        ChatMessageEntity initialMessage = ChatMessageEntity.builder()
-                .channelId(savedChannel.getId())
-                .senderId(SYSTEM_SENDER_ID)
-                .body("契約が成立しました。業務に関するやり取りはこちらのチャンネルでどうぞ。")
-                .isSystem(true)
-                .build();
-        messageRepository.save(initialMessage);
-
+        Long channelId = contractChannels.createRoom(contract.getId(), contract.getRequesterUserId(),
+                contract.getWorkerUserId(), posting.getTitle());
         log.info("求人契約チャットルーム作成: channelId={}, contractId={}, requesterId={}, workerId={}",
-                savedChannel.getId(), contract.getId(),
-                contract.getRequesterUserId(), contract.getWorkerUserId());
-        return savedChannel.getId();
+                channelId, contract.getId(), contract.getRequesterUserId(), contract.getWorkerUserId());
+        return channelId;
     }
 }

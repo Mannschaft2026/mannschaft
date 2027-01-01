@@ -132,19 +132,13 @@ public interface ChatChannelMemberRepository extends JpaRepository<ChatChannelMe
     int deleteByUserIdAndOrganizationScopeChannels(@Param("userId") Long userId,
                                                    @Param("organizationId") Long organizationId);
 
-    interface UnreadCount {
-        Long getMemberId();
-        Long getChannelId();
-        int getUnreadCount();
-    }
-
     /** 認可済み参加行から、応答作成に使う未読数を一括取得する。 */
     default java.util.Map<Long, Integer> effectiveUnreadCounts(List<ChatChannelMemberEntity> members) {
         if (members.isEmpty()) return java.util.Map.of();
         java.util.Map<Long, Integer> result = new java.util.HashMap<>();
-        for (UnreadCount count : findEffectiveUnreadCounts(members.stream()
+        for (com.mannschaft.app.chat.dto.ChatUnreadCount count : findEffectiveUnreadCounts(members.stream()
                 .map(ChatChannelMemberEntity::getId).toList())) {
-            result.put(count.getMemberId(), count.getUnreadCount());
+            result.put(count.memberId(), count.unreadCount());
         }
         return result;
     }

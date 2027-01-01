@@ -76,7 +76,7 @@ class ChatUnreadBoundaryTransactionContractIT extends AbstractMySqlIntegrationTe
             channelId = channels.save(ChatChannelEntity.builder().channelType(ChannelType.TEAM_PUBLIC)
                     .createdBy(SENDER).name("同秒境界契約").build()).getId();
             membership.save(ChatChannelMemberEntity.builder().channelId(channelId).userId(SENDER)
-                    .role(ChannelMemberRole.OWNER).build());
+                    .role(ChannelMemberRole.OWNER).lastReadSequence(0L).build());
             return null;
         });
     }
@@ -178,6 +178,48 @@ class ChatUnreadBoundaryTransactionContractIT extends AbstractMySqlIntegrationTe
             assertThat(unread()).isZero();
             send();
             assertThat(unread()).isEqualTo(1);
+        }
+    }
+
+    @Test
+    @DisplayName("AC-3: 同じ旧版をL1へ読んだ並行送信も両方確定し、順序と未読を取りこぼさない")
+    void 並行送信は現在版をロックして順序を確定する() throws Exception {
+        join();
+        var loaded = new java.util.concurrent.CountDownLatch(2);
+        var start = new java.util.concurrent.CountDownLatch(1);
+        try (var executor = java.util.concurrent.Executors.newFixedThreadPool(2)) {
+            Supplier<Long> post = () -> tx(() -> {
+                // 両TXで同じversionを先に保持し、ロック後refreshが無い版競合を検出する。
+                channels.findById(channelId).orElseThrow();
+                loaded.countDown();
+                awaitStart(start);
+                return messages.sendMessage(channelId,
+                        new SendMessageRequest("並行投稿", null, null, null), SENDER).getId();
+            });
+            var first = executor.submit(post::get);
+            var second = executor.submit(post::get);
+            try {
+                assertThat(loaded.await(30, java.util.concurrent.TimeUnit.SECONDS)).isTrue();
+                start.countDown();
+                assertThat(first.get(60, java.util.concurrent.TimeUnit.SECONDS))
+                        .isNotEqualTo(second.get(60, java.util.concurrent.TimeUnit.SECONDS));
+            } finally {
+                start.countDown();
+            }
+        }
+        assertThat(unread()).isEqualTo(2);
+        assertThat(jdbc.queryForList("SELECT unread_sequence FROM chat_messages WHERE channel_id = ? "
+                + "ORDER BY unread_sequence", Long.class, channelId)).containsExactly(1L, 2L);
+    }
+
+    private void awaitStart(java.util.concurrent.CountDownLatch start) {
+        try {
+            if (!start.await(30, java.util.concurrent.TimeUnit.SECONDS)) {
+                throw new IllegalStateException("並行送信の開始を待てませんでした");
+            }
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new IllegalStateException("並行送信の開始待機が中断されました", interrupted);
         }
     }
 

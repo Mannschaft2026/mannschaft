@@ -35,14 +35,14 @@ public class ChatUnreadCountRepositoryImpl implements ChatUnreadCountRepository 
     }
 
     @Override
-    public List<ChatChannelMemberRepository.UnreadCount> findEffectiveUnreadCounts(Collection<Long> memberIds) {
+    public List<com.mannschaft.app.chat.dto.ChatUnreadCount> findEffectiveUnreadCounts(Collection<Long> memberIds) {
         if (memberIds.isEmpty()) return List.of();
         return onPrimary(() -> {
             @SuppressWarnings("unchecked")
             List<Object[]> rows = entityManager.createNativeQuery(ChatUnreadSql.SELECT
                     + " WHERE m.id IN (:memberIds)")
                     .setParameter("memberIds", memberIds).getResultList();
-            return rows.stream().map(row -> (ChatChannelMemberRepository.UnreadCount) new UnreadCountRow(
+            return rows.stream().map(row -> new com.mannschaft.app.chat.dto.ChatUnreadCount(
                     ((Number) row[0]).longValue(), ((Number) row[1]).longValue(),
                     Math.toIntExact(((Number) row[2]).longValue()))).toList();
         });
@@ -65,10 +65,4 @@ public class ChatUnreadCountRepositoryImpl implements ChatUnreadCountRepository 
         }
     }
 
-    private record UnreadCountRow(Long memberId, Long channelId, int unreadCount)
-            implements ChatChannelMemberRepository.UnreadCount {
-        @Override public Long getMemberId() { return memberId; }
-        @Override public Long getChannelId() { return channelId; }
-        @Override public int getUnreadCount() { return unreadCount; }
-    }
 }

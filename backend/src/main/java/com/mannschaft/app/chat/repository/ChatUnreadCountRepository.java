@@ -7,5 +7,5 @@ import java.util.List;
 public interface ChatUnreadCountRepository {
     int sumUnreadCountByUserIdAndChannelIds(Long userId, List<Long> channelIds);
 
-    List<ChatChannelMemberRepository.UnreadCount> findEffectiveUnreadCounts(Collection<Long> memberIds);
+    List<com.mannschaft.app.chat.dto.ChatUnreadCount> findEffectiveUnreadCounts(Collection<Long> memberIds);
 }

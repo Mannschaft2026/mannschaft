@@ -86,7 +86,6 @@ public class ChatHubService {
         // 公開側のチーム・DM の扱いは本戦役前と同じ。
         Set<Long> excludedChannelIds = new HashSet<>(
                 chatMemberBatchQueryService.findChannelIdsBeyondTeamContentCap(userId, channelIds));
-        excludedChannelIds.addAll(chatMemberBatchQueryService.findUnviewableNonGatedChannelIds(userId, channelIds));
         Map<Long, Integer> unreadByChannel = chatMemberBatchQueryService.findUnreadCountByChannelForMember(userId,
                 channelIds.stream().filter(id -> !excludedChannelIds.contains(id)).toList());
         Set<ChatChannelEntity> excludedChannels = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -159,12 +158,13 @@ public class ChatHubService {
         // ── 5. チームチャンネル DTO 組み立て ──────────────────────────────────────
         List<TeamChannelItemDto> teamChannels = teamChannelEntities.stream()
                 .map(channel -> {
-                    ChatChannelMemberEntity membership = membershipByChannelId.get(channel.getId());
-                    int unreadCount = unreadByChannel.getOrDefault(channel.getId(), 0);
+                    Long channelId = channel.getId();
+                    ChatChannelMemberEntity membership = membershipByChannelId.get(channelId);
+                    int unreadCount = unreadByChannel.getOrDefault(channelId, 0);
                     boolean isPinned = (membership != null) && Boolean.TRUE.equals(membership.getIsPinned());
                     boolean isMuted  = (membership != null) && Boolean.TRUE.equals(membership.getIsMuted());
                     return new TeamChannelItemDto(
-                            channel.getId(),
+                            channelId,
                             channel.getName(),
                             channel.getChannelType().name(),
                             channel.getTeamId(),
@@ -183,12 +183,13 @@ public class ChatHubService {
         // ── 6. DM DTO 組み立て ────────────────────────────────────────────────
         List<DirectMessageItemDto> directMessages = dmChannelEntities.stream()
                 .map(channel -> {
-                    ChatChannelMemberEntity membership = membershipByChannelId.get(channel.getId());
-                    int unreadCount = unreadByChannel.getOrDefault(channel.getId(), 0);
+                    Long channelId = channel.getId();
+                    ChatChannelMemberEntity membership = membershipByChannelId.get(channelId);
+                    int unreadCount = unreadByChannel.getOrDefault(channelId, 0);
                     boolean isPinned = (membership != null) && Boolean.TRUE.equals(membership.getIsPinned());
                     boolean isMuted  = (membership != null) && Boolean.TRUE.equals(membership.getIsMuted());
 
-                    Long partnerUserId = dmChannelToPartnerUserId.getOrDefault(channel.getId(), null);
+                    Long partnerUserId = dmChannelToPartnerUserId.getOrDefault(channelId, null);
                     UserEntity partner = (partnerUserId != null) ? partnerUserMap.get(partnerUserId) : null;
                     String partnerDisplayName = (partner != null) ? partner.getLastName() + " " + partner.getFirstName() : "";
                     // 画像 URL 根治 Phase 2: 生 R2 キーを署名付き表示 URL へ解決
@@ -203,7 +204,7 @@ public class ChatHubService {
                     }
 
                     return new DirectMessageItemDto(
-                            channel.getId(),
+                            channelId,
                             partnerUserId,
                             partnerDisplayName,
                             partnerAvatarUrl,

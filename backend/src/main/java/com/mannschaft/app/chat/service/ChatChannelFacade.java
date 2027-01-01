@@ -194,12 +194,12 @@ public class ChatChannelFacade {
 
     /** 自分のメンバー行にあるチャンネル個人設定を更新する。 */
     public MemberResponse updateSettings(Long channelId, Long userId, ChannelSettingsRequest request) {
-        return writeOwnMemberState(channelId, userId, () -> memberService.updateSettings(channelId, userId, request));
+        return writeOwnMemberState(channelId, userId, false, () -> memberService.updateSettings(channelId, userId, request));
     }
 
     /** 自分のメンバー行にある通知・ピン留め・カテゴリの設定を更新する。 */
     public MemberResponse updateMySettings(Long channelId, Long userId, UpdateMyChannelSettingsRequest request) {
-        return writeOwnMemberState(channelId, userId, () -> memberService.updateMySettings(channelId, userId, request));
+        return writeOwnMemberState(channelId, userId, false, () -> memberService.updateMySettings(channelId, userId, request));
     }
 
     /** 自分のメンバー行の未読件数をリセットする。 */
@@ -208,10 +208,6 @@ public class ChatChannelFacade {
             memberService.markAsRead(channelId, userId);
             return null;
         });
-    }
-
-    private <T> T writeOwnMemberState(Long channelId, Long userId, Supplier<T> write) {
-        return writeOwnMemberState(channelId, userId, false, write);
     }
 
     private <T> T writeOwnMemberState(Long channelId, Long userId, boolean unread, Supplier<T> write) {
