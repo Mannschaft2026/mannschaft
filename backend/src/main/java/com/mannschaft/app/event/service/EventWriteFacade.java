@@ -9,6 +9,10 @@ import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.dto.CreateEventRequest;
 import com.mannschaft.app.event.dto.EventDetailResponse;
 import com.mannschaft.app.event.dto.UpdateEventRequest;
+import com.mannschaft.app.event.dto.CreateTicketTypeRequest;
+import com.mannschaft.app.event.dto.TicketResponse;
+import com.mannschaft.app.event.dto.TicketTypeResponse;
+import com.mannschaft.app.event.dto.UpdateTicketTypeRequest;
 import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
 import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import lombok.RequiredArgsConstructor;
@@ -27,6 +31,8 @@ public class EventWriteFacade {
     private final ScopeLifecycleLockService locks;
     private final TeamWaiverScopeLifecycleQuery teams;
     private final OrganizationWaiverScopeLifecycleQuery organizations;
+    private final EventTicketTypeService ticketTypes;
+    private final EventTicketService tickets;
     private final EventWriteTransaction writeTransaction;
     private final EventService events;
 
@@ -66,6 +72,30 @@ public class EventWriteFacade {
     private ExpectedGeneration authorizeWrite(EventScopeType type, Long scopeId, Long eventId, Long userId) {
         ExpectedGeneration scope = capture(type, scopeId);
         accessGuard.requireScopeAdmin(userId, type, scopeId, eventId);
+        requireLiveParent(scope);
+        return scope;
+    }
+
+    public TicketTypeResponse createTicketType(Long eventId, Long userId, CreateTicketTypeRequest request) {
+        var scope = authorizeTicketWrite(eventId, userId);
+        return writeTransaction.execute(scope, () -> ticketTypes.createTicketType(eventId, request));
+    }
+
+    public TicketTypeResponse updateTicketType(
+            Long eventId, Long ticketTypeId, Long userId, UpdateTicketTypeRequest request) {
+        var scope = authorizeTicketWrite(eventId, userId);
+        return writeTransaction.execute(scope, () -> ticketTypes.updateTicketType(eventId, ticketTypeId, request));
+    }
+
+    public TicketResponse cancelTicket(Long eventId, Long ticketId, Long userId) {
+        var scope = authorizeTicketWrite(eventId, userId);
+        return writeTransaction.execute(scope, () -> tickets.cancelTicket(eventId, ticketId));
+    }
+
+    private ExpectedGeneration authorizeTicketWrite(Long eventId, Long userId) {
+        var event = events.findEventOrThrow(eventId);
+        var scope = capture(event.getScopeType(), event.getScopeId());
+        accessGuard.requireAdminByEventId(userId, eventId);
         requireLiveParent(scope);
         return scope;
     }

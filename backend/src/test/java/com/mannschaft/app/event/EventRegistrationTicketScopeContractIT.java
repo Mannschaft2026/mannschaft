@@ -14,6 +14,8 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
@@ -27,7 +29,11 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.util.LinkedHashMap;
@@ -81,6 +87,9 @@ class EventRegistrationTicketScopeContractIT extends AbstractMySqlIntegrationTes
 
     @PersistenceContext
     private EntityManager em;
+
+    @Autowired private PlatformTransactionManager transactionManager;
+    private final java.util.List<CommittedScope> committedScopes = new java.util.ArrayList<>();
 
     private Long teamAId;
     private Long teamBId;
@@ -585,15 +594,31 @@ class EventRegistrationTicketScopeContractIT extends AbstractMySqlIntegrationTes
     }
 
     private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return commitScope("TEAM", name);
     }
+
+    private Long commitScope(String kind, String name) {
+        String slug = "event-join-fixture-" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        var tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        Long id = tx.execute(status -> "TEAM".equals(kind) ? TeamOrgFixtureHelper.insertTeam(em, name, slug)
+                : TeamOrgFixtureHelper.insertOrganization(em, name, slug));
+        committedScopes.add(new CommittedScope(kind, id, slug));
+        return id;
+    }
+
+    @AfterTransaction
+    void removeCommittedScopes() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            for (CommittedScope scope : committedScopes) {
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, scope.kind(), scope.id());
+                String table = "TEAM".equals(scope.kind()) ? "teams" : "organizations";
+                em.createNativeQuery("DELETE FROM " + table + " WHERE id = :id AND slug = :slug")
+                        .setParameter("id", scope.id()).setParameter("slug", scope.slug()).executeUpdate();
+            }
+        });
+    }
+
+    private record CommittedScope(String kind, Long id, String slug) {}
+
 }
