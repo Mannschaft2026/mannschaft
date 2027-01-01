@@ -1353,8 +1353,8 @@ ADMIN が別メンバーへオーナー委譲を打診する。この時点で�
 PROVISIONEDは復元後も通常GET・予定APIから404のまま隠す。
 成功コミット後に `TEAM_RESTORED` を既存best-effort監査基盤へ記録し、拒否・失敗・rollbackでは成功監査を残さない。
 チームの復元UIはシステム管理の `/system-admin/teams/deleted` に置き、専用の削除済み一覧から選択する（[F10.1](../F10.1_admin_dashboard.md)）。
-孤児予定の掃除はSYSTEM_ADMINが復元後に既存のチーム予定UIで行い、
-元ADMINがチームを再削除する（元ADMINが不在の場合は別途運用判断が必要）。
+孤児予定の掃除はSYSTEM_ADMINによる復元後、当該チームに所属する有効なADMINを基本として行う。DEPUTY_ADMINが担当する場合は予定削除権限を事前に確認する。非所属のSYSTEM_ADMINは予定を削除できない。
+チームの再削除も当該チームのADMIN/DEPUTY_ADMINが行う。管理者が利用できない場合は停止して別途運用判断する（[掃除手順](../../operations/team_schedule_orphan_cleanup.md)）。
 
 ---
 

@@ -60,7 +60,7 @@ const mockT = vi.fn((key: string) => key)
 
 vi.mock('vue-i18n', () => ({
   useI18n: () => ({ t: mockT }),
-}))
+}));
 
 // Nuxt auto-import として参照される useI18n をグローバルに注入
 ;(globalThis as Record<string, unknown>).useI18n = () => ({ t: mockT })

@@ -1214,3 +1214,13 @@ ID を受ける入口の公開範囲の判定を、取引の中の `ContentVisib
 | D-3T（296295dd） | `PhotoAlbumService.getAlbum` | `auth.repository.AuditLogRepository`（1） | 削除（違反の解消） |
 
 追加・付け替えは 0、refreeze はしない。
+
+## 2026-12-31 CMP-261230-1946 ゲートの強制解除・初期化に所属プロジェクトの照合を足したことによる署名の付け替え（要マスター裁可）
+
+他のプロジェクトのマイルストーンのロックを操作できた欠陥の修正で、`MilestoneGateService` の 2 メソッドに `projectId` を足した。
+
+| ストア | クラス・メソッド | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `MilestoneGateService.forceUnlock`・`initializeGate` | `auth.repository.AuditLogRepository`（2） | 引数の追加による署名の付け替え。依存先は従来と同じ |
+
+D-3T は 2 行の付け替えのみ（行数の増減 0）。新しい依存先・入口は 0、refreeze はしない。上限定数と他のストアは変更していない。付け替えはマスター裁可待ち。

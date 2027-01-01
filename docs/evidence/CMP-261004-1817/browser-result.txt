@@ -1,0 +1,9 @@
+
+Running 4 tests using 1 worker
+
+  ✓  1 tests/e2e/real/cmp1817-local.real.spec.ts:32:1 › 所属の募集一覧から有料募集を開き、取消の試算金額を画面で確認する (49.3s)
+  ✓  2 tests/e2e/real/cmp1817-local.real.spec.ts:68:3 › 作成者 のブラウザから下書き詳細へ直接遷移する (10.9s)
+  ✓  3 tests/e2e/real/cmp1817-local.real.spec.ts:68:3 › 所属一般 のブラウザから下書き詳細へ直接遷移する (7.5s)
+  ✓  4 tests/e2e/real/cmp1817-local.real.spec.ts:68:3 › 別チーム管理者 のブラウザから下書き詳細へ直接遷移する (10.6s)
+
+  4 passed (1.4m)
