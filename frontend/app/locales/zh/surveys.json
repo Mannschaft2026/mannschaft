@@ -210,8 +210,8 @@
     },
     "results": {
       "withheldForPrivacy": {
-        "title": "回答人数较少，暂不显示统计结果",
-        "description": "在匿名问卷中，回答后统计结果的变化可能会泄露个人的回答。回答人数达到 {threshold} 人后才会显示统计结果。（当前 {count} 人）"
+        "BEFORE_CLOSE": "为保护匿名性，结果将在截止后显示",
+        "FEW_RESPONDENTS": "由于回答者不足5人，为保护匿名性，不显示结果"
       },
       "respondCta": "回答此问卷",
       "editResponseCta": "修改我的回答",
