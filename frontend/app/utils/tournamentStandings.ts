@@ -54,14 +54,24 @@ export interface MatrixGridCell {
 /** マトリクスの 1 行（行ヘッダ participant ＋ 各列のセル）。 */
 export interface MatrixGridRow {
   participantId: number
-  teamName: string
+  /** チーム名。公開ページで名前を解決できない（アーカイブ済み・非加盟）ときは null（表示は「—」）。 */
+  teamName: string | null
   cells: MatrixGridCell[]
 }
 
 /** マトリクスのグリッド表示モデル（列ヘッダ ＋ 行配列）。 */
 export interface MatrixGrid {
-  columns: Array<{ participantId: number; teamName: string }>
+  columns: Array<{ participantId: number; teamName: string | null }>
   rows: MatrixGridRow[]
+}
+
+/**
+ * グリッド化の入力（ログイン後の MatrixResponse と公開ページの PublicMatrixResponse の共通部分）。
+ * セルは表示に要る結果・スコアだけを見る。
+ */
+export interface MatrixGridSource {
+  participants: Array<{ participantId: number; teamName: string | null }>
+  cells: Record<string, MatrixCell>
 }
 
 /**
@@ -80,8 +90,8 @@ export function matrixCellKey(homeParticipantId: number, awayParticipantId: numb
  *
  * @param matrix BE MatrixResponse（participants ＋ cells）。null/未定義は空グリッドを返す。
  */
-export function buildMatrixGrid(matrix: TournamentMatrix | null | undefined): MatrixGrid {
-  const participants = matrix?.participants ?? []
+export function buildMatrixGrid(matrix: TournamentMatrix | MatrixGridSource | null | undefined): MatrixGrid {
+  const participants: MatrixGridSource['participants'] = matrix?.participants ?? []
   const cells = matrix?.cells ?? {}
 
   const columns = participants.map((p) => ({

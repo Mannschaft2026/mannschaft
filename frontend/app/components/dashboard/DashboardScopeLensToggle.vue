@@ -147,7 +147,7 @@ function onClickLens(on: boolean) {
 
 <template>
   <!-- ADMIN/DEPUTY のときのみ描画（非管理者には DOM ごと存在しない） -->
-  <div v-if="isAdminOrDeputy" class="relative inline-flex">
+  <div v-if="isAdminOrDeputy" class="inline-flex shrink-0 flex-col">
     <div
       role="group"
       :aria-label="$t('adminConsole.lens.toggleAriaLabel')"
@@ -192,25 +192,25 @@ function onClickLens(on: boolean) {
       </button>
     </div>
 
-    <!-- 初回オンボーディングヒント（§1.5・🟡）。localStorage で 1 回だけ。タップで dismiss。 -->
+    <!-- 初回ヒントは通常フローに置き、幅はトグルに合わせて隣のタブを圧迫しない。localStorage で1回だけ。 -->
     <div
       v-if="showOnboardingHint"
       role="status"
       :data-testid="`admin-lens-onboarding-${scopeType}`"
-      class="absolute right-0 top-full z-20 mt-2 w-max max-w-[14rem] rounded-md bg-surface-900 px-3 py-2 text-xs text-white shadow-lg dark:bg-surface-700"
+      class="mt-2 w-0 min-w-full rounded-md bg-surface-900 px-3 py-2 text-xs text-white shadow-lg dark:bg-surface-700"
     >
-      <span class="flex items-center gap-2">
+      <div class="flex items-center gap-2">
         <i class="pi pi-info-circle text-[0.85rem]" aria-hidden="true" />
-        {{ $t('adminConsole.lens.onboardingHint') }}
+        <span class="min-w-0 flex-1 break-words">{{ $t('adminConsole.lens.onboardingHint') }}</span>
         <button
           type="button"
-          class="ml-1 shrink-0 rounded p-0.5 hover:bg-white/20"
+          class="inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded hover:bg-white/20"
           :aria-label="$t('button.close')"
           @click="dismissOnboardingHint"
         >
           <i class="pi pi-times text-[0.7rem]" aria-hidden="true" />
         </button>
-      </span>
+      </div>
     </div>
   </div>
 </template>

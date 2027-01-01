@@ -52,7 +52,7 @@ function handleSaveNo() {
 
     <main class="sfc-main" role="main">
       <!-- メインメニュー画面（RPGタイトル画面風） -->
-      <section class="sfc-section" aria-label="メインメニュー">
+      <section class="sfc-section" :aria-label="t('landing.era_themes.sfc.menu_label')">
         <div class="sfc-dialog" role="menu" :aria-label="t('landing.era_themes.sfc.menu_start')">
           <button
             class="sfc-menu-item"
@@ -91,7 +91,7 @@ function handleSaveNo() {
       </section>
 
       <!-- 機能紹介セクション（RPGステータス画面風） -->
-      <section :id="FEATURES_ANCHOR" class="sfc-section" aria-label="機能一覧">
+      <section :id="FEATURES_ANCHOR" class="sfc-section" :aria-label="t('landing.era_themes.sfc.features_label')">
         <div class="sfc-dialog">
           <div class="sfc-status-row">
             <span class="sfc-status-label">HP</span>
@@ -121,7 +121,7 @@ function handleSaveNo() {
       </section>
 
       <!-- CTAセクション（セーブダイアログ風） -->
-      <section class="sfc-section" aria-label="登録CTA">
+      <section class="sfc-section" :aria-label="t('landing.era_themes.sfc.register_label')">
         <div v-if="!showSaveDialog" class="sfc-cta-trigger">
           <button class="sfc-dialog sfc-cta-btn" @click="showSaveDialog = true">
             <span class="sfc-dialog-text">{{ t('landing.era_themes.sfc.save_dialog') }}</span>

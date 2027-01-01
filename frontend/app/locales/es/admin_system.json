@@ -37,8 +37,6 @@
       "restriction": "Restricción"
     },
     "email_outbox": {
-      "var_key": "Clave",
-      "var_value": "Valor",
       "range": "{from}–{to} de {total}",
       "previous": "Anterior",
       "next": "Siguiente"

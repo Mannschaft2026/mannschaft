@@ -16,6 +16,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Optional;
 
 /**
  * F04.11 統合通知インボックス：NOTIFICATION ソースアダプタ（F04.3 notifications）。
@@ -67,6 +68,12 @@ public class NotificationInboxAdapter implements InboxSourceAdapter {
     @Override
     public boolean isVisibleTo(Long userId, Long sourceId) {
         return notificationInboxQueryService.isVisibleTo(userId, sourceId);
+    }
+
+    @Override
+    public Optional<String> canonicalRefOf(Long userId, Long sourceId) {
+        return notificationInboxQueryService.findVisibleItem(userId, sourceId).map(this::toDto)
+                .map(InboxItemDto::canonicalRef);
     }
 
     /**

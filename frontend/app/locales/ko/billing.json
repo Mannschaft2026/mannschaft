@@ -501,6 +501,38 @@
       "generic": "처리에 실패했습니다. 잠시 후 다시 시도해 주세요"
     },
     "priceRevisions": {
+      "labels": {
+        "productKind": {
+          "PLAN": "요금제",
+          "ADDON": "부가 기능"
+        },
+        "productKey": {
+          "FREE": "무료",
+          "BASIC": "베이식",
+          "FULL": "풀"
+        },
+        "scopeKind": {
+          "USER": "개인",
+          "TEAM": "팀",
+          "ORG": "조직"
+        },
+        "taxBehavior": {
+          "EXCLUSIVE": "세금 제외",
+          "INCLUSIVE": "세금 포함"
+        },
+        "status": {
+          "DRAFT": "초안",
+          "PROVISIONING": "가격 준비 중",
+          "PROVISION_FAILED": "가격 준비 실패",
+          "READY": "준비 완료",
+          "SCHEDULED": "적용 예정",
+          "ACTIVE": "적용 중",
+          "RETIRED": "종료됨",
+          "CANCELLED": "취소됨"
+        }
+      },
+      "taxBehaviorHelp": "세금 제외는 세금이 포함되지 않은 금액, 세금 포함은 세금이 포함된 금액을 입력합니다.",
+      "productKeyFallback": "상품 키: {key}",
       "todoPriceNotFound": "일치하는 Stripe 가격을 찾지 못했습니다. 상품과 가격을 확인한 후 이 화면에서 준비를 다시 시도하세요.",
       "todoAttributeMismatch": "Stripe 가격 정보가 일치하지 않습니다. 금액, 통화, 세금, 청구 주기를 확인하고 올바른 가격을 준비한 후 다시 시도하세요.",
       "createTitle": "가격 개정 생성",
@@ -526,12 +558,12 @@
       "retryProvisionAction": "Provision 재시도",
       "reconcileProvisionAction": "Provision 회수",
       "activateAction": "Activate 실행",
-      "createSuccess": "가격 개정을 생성했습니다 (DRAFT)",
+      "createSuccess": "가격 개정 초안을 생성했습니다",
       "provisionSuccess": "Provision을 실행했습니다",
       "retryProvisionSuccess": "Provision을 재시도했습니다",
       "reconcileProvisionSuccess": "Provision을 회수했습니다",
       "activateSuccess": "가격 개정을 적용했습니다",
-      "confirmActivate": "이 가격 개정을 적용하시겠습니까? (모든 밴드가 READY인 경우에만 실행할 수 있습니다)",
+      "confirmActivate": "이 가격 개정을 적용하시겠습니까? (모든 구간이 준비 완료된 경우에만 가능합니다)",
       "cancelAction": "취소",
       "confirmCancel": "이 가격 개정을 취소하시겠습니까? 취소 후에는 되돌릴 수 없습니다(Stripe에 이미 생성된 가격은 그대로 남습니다).",
       "cancelSuccess": "가격 개정을 취소했습니다",
@@ -556,7 +588,7 @@
       "attemptCount": "시도 횟수",
       "provisionErrorLabel": "오류 내용",
       "backToList": "목록으로 돌아가기",
-      "activateDisabledReason": "모든 밴드가 READY가 될 때까지 Activate를 실행할 수 없습니다",
+      "activateDisabledReason": "모든 구간의 준비가 완료되기 전에는 적용할 수 없습니다",
       "notice": {
         "nextCycle": "기존 계약은 다음 청구 주기까지 현재 가격이 유지됩니다 (즉시 바뀌지 않습니다)",
         "noSaleOnPartialFailure": "일부 밴드의 Provision에 실패한 동안에는 해당 가격대로의 신규 판매·플랜 변경을 할 수 없습니다"

@@ -62,9 +62,10 @@ public class AnnouncementFeedQueryRepository {
      * 「非公開の元が存在しない」で判定すると論理削除済みの元が見えずに素通りするため、存在を正として判定する
      * （{@code deletedAt IS NULL} も明示する）。元コンテンツの削除は {@code ContentDeletedEvent}（現状どこからも発行されない）
      * に頼らない。アンケートは PUBLISHED / CLOSED、回覧板は ACTIVE / COMPLETED の未削除の元が存在する行だけ出す（CMP-261122-1300）。状態が復帰（再公開）すれば条件を満たして一覧に戻る。
-     * 掲示板スレッドは、アンケートの専用スレッド（{@code sourceType = 'SURVEY'}）に限り親アンケートが同じ基準
-     * （PUBLISHED / CLOSED の未削除）で存在する行だけ出す（ALIC-1。下書きアンケートの題名を漏らさない）。
-     * それ以外のスレッドは従来どおり判定しない。</p>
+     * 掲示板スレッドは、<b>論理削除されていないスレッドが存在する</b>行だけ出す（CMP-261231-1138。正式な削除は
+     * {@code softDelete} のみで告知に印が立たないため、読む側で判定する。スレッド行の無い孤児も出さない）。
+     * アンケートの専用スレッド（{@code sourceType = 'SURVEY'}）はさらに、親アンケートが同じ基準
+     * （PUBLISHED / CLOSED の未削除）で存在する行だけ出す（ALIC-1。下書きアンケートの題名を漏らさない）。</p>
      *
      * <p>元コンテンツのドメインへは FK を張らず、ID 参照の相関サブクエリで読む
      * （{@code FriendFeedQueryRepository} がタイムライン投稿を読むのと同じ作法）。ID 指定の経路は同じ定義を
@@ -99,14 +100,16 @@ public class AnnouncementFeedQueryRepository {
                                                        com.mannschaft.app.circulation.CirculationStatus.COMPLETED)
                                      AND sc.deletedAt IS NULL))
                    OR (a.sourceType = com.mannschaft.app.social.announcement.AnnouncementSourceType.BULLETIN_THREAD
-                       AND NOT EXISTS (SELECT 1 FROM BulletinThreadEntity sbt
-                                       WHERE sbt.id = a.sourceId
-                                         AND sbt.sourceType = 'SURVEY'
-                                         AND NOT EXISTS (SELECT 1 FROM SurveyEntity sbs
-                                                         WHERE sbs.id = sbt.sourceId
-                                                           AND sbs.status IN (com.mannschaft.app.survey.SurveyStatus.PUBLISHED,
-                                                                              com.mannschaft.app.survey.SurveyStatus.CLOSED)
-                                                           AND sbs.deletedAt IS NULL))))
+                       AND EXISTS (SELECT 1 FROM BulletinThreadEntity sbt
+                                   WHERE sbt.id = a.sourceId
+                                     AND sbt.deletedAt IS NULL
+                                     AND (sbt.sourceType IS NULL
+                                          OR sbt.sourceType <> 'SURVEY'
+                                          OR EXISTS (SELECT 1 FROM SurveyEntity sbs
+                                                     WHERE sbs.id = sbt.sourceId
+                                                       AND sbs.status IN (com.mannschaft.app.survey.SurveyStatus.PUBLISHED,
+                                                                          com.mannschaft.app.survey.SurveyStatus.CLOSED)
+                                                       AND sbs.deletedAt IS NULL)))))
             """;
 
     /**
@@ -126,7 +129,7 @@ public class AnnouncementFeedQueryRepository {
      *   <li>{@code expiresAt IS NULL OR expiresAt > CURRENT_TIMESTAMP} — 期限切れ除外（<b>厳密な {@code >}</b>）</li>
      *   <li>{@code sourceDeletedAt IS NULL} — 元コンテンツ削除済み除外</li>
      *   <li>{@code visibility IN :allowedVisibilities} — 可視性</li>
-     *   <li>{@link #SOURCE_PUBLISHED_CONDITION} — ブログ・タイムライン投稿は公開済みの元が存在する行だけ（N9。孤児・論理削除も除外）</li>
+     *   <li>{@link #SOURCE_PUBLISHED_CONDITION} — 元が公開済みで存在する行だけ（N9。掲示板は生きているスレッド。孤児・論理削除も除外）</li>
      * </ul>
      */
     private static final String VISIBLE_IN_SCOPE_WHERE = """
@@ -149,6 +152,27 @@ public class AnnouncementFeedQueryRepository {
                 WHERE a.scopeType = :scopeType AND a.scopeId IN :scopeIds
                 """, Long.class).setParameter("scopeType", scopeType).setParameter("scopeIds", scopeIds)
                 .getResultList();
+    }
+
+    /**
+     * スコープ内の<b>有効なピン</b>の件数（ピン留めの上限の判定に使う。F02.6 §3 {@code is_pinned}）。
+     *
+     * <p>有効なピン = ピン留め中で、{@code source_deleted_at} が立っておらず、{@link #SOURCE_PUBLISHED_CONDITION} を
+     * 満たす告知。元が削除・非公開の告知は画面から外せないため、枠を占めさせない（CMP-261231-1138）。期限切れのピンは
+     * 数える（期限切れバッチが行を消すまで）ので、{@link #VISIBLE_IN_SCOPE_WHERE} 全体ではなく公開条件だけを使う。
+     * 相関サブクエリだけで読むので、書き込み取引の内側からも呼べる。</p>
+     */
+    public long countEffectivePinned(AnnouncementScopeType scopeType, Long scopeId) {
+        return em.createQuery("""
+                        SELECT COUNT(a) FROM AnnouncementFeedEntity a
+                        WHERE a.scopeType = :scopeType
+                          AND a.scopeId = :scopeId
+                          AND a.isPinned = true
+                          AND a.sourceDeletedAt IS NULL
+                        """ + SOURCE_PUBLISHED_CONDITION, Long.class)
+                .setParameter("scopeType", scopeType)
+                .setParameter("scopeId", scopeId)
+                .getSingleResult();
     }
 
     /**

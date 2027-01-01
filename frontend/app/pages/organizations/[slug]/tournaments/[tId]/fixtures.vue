@@ -25,6 +25,7 @@ import {
   type ParticipantInfo,
   type FixtureGroup,
 } from '~/utils/tournamentFixtures'
+import type { FixtureRowView, MatchdayView } from '~/utils/tournamentView'
 
 definePageMeta({ layout: 'organization', middleware: 'auth' })
 
@@ -64,45 +65,52 @@ const recordingFixtureId = ref<number | null>(null)
 
 // ===== 表示ヘルパー =====
 
-const statusSeverity: Record<string, string> = {
-  SCHEDULED: 'secondary',
-  IN_PROGRESS: 'info',
-  COMPLETED: 'success',
-  POSTPONED: 'warn',
-  CANCELLED: 'danger',
-}
-
-function statusLabel(status: string | undefined): string {
-  if (!status) return ''
-  return t(`match.fixtures.status.${status}`)
-}
-
-function statusSeverityOf(status: string | undefined): string {
-  if (!status) return 'secondary'
-  return statusSeverity[status] ?? 'secondary'
-}
-
 function participantName(participantId: number | undefined): string {
   if (participantId == null) return t('match.fixtures.tbd_participant')
   return participantMap.value.get(participantId)?.displayName ?? t('match.fixtures.tbd_participant')
 }
 
-function scoreText(fx: TournamentMatch): string {
-  const h = fx.score?.homeScore
-  const a = fx.score?.awayScore
-  if (h == null || a == null) return t('match.fixtures.no_score')
-  return `${h} - ${a}`
+/** fixtureId → fixture（共通部品の記録ボタンのスロットから元の fixture を引く）。 */
+const fixtureById = computed(() => {
+  const m = new Map<number, TournamentMatch>()
+  for (const md of matchdayGroups.value) for (const g of md.groups) for (const fx of g.fixtures) m.set(fx.id, fx)
+  return m
+})
+
+/** 共通部品（components/tournament/TournamentMatchdayResults）へ渡す節の表示モデル。 */
+const matchdayViews = computed<MatchdayView[]>(() =>
+  matchdayGroups.value.map(md => ({
+    key: md.matchdayId,
+    title: t('match.fixtures.round', { n: md.roundNumber }),
+    subtitle: md.divisionName,
+    groups: md.groups.map(grp => ({
+      key: grp.key,
+      venue: grp.venue,
+      date: grp.date,
+      fixtures: grp.fixtures.map(fx => ({
+        id: fx.id,
+        homeName: participantName(fx.participants?.homeParticipantId),
+        awayName: participantName(fx.participants?.awayParticipantId),
+        homeScore: fx.score?.homeScore ?? null,
+        awayScore: fx.score?.awayScore ?? null,
+        status: fx.info?.status ?? null,
+      })),
+    })),
+  })),
+)
+
+function fixtureOf(row: FixtureRowView): TournamentMatch | undefined {
+  return typeof row.id === 'number' ? fixtureById.value.get(row.id) : undefined
 }
 
-const { formatDate } = useDatetime()
-
-function dateLabel(date: string | null): string {
-  if (!date) return t('match.fixtures.date_tbd')
-  return formatDate(date)
+function canRecordRow(row: FixtureRowView): boolean {
+  const fx = fixtureOf(row)
+  return fx !== undefined && canRecord(fx)
 }
 
-function venueLabel(venue: string | null): string {
-  return venue && venue.trim() !== '' ? venue : t('match.fixtures.venue_tbd')
+function recordRow(row: FixtureRowView): void {
+  const fx = fixtureOf(row)
+  if (fx) void recordFixture(fx)
 }
 
 // ===== グルーピング／記録主体突合は ~/utils/tournamentFixtures の純関数を使用 =====
@@ -226,10 +234,6 @@ async function load(): Promise<void> {
   }
 }
 
-const isEmpty = computed(
-  () => matchdayGroups.value.every((mg) => mg.groups.length === 0),
-)
-
 onMounted(load)
 </script>
 
@@ -252,73 +256,19 @@ onMounted(load)
       :message="$t('match.fixtures.load_failed')"
     />
 
-    <DashboardEmptyState
-      v-else-if="isEmpty"
-      icon="pi pi-calendar-times"
-      :message="$t('match.fixtures.empty')"
-    />
-
-    <div v-else class="space-y-8">
-      <!-- 節（matchday）見出し -->
-      <section
-        v-for="md in matchdayGroups"
-        :key="`md-${md.matchdayId}`"
-        class="space-y-3"
-      >
-        <h2 class="flex items-center gap-2 border-b border-surface-200 pb-1 text-base font-semibold dark:border-surface-700">
-          <span>{{ $t('match.fixtures.round', { n: md.roundNumber }) }}</span>
-          <span v-if="md.divisionName" class="text-sm font-normal text-surface-500">{{ md.divisionName }}</span>
-        </h2>
-
-        <!-- 会場・日付グループ -->
-        <div
-          v-for="grp in md.groups"
-          :key="`${md.matchdayId}-${grp.key}`"
-          class="rounded-lg border border-surface-200 dark:border-surface-700"
-        >
-          <div class="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-t-lg bg-surface-50 px-3 py-2 text-sm dark:bg-surface-800">
-            <span class="flex items-center gap-1 font-medium">
-              <i class="pi pi-map-marker text-surface-400" />
-              {{ venueLabel(grp.venue) }}
-            </span>
-            <span class="flex items-center gap-1 text-surface-500">
-              <i class="pi pi-calendar text-surface-400" />
-              {{ dateLabel(grp.date) }}
-            </span>
-          </div>
-
-          <!-- fixture カード -->
-          <ul class="divide-y divide-surface-100 dark:divide-surface-700">
-            <li
-              v-for="fx in grp.fixtures"
-              :key="`fx-${fx.id}`"
-              class="flex flex-wrap items-center gap-2 px-3 py-2.5"
-            >
-              <div class="flex min-w-0 flex-1 items-center gap-2">
-                <span class="truncate font-medium">{{ participantName(fx.participants?.homeParticipantId) }}</span>
-                <span class="shrink-0 text-sm text-surface-400">{{ scoreText(fx) }}</span>
-                <span class="truncate font-medium">{{ participantName(fx.participants?.awayParticipantId) }}</span>
-              </div>
-              <Tag
-                :value="statusLabel(fx.info?.status)"
-                :severity="statusSeverityOf(fx.info?.status)"
-                rounded
-                class="shrink-0"
-              />
-              <Button
-                :label="$t('match.fixtures.record')"
-                icon="pi pi-play"
-                size="small"
-                outlined
-                class="shrink-0"
-                :disabled="!canRecord(fx)"
-                :loading="recordingFixtureId === fx.id"
-                @click="recordFixture(fx)"
-              />
-            </li>
-          </ul>
-        </div>
-      </section>
-    </div>
+    <TournamentMatchdayResults v-else :matchdays="matchdayViews">
+      <template #actions="{ fixture }">
+        <Button
+          :label="$t('match.fixtures.record')"
+          icon="pi pi-play"
+          size="small"
+          outlined
+          class="shrink-0"
+          :disabled="!canRecordRow(fixture)"
+          :loading="recordingFixtureId === fixture.id"
+          @click="recordRow(fixture)"
+        />
+      </template>
+    </TournamentMatchdayResults>
   </div>
 </template>

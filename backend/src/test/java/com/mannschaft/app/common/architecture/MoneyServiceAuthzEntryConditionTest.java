@@ -730,7 +730,7 @@ class MoneyServiceAuthzEntryConditionTest {
         }
 
         @Test
-        @DisplayName("W6b の authzClasses() は今の 7 つの FQN のままで、そのすべてと Wave4 の正準 2 クラスが新しい番人の集合に含まれる")
+        @DisplayName("W6b の authzClasses() は今の 8 つの FQN のままで、そのすべてと Wave4 の正準 2 クラスが新しい番人の集合に含まれる")
         void W6bの集合は不変で新しい集合に含まれる() throws ClassNotFoundException {
             Set<String> w6b = AuthzTxFacadeRegistryArchTest.RULES.authzClasses();
             assertThat(w6b).containsExactlyInAnyOrder(
@@ -739,6 +739,8 @@ class MoneyServiceAuthzEntryConditionTest {
                 "com.mannschaft.app.chat.service.ChatChannelAccessGuard",
                 "com.mannschaft.app.shift.service.ShiftManageAccessGate",
                 "com.mannschaft.app.reservation.service.ReservationManageAccessGate",
+                // CMP-261217-1436: 募集管理の門（AuthzTxFacadeRegistryArchTest の認可クラスに登録）
+                "com.mannschaft.app.recruitment.service.RecruitmentManageAccessGate",
                 "com.mannschaft.app.shiftbudget.service.ShiftBudgetScopeAccessPolicy",
                 "com.mannschaft.app.shiftbudget.service.ShiftBudgetSummaryAccessPolicy");
             Set<String> required = new HashSet<>(w6b);

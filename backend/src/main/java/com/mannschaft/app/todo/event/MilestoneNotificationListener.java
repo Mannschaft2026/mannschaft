@@ -19,6 +19,7 @@ import com.mannschaft.app.todo.repository.ProjectMilestoneRepository;
 import com.mannschaft.app.todo.repository.ProjectRepository;
 import com.mannschaft.app.todo.repository.TodoAssigneeRepository;
 import com.mannschaft.app.todo.repository.TodoRepository;
+import com.mannschaft.app.todo.security.ProjectAccessGuard;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.MessageSource;
@@ -37,8 +38,8 @@ import java.util.Set;
  * マイルストーンアンロック通知リスナー（F02.7 ↔ F04.3 連携）。
  *
  * <p>{@link MilestoneUnlockedEvent} を受信し、アンロックされたマイルストーン配下 TODO の
- * 担当者全員にプッシュ通知を発行する。担当者が一人もいない場合はプロジェクト作成者に
- * 送信する（設計書 §5.6 / §6.3 準拠）。</p>
+ * 担当者のうち、いまそのプロジェクトを見られる人にプッシュ通知を発行する。一人もいない場合は
+ * プロジェクト作成者（見られるときだけ）に送信する（設計書 §5.6 / §6.3 準拠）。</p>
  *
  * <p>通知種別:
  * <ul>
@@ -53,12 +54,16 @@ import java.util.Set;
 @RequiredArgsConstructor
 public class MilestoneNotificationListener {
 
+    /** マイページのプロジェクト一覧の画面。 */
+    private static final String MY_PROJECTS = "/my/projects";
+
     private final NotificationService notificationService;
     private final NotificationDispatchService notificationDispatchService;
     private final ProjectMilestoneRepository milestoneRepository;
     private final ProjectRepository projectRepository;
     private final TodoRepository todoRepository;
     private final TodoAssigneeRepository todoAssigneeRepository;
+    private final ProjectAccessGuard projectAccessGuard;
     private final TeamService teamService;
     private final OrganizationService organizationService;
     private final MessageSource messageSource;
@@ -70,7 +75,8 @@ public class MilestoneNotificationListener {
      * <p>送信先決定ルール:
      * <ol>
      *   <li>マイルストーン配下 TODO の担当者を全件収集</li>
-     *   <li>担当者が一人も存在しない場合はプロジェクト作成者を送信先に採用</li>
+     *   <li>いまそのプロジェクトを見られる人だけに絞る</li>
+     *   <li>一人も残らない場合はプロジェクト作成者（見られるときだけ）を送信先に採用</li>
      *   <li>マイルストーン自体が削除済み or プロジェクトが削除済みならスキップ</li>
      * </ol>
      * </p>
@@ -110,7 +116,7 @@ public class MilestoneNotificationListener {
             return;
         }
 
-        Set<Long> recipientUserIds = collectRecipients(milestone.getId(), project.getCreatedBy());
+        Set<Long> recipientUserIds = collectRecipients(milestone.getId(), project);
         if (recipientUserIds.isEmpty()) {
             log.info("マイルストーン通知送信先なし: milestoneId={}, projectId={}",
                     milestone.getId(), project.getId());
@@ -176,12 +182,13 @@ public class MilestoneNotificationListener {
     /**
      * 通知送信先ユーザーを収集する。
      * 配下 TODO の担当者を優先し、誰もいなければプロジェクト作成者にフォールバックする。
+     * どちらも、いまそのプロジェクトを見られる人だけに送る（担当の行も作成者も脱退後に残るため）。
      *
-     * @param milestoneId          対象マイルストーン ID
-     * @param projectCreatedBy     プロジェクト作成者 ID（フォールバック先）
+     * @param milestoneId 対象マイルストーン ID
+     * @param project     マイルストーンのプロジェクト（作成者がフォールバック先）
      * @return ユーザー ID 集合（重複排除済）
      */
-    private Set<Long> collectRecipients(Long milestoneId, Long projectCreatedBy) {
+    private Set<Long> collectRecipients(Long milestoneId, ProjectEntity project) {
         Set<Long> recipients = new HashSet<>();
 
         List<TodoEntity> todos = todoRepository.findByMilestoneIdAndDeletedAtIsNull(milestoneId);
@@ -192,11 +199,12 @@ public class MilestoneNotificationListener {
             }
         }
 
-        // 担当者不在時のフォールバック: プロジェクト作成者
-        if (recipients.isEmpty() && projectCreatedBy != null) {
-            recipients.add(projectCreatedBy);
+        Set<Long> viewers = projectAccessGuard.filterViewers(project, recipients);
+        // 見られる担当者が居ないときのフォールバック: プロジェクト作成者
+        if (viewers.isEmpty() && project.getCreatedBy() != null) {
+            return projectAccessGuard.filterViewers(project, Set.of(project.getCreatedBy()));
         }
-        return recipients;
+        return viewers;
     }
 
     /**
@@ -214,7 +222,8 @@ public class MilestoneNotificationListener {
      * 通知タップ時の遷移先 URL を組み立てる。
      *
      * <p>TEAM / ORGANIZATION は slug ベースの URL を生成する。
-     * slug が取得できない場合（チーム/組織が論理削除済み等）は /projects/{id} にフォールバックする。</p>
+     * 個人のプロジェクトはマイページの詳細。slug が取得できない場合（解除から通知までの間にチーム/組織が
+     * 論理削除された等）は、開ける詳細ページが無いのでマイページの一覧にする。</p>
      *
      * @param project     プロジェクトエンティティ
      * @param milestoneId マイルストーン ID
@@ -228,8 +237,7 @@ public class MilestoneNotificationListener {
                 yield slug != null
                         ? String.format("/teams/%s/projects/%d?milestone=%d",
                                 slug, project.getId(), milestoneId)
-                        : String.format("/projects/%d?milestone=%d",
-                                project.getId(), milestoneId);
+                        : MY_PROJECTS;
             }
             case ORGANIZATION -> {
                 // OrganizationService 経由で slug 解決（org Entity の直接参照を排除 / ドメイン境界遵守）
@@ -237,11 +245,9 @@ public class MilestoneNotificationListener {
                 yield slug != null
                         ? String.format("/organizations/%s/projects/%d?milestone=%d",
                                 slug, project.getId(), milestoneId)
-                        : String.format("/projects/%d?milestone=%d",
-                                project.getId(), milestoneId);
+                        : MY_PROJECTS;
             }
-            case PERSONAL -> String.format("/projects/%d?milestone=%d",
-                    project.getId(), milestoneId);
+            case PERSONAL -> String.format("%s/%d?milestone=%d", MY_PROJECTS, project.getId(), milestoneId);
         };
     }
 }

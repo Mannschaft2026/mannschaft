@@ -60,6 +60,7 @@ class AnnouncementManageContentDecisionOrderTest {
 
     private Wiring wiring;
     private AnnouncementFeedRepository feedRepository;
+    private AnnouncementFeedQueryRepository feedQueryRepository;
     private AccessControlService accessControlService;
     private ScopeContentAccessGate gate;
     private AnnouncementSourceResolver sourceResolver;
@@ -74,6 +75,7 @@ class AnnouncementManageContentDecisionOrderTest {
     void setUp() {
         wiring = new Wiring();
         feedRepository = wiring.mock(AnnouncementFeedRepository.class);
+        feedQueryRepository = wiring.mock(AnnouncementFeedQueryRepository.class);
         accessControlService = wiring.mock(AccessControlService.class);
         gate = wiring.mock(ScopeContentAccessGate.class);
         sourceResolver = wiring.mock(AnnouncementSourceResolver.class);
@@ -140,7 +142,7 @@ class AnnouncementManageContentDecisionOrderTest {
         @DisplayName("ピン留め: 事前判定は通り、取引の中の再判定で 403 ANNOUNCE_002・保存しない・ピン列不変")
         void ピン留めは取引内の再判定で403() {
             AnnouncementFeedEntity entity = feed(AnnouncementScopeType.TEAM, false);
-            when(feedRepository.countByScopeTypeAndScopeIdAndIsPinnedTrueAndSourceDeletedAtIsNull(
+            when(feedQueryRepository.countEffectivePinned(
                     AnnouncementScopeType.TEAM, SCOPE_ID)).thenReturn(0L);
             deputyLosesManageContentAfterFirstCheck(AnnouncementScopeType.TEAM);
 
@@ -199,7 +201,7 @@ class AnnouncementManageContentDecisionOrderTest {
         @DisplayName("ピン上限状態でも MANAGE_CONTENT の無い DEPUTY は事前判定・取引内とも 403 ANNOUNCE_002（409 を出さない）")
         void 上限状態でも権限不足が先() {
             feed(AnnouncementScopeType.ORGANIZATION, false);
-            when(feedRepository.countByScopeTypeAndScopeIdAndIsPinnedTrueAndSourceDeletedAtIsNull(
+            when(feedQueryRepository.countEffectivePinned(
                     AnnouncementScopeType.ORGANIZATION, SCOPE_ID)).thenReturn(5L);
             deputyWithoutManageContent(AnnouncementScopeType.ORGANIZATION);
 
@@ -276,6 +278,72 @@ class AnnouncementManageContentDecisionOrderTest {
                     .satisfies(t -> assertCode(t, AnnouncementErrorCode.ANNOUNCE_002));
             verify(feedRepository, never()).save(any());
             verify(feedRepository, never()).delete(any());
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // CMP-261231-1138 AC-8b ピン留めの上限は事前判定も取引内も「有効なピン」の集計
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Nested
+    @DisplayName("CMP-261231-1138 AC-1138-8b 事前判定と取引内の上限判定が同じ集計を使う")
+    class EffectivePinCount {
+
+        @BeforeEach
+        void admin() {
+            stubDeputyRole(AnnouncementScopeType.TEAM);
+            when(gate.hasScopeAdminOrEffectivePermission(eq(DEPUTY), eq(SCOPE_ID), anyString(), eq(MANAGE_CONTENT)))
+                    .thenReturn(true);
+            when(accessControlService.hasPermission(eq(DEPUTY), eq(SCOPE_ID), anyString(), eq(MANAGE_CONTENT)))
+                    .thenReturn(true);
+        }
+
+        @Test
+        @DisplayName("有効なピン4件なら両方とも通り、集計をそれぞれ1回呼ぶ")
+        void 四件なら通る() {
+            feed(AnnouncementScopeType.TEAM, false);
+            when(feedQueryRepository.countEffectivePinned(AnnouncementScopeType.TEAM, SCOPE_ID)).thenReturn(4L);
+            when(feedRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+            precheck.assertPinnable(FEED_ID, DEPUTY);
+            verify(feedQueryRepository).countEffectivePinned(AnnouncementScopeType.TEAM, SCOPE_ID);
+            feedService.togglePin(FEED_ID, DEPUTY);
+            verify(feedQueryRepository, Mockito.times(2))
+                    .countEffectivePinned(AnnouncementScopeType.TEAM, SCOPE_ID);
+        }
+
+        @Test
+        @DisplayName("有効なピン5件なら両方とも 409 ANNOUNCE_004")
+        void 五件なら409() {
+            feed(AnnouncementScopeType.TEAM, false);
+            when(feedQueryRepository.countEffectivePinned(AnnouncementScopeType.TEAM, SCOPE_ID)).thenReturn(5L);
+
+            assertThatThrownBy(() -> precheck.assertPinnable(FEED_ID, DEPUTY))
+                    .satisfies(t -> assertCode(t, AnnouncementErrorCode.ANNOUNCE_004));
+            assertThatThrownBy(() -> feedService.togglePin(FEED_ID, DEPUTY))
+                    .satisfies(t -> assertCode(t, AnnouncementErrorCode.ANNOUNCE_004));
+        }
+
+        @Test
+        @DisplayName("ピン留めを外すときは集計を呼ばない")
+        void 解除は集計しない() {
+            feed(AnnouncementScopeType.TEAM, true);
+            when(feedRepository.save(any())).thenAnswer(invocation -> invocation.getArgument(0));
+
+            precheck.assertPinnable(FEED_ID, DEPUTY);
+            feedService.togglePin(FEED_ID, DEPUTY);
+            verify(feedQueryRepository, never()).countEffectivePinned(any(), any());
+        }
+
+        @Test
+        @DisplayName("AC-1138-12 お知らせの判定・ピン留めの部品は掲示板の Repository を持たない")
+        void 掲示板のリポジトリを直接持たない() {
+            for (Class<?> type : java.util.List.of(AnnouncementSourcePublicationGuard.class,
+                    AnnouncementFeedService.class, AnnouncementWritePrecheck.class,
+                    AnnouncementFeedQueryRepository.class)) {
+                assertThat(Arrays.stream(type.getDeclaredFields()).map(f -> f.getType().getPackageName()))
+                        .as(type.getSimpleName()).doesNotContain("com.mannschaft.app.bulletin.repository");
+            }
         }
     }
 

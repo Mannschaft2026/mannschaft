@@ -18,8 +18,8 @@
 | F04.2 メッセージ検索 | §4 | ChatMessageService.search()(FULLTEXT) | 🟡 検索UIパネル要確認 |
 | **F04.3 通知** | §4.12「`/user/queue/notifications`」/ §5.1「WebSocket 接続中ユーザーにリアルタイム配信」 | NotificationWebSocketController + `@SendToUser` / NotificationPanel.vue | 🟢 |
 | F04.3 既読 | §4.2 | NotificationService.markRead() | 🟢 |
-| **F04.3 スヌーズ** | §4.5「30m/1h/3h/tomorrow」/ §5.1「snoozed_until に SET」 | NotificationService.snooze() / **snooze dropdown UI 要確認** | 🟡 |
-| **F04.3 スヌーズ自動復帰バッチ** | §5「バッチ設計」 | **未実装(DBカラムのみ)** ※F04.11で集約時判定へ設計変更の可能性 | 🔴 |
+| **F04.3 スヌーズ** | §4「スヌーズ（`POST /api/v1/inbox/snooze`）」 | F04.11 に一本化（CMP-261231-2120）。`NotificationList.vue` の時計アイコン | 🟢 |
+| **F04.3 スヌーズの時刻の知らせ** | §5「スヌーズの時刻が来たときの知らせ」 | `InboxSnoozeRevivalBatchService`（5分間隔。元の通知を 1 回だけ送り直す） | 🟢 |
 | F04.5 通報/モデレーション | §4 | ReportService / ReportAdminService / ReportDialog.vue / AdminReportPage.vue | 🟢(一部 dialog 🟡) |
 | F04.9 確認通知 送信/確認/トークン確認/保留中一覧 | §6 | ConfirmableNotificationService / 各 FE | 🟢 |
 | F04.9 リマインド/期限切れバッチ | §7 | ReminderBatchService / ExpiryBatchService | 🟢(非UI) |
@@ -47,7 +47,7 @@
 ### API Functional 20 件（代表）
 - [T-A001] POST timeline/posts → 201・created_at
 - [T-A004] スレッド返信 parent_id/root_id/depth 検証
-- [T-A007] PATCH notifications/{id}/snooze {1h} → snoozed_until=NOW()+1h
+- [T-A007] POST /api/v1/inbox/snooze {NOTIFICATION, 通知ID, 日時} → 通知一覧・ベル・受信箱から隠れ、時刻に未読で戻る
 - [T-A013] POST teams/{id}/confirmable-notifications → total_recipient_count・status=ACTIVE
 - [T-A014] POST confirmable/{id}/confirm → is_confirmed=true・confirmed_via=APP
 - [T-A018] GET /inbox → 5ソース統合・type_counts
@@ -76,9 +76,7 @@
 
 | 機能 | 状態 | 備考 |
 |---|---|---|
-| 通知スヌーズ自動復帰バッチ | 🔴 | DBカラムのみ。**ただし F04.11 で「集約時 `snoozed_until>NOW()` 判定」へ設計変更済の可能性** → 原典 02/03 を精読し「バッチ不要が正」か確定要 |
 | 確認通知 複数スコープ一括回答 UI | 🔴 | 設計のみ |
-| 通知スヌーズ プリセット UI | 🟡 | API あり・UI 要現地確認 |
 | インボックス ラベル付与 UI | 🟡 | inbox_item_labels あり・UI 要現地確認 |
 | チャット メッセージ検索 UI | 🟡 | FULLTEXT 実装・UI パネル要確認 |
 

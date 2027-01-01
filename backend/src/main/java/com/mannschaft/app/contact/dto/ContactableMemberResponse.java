@@ -7,7 +7,7 @@ import lombok.Getter;
  * チーム/組織の連絡先申請可能メンバーレスポンス。
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 public class ContactableMemberResponse {
     private Long userId;
     private String fullName;

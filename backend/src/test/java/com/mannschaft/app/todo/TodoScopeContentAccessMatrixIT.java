@@ -50,10 +50,12 @@ class TodoScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT 
     @Override
     protected void seed(ScopeContentFixture fx) {
         LocalDateTime now = LocalDateTime.now();
+        // サポーターに見せるのは「公開」のプロジェクトだけ（CMP-261230-1946）。非公開チームで隠れることと、公開チームで
+        // 見えることの両方を確かめるため、公開にしておく。「メンバーのみ」は ProjectAccessPolicyMatrixIT が見る
         projectId = projectRepository.save(ProjectEntity.builder().scopeType(TodoScopeType.TEAM).scopeId(fx.teamId)
                 .title("PRD3 プロジェクト").description("PR-D3（権限なしに見せてはならない）").status(ProjectStatus.ACTIVE)
                 .progressRate(BigDecimal.ZERO).totalTodos((short) 1).completedTodos((short) 0)
-                .visibility(ProjectVisibility.MEMBERS_ONLY).createdBy(fx.user(ScopeContentFixture.Actor.ADMIN))
+                .visibility(ProjectVisibility.PUBLIC).createdBy(fx.user(ScopeContentFixture.Actor.ADMIN))
                 .createdAt(now).updatedAt(now).build()).getId();
         todoId = todoRepository.save(TodoEntity.builder().scopeType(TodoScopeType.TEAM).scopeId(fx.teamId)
                 .projectId(projectId).title("PRD3 TODO").description("PR-D3 本文（権限なしに見せてはならない）")
@@ -99,12 +101,16 @@ class TodoScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrixIT 
     }
 
     @TestFactory
-    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）の在籍サポーター: プロジェクトは従来どおり、TODO は部外者と同一応答")
+    @DisplayName("公開チーム（SUPPORTERS_AND_ABOVE）の在籍サポーター: 公開のプロジェクトは見え、TODO は部外者と同一応答")
     Stream<DynamicTest> 公開チームのサポーターは従来どおり() {
         return publicTeamSupporterKeepsAccess();
     }
 
-    /** TODO は公開チームでもサポーターに見せない（CMP-261230-1248 判断2）。プロジェクト・ゲート・ラベルの定義は対象外。 */
+    /**
+     * TODO は公開チームでもサポーターに見せない（CMP-261230-1248 判断2）。プロジェクトとゲートは「公開」のものだけを
+     * サポーターに見せる（CMP-261230-1946）。この表の準備データは「公開」なので、ここには載せない（「メンバーのみ」は
+     * {@code ProjectAccessPolicyMatrixIT} が見る）。ラベルの定義は対象外。
+     */
     @Override
     protected boolean deniesSupporterEvenInPublicTeam(ScopeContentMatrixTable.Route route) {
         return Set.of("R-todo-4", "R-todo-6", "R-todo-7", "R-todo-8", "R-todo-9", "R-todo-10", "R-todo-11", "R-todo-12",

@@ -1,0 +1,340 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261231-1138",
+  "scope": "app",
+  "implementation": {
+    "pr": 7077,
+    "sha": "f0494627ea2ddd6709fef771cf65347b22cdf9ec"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1138-1",
+      "description": "組織の通常スレッドを正式に削除すると、その組織告知（全チーム・[t1]・グループ宛て）がチーム／組織のダッシュボード・組織一覧・個人横断フィード・受信箱・プレビュー・単件の既読・read-batch・組織の read-all のどれにも出ず、既読も書かれない。source_deleted_at は立たなくてよい（立たないことを記録する）",
+      "tests": [
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Routes.ac1_組織スレッドの削除_読む経路",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Routes.ac1_組織スレッドの削除_単件の既読",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Routes.ac1_組織スレッドの削除_readBatch",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Routes.ac1_組織スレッドの削除_readAll",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "実機 項目1〜11: 画面の削除ボタンで消した組織告知が全経路に出ず、既読も書かれない",
+          "evidence": "docs/evidence/CMP-261231-1138-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-2",
+      "description": "チームスレッドを消すと、チーム告知がチームのダッシュボード・チーム告知一覧・未読件数・チームの read-all・単件の既読・read-batch から消える",
+      "tests": [
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Routes.ac2_チームスレッドの削除",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "実機 項目1・2・5・7〜11: チーム1の告知（DEL-T1）",
+          "evidence": "docs/evidence/CMP-261231-1138-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-3",
+      "description": "過去に削除済み（deleted_at を直接立てた既存データ）の告知も同じく消える。マイグレーションは足さない",
+      "tests": [
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Routes.ac3_過去に削除済み",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "実機 項目14: 過去削除の PAST-O・PAST-T1",
+          "evidence": "docs/evidence/CMP-261231-1138-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-4",
+      "description": "アンケートの専用スレッドを消した告知は、親アンケートが公開済み・未公開のどちらでも消える",
+      "tests": [
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Routes.ac4_アンケートの専用スレッドの削除",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "実機 項目1〜11: DEL-SV-PUB・DEL-SV-DRAFT",
+          "evidence": "docs/evidence/CMP-261231-1138-real.md"
+        },
+        {
+          "name": "探索 項目8: 専用スレッドを消した後のアンケート詳細",
+          "evidence": "docs/evidence/CMP-261231-1138-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-5",
+      "description": "孤児（スレッドの行が無い BULLETIN_THREAD の告知）も消える（fail-closed）",
+      "tests": [
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Routes.ac5_孤児",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "実機 項目14: ORPHAN-O",
+          "evidence": "docs/evidence/CMP-261231-1138-real.md"
+        },
+        {
+          "name": "探索 項目5: 孤児の URL 直打ち",
+          "evidence": "docs/evidence/CMP-261231-1138-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-6",
+      "description": "陽性対照: 削除していないスレッド（通常・アーカイブ済み・ロック済み）と公開済みアンケートの専用スレッドの告知は全経路に出て既読にできる。下書きアンケートの専用スレッドは今と同じく出ない",
+      "tests": [
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Routes.ac6_陽性対照",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "実機 項目15: 対照 CTL-*",
+          "evidence": "docs/evidence/CMP-261231-1138-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-7",
+      "description": "消えた告知は、組織 ADMIN・作者本人・SYSTEM_ADMIN のみ・非所属・GUEST・SUPPORTER のどれにも出ず、存在を判別させない",
+      "tests": [
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Principals.ac7_主体の網羅",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "実機 項目2〜11: 全9主体で不掲載・404 ANNOUNCE_001（非所属と同じ応答）",
+          "evidence": "docs/evidence/CMP-261231-1138-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-8",
+      "description": "削除済みスレッドのピン留め告知は上限5件に数えない（組織・チームの両 HTTP 入口）。有効5件で6件目は 409、1件消すと1件補充でき、削除と補充を繰り返しても有効5件で次は 409。期限切れのピンは今と同じく数える",
+      "tests": [
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Pin.ac8_有効5件で6件目は409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Pin.ac8_削除と補充を3回繰り返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Pin.ac8_期限切れのピンは今と同じく数える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "実機 項目13: 組織・チームのピン留め枠の補充（削除と補充の繰り返しは実機では1巡で、3回は IT）",
+          "evidence": "docs/evidence/CMP-261231-1138-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-8b",
+      "description": "事前判定と取引内の再判定が同じ「有効なピン」の集計を使い、旧集計を呼ばない。元が再公開されて有効なピンが6件になった場合、新しいピン留めは 409、外すのは 200",
+      "tests": [
+        {
+          "name": "AnnouncementManageContentDecisionOrderTest.EffectivePinCount.四件なら通る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentDecisionOrderTest.java"
+        },
+        {
+          "name": "AnnouncementManageContentDecisionOrderTest.EffectivePinCount.五件なら409",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentDecisionOrderTest.java"
+        },
+        {
+          "name": "AnnouncementManageContentDecisionOrderTest.EffectivePinCount.解除は集計しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementManageContentDecisionOrderTest.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Pin.ac8b_再公開に至る前の補充",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.Pin.ac8b_有効6件から追加は409_解除は200",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-9",
+      "description": "書き済みの既読の記録は消えず、read-all を再送しても既読行は増えない。告知の行も物理削除しない",
+      "tests": [
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.ReadAll.ac9_既存の既読行は残り再送で増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "実機 項目11・12: 削除前の既読行が残り、告知の行も残る",
+          "evidence": "docs/evidence/CMP-261231-1138-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-10",
+      "description": "正準 WHERE 句と Guard（isPublished・retainPublished）が同じ定義。Guard の表（生存・専用・削除済み・孤児・ID null・種別 null）を単件と一括の両方で検査し、read-all が新しく書く既読行が処理開始時の一覧の未読と一致する",
+      "tests": [
+        {
+          "name": "AnnouncementSourcePublicationGuardBulletinThreadTest.table_singleAndBatch",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardBulletinThreadTest.java"
+        },
+        {
+          "name": "AnnouncementSourcePublicationGuardBulletinThreadTest.table_batchOnce",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardBulletinThreadTest.java"
+        },
+        {
+          "name": "AnnouncementSourcePublicationGuardTest.bulletinThread",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardTest.java"
+        },
+        {
+          "name": "AnnouncementSourcePublicationGuardTest.nullTypeIsNotPublished",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardTest.java"
+        },
+        {
+          "name": "AnnouncementSourcePublicationGuardTest.retainPublished",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardTest.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.GuardTable.単件と一括が同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.GuardTable.一括_全行を1回で",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.ReadAll.ac10_一覧の未読とreadAllが書いた行が一致",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "実機 項目11: 未読だった ID と新しい既読行の ID が9主体で一致",
+          "evidence": "docs/evidence/CMP-261231-1138-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-11",
+      "description": "性能: read-batch・受信箱の一括判定で、掲示板の元の照会は件数に比例しない（1件と20件で SQL 本数が同じ）",
+      "tests": [
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.QueryCount.guardの一括判定は件数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.QueryCount.readBatchは件数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.QueryCount.受信箱の一覧取得は件数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT.QueryCount.受信箱の一覧取得はチーム所属でも件数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "AnnouncementSourcePublicationGuardBulletinThreadTest.table_batchOnce",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardBulletinThreadTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-12",
+      "description": "構造: 公開条件の判定は掲示板側の Service 経由で問い、お知らせ側に掲示板の Repository への新しい直接依存を足さない（既存の凍結分は対象外）。Guard は @Transactional の内側から呼ばず、ピン上限の集計は取引内から呼んでも D-3T が緑",
+      "tests": [
+        {
+          "name": "CrossDomainRepositoryDependencyArchTest.classes_should_not_depend_on_other_domain_repositories",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/CrossDomainRepositoryDependencyArchTest.java"
+        },
+        {
+          "name": "CrossDomainTransactionalTransitiveArchTest.transactional_entries_should_not_reach_other_domain_repositories",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/CrossDomainTransactionalTransitiveArchTest.java"
+        },
+        {
+          "name": "AnnouncementSourcePublicationGuardBulletinThreadTest.table_batchOnce",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuardBulletinThreadTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1138-13",
+      "description": "文書: F02.6 §5.3・§6・is_pinned の上限の定義（有効なピン）、AnnouncementFeedEntity・AnnouncementFeedQueryRepository・Guard の Javadoc を実装と同期する",
+      "tests": [
+        {
+          "name": "F02.6 の is_pinned・N9・削除連動の記述",
+          "evidence": "docs/features/F02.6_announcement_widget.md"
+        },
+        {
+          "name": "isPinned の Javadoc",
+          "evidence": "backend/src/main/java/com/mannschaft/app/social/announcement/AnnouncementFeedEntity.java"
+        },
+        {
+          "name": "SOURCE_PUBLISHED_CONDITION と countEffectivePinned の Javadoc",
+          "evidence": "backend/src/main/java/com/mannschaft/app/social/announcement/AnnouncementFeedQueryRepository.java"
+        },
+        {
+          "name": "Guard の Javadoc",
+          "evidence": "backend/src/main/java/com/mannschaft/app/social/announcement/AnnouncementSourcePublicationGuard.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53036716393,
+      "note": "PR #7077 head f0494627: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 53036716437,
+      "note": "PR #7077 head f0494627: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 53036716386,
+      "note": "PR #7077 head f0494627: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 53036716342,
+      "note": "PR #7077 head f0494627: Task-List PR Gate (trigger) success"
+    },
+    {
+      "runId": 53036716397,
+      "note": "PR #7077 head f0494627: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 53036716371,
+      "note": "PR #7077 head f0494627: PR 軽量検査 success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7077"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-1138-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-1138-exploratory.md"
+    }
+  },
+  "regressions": []
+}

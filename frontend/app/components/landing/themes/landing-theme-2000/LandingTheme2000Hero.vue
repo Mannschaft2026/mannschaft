@@ -6,7 +6,7 @@ const { t } = useI18n()
 <template>
   <section class="glass-window hero-window" aria-labelledby="hero2000-heading">
     <div class="window-titlebar">
-      <span class="titlebar-title">Mannschaft — チームの力を最大化するプラットフォーム</span>
+      <span class="titlebar-title">{{ t('landing.era_themes.y2000.hero_window_title') }}</span>
       <span class="titlebar-close" aria-hidden="true">●</span>
     </div>
     <div class="window-body hero-body">

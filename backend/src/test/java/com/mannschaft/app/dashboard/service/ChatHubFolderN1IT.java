@@ -5,6 +5,8 @@ import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
+import com.mannschaft.app.contact.entity.ContactRequestEntity;
+import com.mannschaft.app.contact.repository.ContactRequestRepository;
 import com.mannschaft.app.dashboard.FolderItemType;
 import com.mannschaft.app.dashboard.dto.ChatFolderResponse;
 import com.mannschaft.app.dashboard.dto.ChatHubResponse;
@@ -55,6 +57,8 @@ class ChatHubFolderN1IT extends AbstractMySqlIntegrationTest {
     private ChatContactFolderRepository folderRepository;
     @Autowired
     private ChatContactFolderItemRepository folderItemRepository;
+    @Autowired
+    private ContactRequestRepository contactRequestRepository;
     @PersistenceContext
     private EntityManager em;
 
@@ -95,6 +99,13 @@ class ChatHubFolderN1IT extends AbstractMySqlIntegrationTest {
                 .folderId(folderId).itemType(type).itemId(itemId).customName(customName).build());
     }
 
+    /** CMP-261231-2005: 連絡先は関係のある相手だけが対象なので、申請が承認済みの正当な連絡先として入れる。 */
+    private void contactItem(Long ownerId, Long folderId, Long contactId, String customName) {
+        contactRequestRepository.save(ContactRequestEntity.builder()
+                .requesterId(ownerId).targetId(contactId).status("ACCEPTED").build());
+        folderItem(folderId, FolderItemType.CONTACT, contactId, customName);
+    }
+
     private <T> T measure(Statistics s, long[] out, int idx, Supplier<T> call) {
         em.clear();
         s.clear();
@@ -111,7 +122,7 @@ class ChatHubFolderN1IT extends AbstractMySqlIntegrationTest {
         Long sp = seed.user("hub-sp");
         dm(small, sp, base);
         ChatContactFolderEntity sf = folder(small, "sf", 0);
-        folderItem(sf.getId(), FolderItemType.CONTACT, sp, null);
+        contactItem(small, sf.getId(), sp, null);
         // CMP-261124-0159: チームチャンネルの親チーム上限の判定（チーム数に比例しない一括判定）は、チームチャンネルを持つときだけ
         // 撃たれる。比較の前提を揃えるため small にもチームチャンネルを 1 本置く（本テストの関心は DM 数・フォルダ数への依存）。
         Long smallTeam = seed.team("N1-hub-team-small", null);
@@ -139,8 +150,8 @@ class ChatHubFolderN1IT extends AbstractMySqlIntegrationTest {
         member(tc.getId(), large, base, 3);
         for (int f = 0; f < 3; f++) {
             ChatContactFolderEntity folder = folder(large, "lf" + f, f);
-            folderItem(folder.getId(), FolderItemType.CONTACT, partners.get(f), f == 1 ? "custom" : null);
-            folderItem(folder.getId(), FolderItemType.CONTACT, f == 0 ? g1 : seed.user("hub-c" + f), null);
+            contactItem(large, folder.getId(), partners.get(f), f == 1 ? "custom" : null);
+            contactItem(large, folder.getId(), f == 0 ? g1 : seed.user("hub-c" + f), null);
             folderItem(folder.getId(), FolderItemType.DM_CHANNEL, dmIds.get(f), null);
         }
         seed.flushAndClear();
@@ -189,13 +200,13 @@ class ChatHubFolderN1IT extends AbstractMySqlIntegrationTest {
     void foldersSqlCountIndependentOfFolderCount() {
         Long small = seed.user("fd-small");
         ChatContactFolderEntity sf = folder(small, "only", 0);
-        folderItem(sf.getId(), FolderItemType.CONTACT, 1L, null);
+        contactItem(small, sf.getId(), seed.user("fd-c"), null);
 
         Long large = seed.user("fd-large");
         for (int f = 0; f < 5; f++) {
             ChatContactFolderEntity folder = folder(large, "f" + f, f);
             for (int i = 0; i < f; i++) {
-                folderItem(folder.getId(), FolderItemType.CONTACT, 1000L + f * 10 + i, null);
+                contactItem(large, folder.getId(), seed.user("fd-c" + f + i), null);
             }
         }
         seed.flushAndClear();
