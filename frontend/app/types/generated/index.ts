@@ -10193,7 +10193,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレート作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         post: operations["createForTeam_2"];
         delete?: never;
@@ -10247,7 +10247,10 @@ export interface paths {
         /** チーム募集枠一覧 */
         get: operations["list_19"];
         put?: never;
-        /** チーム募集枠作成 (DRAFT で作成) */
+        /**
+         * チーム募集枠作成 (DRAFT で作成)
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
+         */
         post: operations["create_16"];
         delete?: never;
         options?: never;
@@ -10266,7 +10269,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレートから募集枠作成
-         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForTeam"];
         delete?: never;
@@ -16477,7 +16480,7 @@ export interface paths {
         put?: never;
         /**
          * 募集テンプレート論理削除（アーカイブ）
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         post: operations["archiveTemplate"];
         delete?: never;
@@ -19653,7 +19656,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレート作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         post: operations["createForOrg_2"];
         delete?: never;
@@ -19672,7 +19675,10 @@ export interface paths {
         /** 組織募集枠一覧 */
         get: operations["list_60"];
         put?: never;
-        /** 組織募集枠作成 (DRAFT で作成) */
+        /**
+         * 組織募集枠作成 (DRAFT で作成)
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
+         */
         post: operations["create_59"];
         delete?: never;
         options?: never;
@@ -19691,7 +19697,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレートから募集枠作成
-         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForOrg"];
         delete?: never;
@@ -30799,7 +30805,7 @@ export interface paths {
         head?: never;
         /**
          * 募集テンプレート編集
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         patch: operations["updateTemplate_15"];
         trace?: never;
@@ -54546,6 +54552,8 @@ export interface components {
             includeDiffFromPrevious?: boolean;
             includePolls?: boolean;
             includeReactions?: boolean;
+            /** @description 自動生成の ON/OFF。省略・null は、更新では現状維持、新規作成では true */
+            isEnabled?: boolean | null;
             language?: string;
             /** Format: int32 */
             maxPostsPerDigest?: number;
@@ -83149,6 +83157,7 @@ export interface components {
             canCreateVoteSession?: boolean;
             canGrantAdminOnlyPermissions?: boolean;
             canManageConfirmable?: boolean;
+            canManageRecruitments?: boolean;
             canManageReservations?: boolean;
             permissions?: string[];
             roleName?: string;

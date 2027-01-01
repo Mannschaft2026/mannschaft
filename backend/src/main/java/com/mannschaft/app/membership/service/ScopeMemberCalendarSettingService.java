@@ -4,6 +4,7 @@ import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.membership.MembershipErrorCode;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.membership.dto.MemberCalendarColorResponse;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
 import com.mannschaft.app.membership.entity.ScopeMemberCalendarSettingEntity;
 import com.mannschaft.app.membership.query.MemberQueryDispatcher;
 import com.mannschaft.app.membership.repository.ScopeMemberCalendarSettingRepository;
@@ -27,24 +28,19 @@ public class ScopeMemberCalendarSettingService {
 
     private final ScopeMemberCalendarSettingRepository repository;
     private final MemberQueryDispatcher memberQueryDispatcher;
+    private final ScopeMemberCalendarSettingWriter writer;
 
-    @Transactional
-    public MemberCalendarColorResponse override(ScopeType scopeType, Long scopeId, Long userId, String color) {
+    public MemberCalendarColorResponse override(ExpectedGeneration scope, Long userId, String color) {
         String normalizedColor = normalizePaletteColor(color);
-        assertActiveMember(scopeType, scopeId, userId);
-        var setting = repository.findByScopeTypeAndScopeIdAndUserId(scopeType, scopeId, userId)
-                .orElseGet(() -> ScopeMemberCalendarSettingEntity.builder()
-                        .scopeType(scopeType).scopeId(scopeId).userId(userId).calendarColor(normalizedColor).build());
-        setting.updateCalendarColor(normalizedColor);
-        repository.save(setting);
-        return new MemberCalendarColorResponse(userId, normalizedColor, true);
+        ScopeType scopeType = ScopeType.valueOf(scope.kind().name());
+        assertActiveMember(scopeType, scope.id(), userId);
+        return writer.override(scope, scopeType, userId, normalizedColor);
     }
 
-    @Transactional
-    public MemberCalendarColorResponse reset(ScopeType scopeType, Long scopeId, Long userId) {
-        assertActiveMember(scopeType, scopeId, userId);
-        repository.deleteByScopeTypeAndScopeIdAndUserId(scopeType, scopeId, userId);
-        return new MemberCalendarColorResponse(userId, fallback(scopeType, scopeId, userId), false);
+    public MemberCalendarColorResponse reset(ExpectedGeneration scope, Long userId) {
+        ScopeType scopeType = ScopeType.valueOf(scope.kind().name());
+        assertActiveMember(scopeType, scope.id(), userId);
+        return writer.reset(scope, scopeType, userId);
     }
 
     public static String fallback(ScopeType scopeType, Long scopeId, Long userId) {
