@@ -6,7 +6,6 @@ import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
-import com.mannschaft.app.bulletin.service.SurveyBulletinThreadService;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.entity.SurveyQuestionEntity;
 import com.mannschaft.app.survey.repository.SurveyQuestionRepository;
@@ -32,7 +31,6 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
-import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -67,7 +65,6 @@ class SurveyScopeLifecycleContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private SurveyRepository surveys;
     @Autowired private SurveyQuestionRepository questions;
     // 掲示板リスナーの別トランザクションは本試験の対象外。アンケート・認可・親削除は実Beanを使う。
-    @MockitoBean private SurveyBulletinThreadService surveyThreads;
     @PersistenceContext private EntityManager em;
 
     private enum Operation {
@@ -240,6 +237,14 @@ class SurveyScopeLifecycleContractIT extends AbstractMySqlIntegrationTest {
 
     private void cleanup(Fixture fixture) {
         try {
+            if (fixture.surveyId() == null && jdbc.queryForObject(
+                    "SELECT COUNT(*) FROM surveys WHERE scope_type = ? AND scope_id = ?",
+                    Long.class, fixture.scope().name(), fixture.id()) > 0) {
+                await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(jdbc.queryForObject("""
+                        SELECT COUNT(*) FROM bulletin_threads b JOIN surveys s ON b.source_id = s.id
+                        WHERE b.source_type = 'SURVEY' AND s.scope_type = ? AND s.scope_id = ?
+                        """, Long.class, fixture.scope().name(), fixture.id())).isEqualTo(1L));
+            }
             if (deletedParents(fixture) > 0) {
                 await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(jdbc.queryForObject(
                         "SELECT COUNT(*) FROM audit_logs WHERE " + fixture.parentColumn() + " = ? AND event_type = ?",
@@ -247,6 +252,10 @@ class SurveyScopeLifecycleContractIT extends AbstractMySqlIntegrationTest {
             }
         } finally {
             new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+                jdbc.update("""
+                        DELETE FROM bulletin_threads WHERE source_type = 'SURVEY'
+                        AND source_id IN (SELECT id FROM surveys WHERE scope_type = ? AND scope_id = ?)
+                        """, fixture.scope().name(), fixture.id());
                 jdbc.update("DELETE FROM survey_questions WHERE survey_id IN "
                                 + "(SELECT id FROM surveys WHERE scope_type = ? AND scope_id = ?)",
                         fixture.scope().name(), fixture.id());
