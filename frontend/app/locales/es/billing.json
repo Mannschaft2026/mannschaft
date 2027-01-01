@@ -501,6 +501,38 @@
       "generic": "No se pudo completar la operación. Inténtelo de nuevo más tarde"
     },
     "priceRevisions": {
+      "labels": {
+        "productKind": {
+          "PLAN": "Plan",
+          "ADDON": "Complemento"
+        },
+        "productKey": {
+          "FREE": "Gratis",
+          "BASIC": "Básico",
+          "FULL": "Completo"
+        },
+        "scopeKind": {
+          "USER": "Individual",
+          "TEAM": "Equipo",
+          "ORG": "Organización"
+        },
+        "taxBehavior": {
+          "EXCLUSIVE": "Sin impuestos",
+          "INCLUSIVE": "Con impuestos"
+        },
+        "status": {
+          "DRAFT": "Borrador",
+          "PROVISIONING": "Preparando precios",
+          "PROVISION_FAILED": "Error al preparar precios",
+          "READY": "Listo",
+          "SCHEDULED": "Programado",
+          "ACTIVE": "Activo",
+          "RETIRED": "Retirado",
+          "CANCELLED": "Cancelado"
+        }
+      },
+      "taxBehaviorHelp": "Introduzca el importe sin impuestos o con impuestos, según la opción seleccionada.",
+      "productKeyFallback": "Clave del producto: {key}",
       "todoPriceNotFound": "No se encontró un precio de Stripe coincidente. Compruebe el producto y el precio y vuelva a intentar la preparación aquí.",
       "todoAttributeMismatch": "Los datos del precio de Stripe no coinciden. Compruebe importe, moneda, impuestos y período de facturación; prepare el precio correcto y vuelva a intentarlo.",
       "createTitle": "Crear revisión de precios",
@@ -526,12 +558,12 @@
       "retryProvisionAction": "Reintentar Provision",
       "reconcileProvisionAction": "Conciliar Provision",
       "activateAction": "Activar",
-      "createSuccess": "Revisión de precios creada (DRAFT)",
+      "createSuccess": "Borrador de revisión de precios creado",
       "provisionSuccess": "Provision ejecutado",
       "retryProvisionSuccess": "Provision reintentado",
       "reconcileProvisionSuccess": "Provision conciliado",
       "activateSuccess": "Revisión de precios aplicada",
-      "confirmActivate": "¿Aplicar esta revisión de precios? (Solo es posible cuando todos los tramos están en READY)",
+      "confirmActivate": "¿Aplicar esta revisión de precios? (Solo si todos los tramos están listos)",
       "cancelAction": "Cancelar revisión",
       "confirmCancel": "¿Cancelar esta revisión de precios? No se puede deshacer (los precios ya creados en Stripe se mantienen).",
       "cancelSuccess": "Se canceló la revisión de precios",
@@ -556,7 +588,7 @@
       "attemptCount": "Intentos",
       "provisionErrorLabel": "Detalle del error",
       "backToList": "Volver a la lista",
-      "activateDisabledReason": "Activate no se puede ejecutar hasta que todos los tramos estén en READY",
+      "activateDisabledReason": "No se puede aplicar hasta que todos los tramos estén listos",
       "notice": {
         "nextCycle": "Los contratos existentes mantienen su precio actual hasta el siguiente ciclo de facturación (no cambia de inmediato)",
         "noSaleOnPartialFailure": "Mientras falle el aprovisionamiento de algún tramo, no se pueden hacer nuevas ventas ni cambios de plan a ese precio"

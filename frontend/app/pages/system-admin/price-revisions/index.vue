@@ -34,7 +34,7 @@ import type {
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 
-const { t } = useI18n()
+const { t, te } = useI18n()
 const authStore = useAuthStore()
 const billingApi = useBillingApi()
 const notification = useNotification()
@@ -75,6 +75,25 @@ const isAllowed = computed(() => authStore.isSystemAdmin)
 const STATUS_OPTIONS: PriceRevisionStatus[] = [
   'DRAFT', 'PROVISIONING', 'PROVISION_FAILED', 'READY', 'SCHEDULED', 'ACTIVE', 'RETIRED', 'CANCELLED',
 ]
+
+// 表示ラベルのみを変換する。選択値・API パラメータには内部値を維持する。
+const statusLabel = (value: string) => t(`billing.priceRevisions.labels.status.${value}`)
+const productKindLabel = (value: string) => t(`billing.priceRevisions.labels.productKind.${value}`)
+const scopeKindLabel = (value: string) => t(`billing.priceRevisions.labels.scopeKind.${value}`)
+const taxBehaviorLabel = (value: string) => t(`billing.priceRevisions.labels.taxBehavior.${value}`)
+
+function productKeyLabel(kind: PriceRevisionProductKind, key: string): string {
+  if (kind === 'PLAN' && ['FREE', 'BASIC', 'FULL'].includes(key)) {
+    return t(`billing.priceRevisions.labels.productKey.${key}`)
+  }
+  const catalogNameKey = kind === 'ADDON'
+    ? features.value.find(feature => feature.featureKey === key)?.displayNameKey
+    : plans.value.find(plan => plan.planKey === key)?.displayNameKey
+  // 一覧はカタログ未取得でも既知の機能辞書を利用できる。
+  const dictionaryKey = kind === 'ADDON' ? `billing.features.${key.replaceAll('.', '_')}.name` : ''
+  const translationKey = [catalogNameKey, dictionaryKey].find(candidate => candidate && te?.(candidate))
+  return translationKey ? t(translationKey) : t('billing.priceRevisions.productKeyFallback', { key })
+}
 
 // ============================================================
 // 一覧・検索・ページング
@@ -503,6 +522,7 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
             id="pr-filter-status"
             v-model="filterStatus"
             :options="STATUS_OPTIONS"
+            :option-label="statusLabel"
             show-clear
             class="w-48"
             aria-label="status-filter"
@@ -533,8 +553,8 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
           @click="goToDetail(row)"
         >
           <div class="flex items-center justify-between">
-            <span class="font-medium">{{ row.productKey }}</span>
-            <Tag :value="row.status" :severity="statusSeverity(row.status)" />
+            <span class="font-medium">{{ productKeyLabel(row.productKind, row.productKey) }}</span>
+            <Tag :value="statusLabel(row.status)" :severity="statusSeverity(row.status)" />
           </div>
           <p class="mt-1 text-xs text-surface-500">{{ formatDateTime(row.effectiveFrom) }}</p>
         </button>
@@ -555,11 +575,19 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
             <p class="text-sm">{{ t('billing.priceRevisions.noData') }}</p>
           </div>
         </template>
-        <Column :header="t('billing.priceRevisions.productKey')" field="productKey" />
-        <Column :header="t('billing.priceRevisions.scopeKind')" field="scopeKind" />
+        <Column :header="t('billing.priceRevisions.productKey')">
+          <template #body="{ data: row }: { data: PriceRevisionSummaryResponse }">
+            {{ productKeyLabel(row.productKind, row.productKey) }}
+          </template>
+        </Column>
+        <Column :header="t('billing.priceRevisions.scopeKind')">
+          <template #body="{ data: row }: { data: PriceRevisionSummaryResponse }">
+            {{ scopeKindLabel(row.scopeKind) }}
+          </template>
+        </Column>
         <Column :header="t('billing.priceRevisions.status')">
           <template #body="{ data: row }: { data: PriceRevisionSummaryResponse }">
-            <Tag :value="row.status" :severity="statusSeverity(row.status)" />
+            <Tag :value="statusLabel(row.status)" :severity="statusSeverity(row.status)" />
           </template>
         </Column>
         <Column :header="t('billing.priceRevisions.effectiveFrom')">
@@ -598,7 +626,7 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
       <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
         <div>
           <label class="mb-1 block text-xs" for="pr-product-kind">{{ t('billing.priceRevisions.productKind') }}</label>
-          <Dropdown id="pr-product-kind" v-model="form.productKind" :options="['PLAN', 'ADDON']" class="w-full" aria-label="product-kind" />
+          <Dropdown id="pr-product-kind" v-model="form.productKind" :options="['PLAN', 'ADDON']" :option-label="productKindLabel" class="w-full" aria-label="product-kind" />
         </div>
         <div>
           <label class="mb-1 block text-xs" for="pr-product-key">{{ t('billing.priceRevisions.productKey') }}</label>
@@ -606,6 +634,7 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
             id="pr-product-key"
             v-model="form.productKey"
             :options="productKeyOptions"
+            :option-label="(key: string) => productKeyLabel(form.productKind, key)"
             :placeholder="t('billing.priceRevisions.selectProductKey')"
             :loading="createOptionsLoading"
             :empty-message="t('billing.priceRevisions.noProductOptions')"
@@ -615,7 +644,7 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
         </div>
         <div>
           <label class="mb-1 block text-xs" for="pr-scope-kind">{{ t('billing.priceRevisions.scopeKind') }}</label>
-          <Dropdown id="pr-scope-kind" v-model="form.scopeKind" :options="['USER', 'TEAM', 'ORG']" class="w-full" aria-label="scope-kind" />
+          <Dropdown id="pr-scope-kind" v-model="form.scopeKind" :options="['USER', 'TEAM', 'ORG']" :option-label="scopeKindLabel" class="w-full" aria-label="scope-kind" />
         </div>
         <div>
           <label class="mb-1 block text-xs" for="pr-effective-from">{{ t('billing.priceRevisions.effectiveFrom') }}</label>
@@ -634,10 +663,12 @@ async function deactivateTaxCode(row: BillingTaxCodeResponse) {
             id="pr-tax-mode"
             v-model="taxMode"
             :options="['EXCLUSIVE', 'INCLUSIVE']"
+            :option-label="taxBehaviorLabel"
             :placeholder="t('billing.priceRevisions.taxBehavior')"
             class="w-full"
             aria-label="tax-mode"
           />
+          <p class="mt-1 text-xs text-surface-500">{{ t('billing.priceRevisions.taxBehaviorHelp') }}</p>
         </div>
         <div>
           <label class="mb-1 block text-xs" for="pr-input-amount">{{ t('billing.priceRevisions.inputAmount') }}</label>
