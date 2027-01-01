@@ -54,7 +54,7 @@ test.afterAll(async () => {
 test('別会員が未読投稿を削除すると、パネル未開封の一覧バッジが1件から消える', async ({ browser }, testInfo) => {
   for (const label of ['UnreadOwner', 'UnreadSender', 'UnreadViewer']) actors.push(await createActor(label))
   const [owner, sender, viewer] = actors as [Actor, Actor, Actor]
-  team = await createTeam(owner, `未読削除専用 ${RUN}`, 'PRIVATE', ledger)
+  team = await createTeam(owner, `未読削除専用 ${RUN}`, 'MEMBERS_AND_ABOVE', ledger)
   for (const member of [sender, viewer]) await joinAsMember('teams', owner, team.slug, member)
   const created = await must(owner, 'POST', '/api/v1/chat/channels', {
     channelType: 'TEAM_PUBLIC', teamId: team.numericId, name: `未読削除 ${RUN}`, memberUserIds: [sender.id, viewer.id],
