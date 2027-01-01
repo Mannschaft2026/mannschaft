@@ -2,6 +2,8 @@ package com.mannschaft.app.chat.service;
 
 import com.mannschaft.app.chat.event.ChatUnreadInvalidatedEvent;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
+import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -37,6 +39,8 @@ public class ChatUnreadNotificationListener {
     /** rollbackした削除を表示へ反映させない。既存本文イベントも成功commit後に送る。 */
     @org.springframework.scheduling.annotation.Async("event-pool")
     @TransactionalEventListener
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "削除成功commit後の本文イベント配送。対応するgate_keyと個別停止手段がなく、削除確定を表示へ反映するため常時実行する")
     public void onMessageDeleted(com.mannschaft.app.chat.event.ChatMessageDeletedEvent event) {
         outsideTransaction.executeWithoutResult(status -> messagePublisher.publishDeleted(
                 event.channelId(), event.messageId(), event.deletedAt()));
@@ -45,6 +49,8 @@ public class ChatUnreadNotificationListener {
     /** 元のcommit済みTXを中断し、現在の参加・スコープ資格で一括再認可する。 */
     @org.springframework.scheduling.annotation.Async("event-pool")
     @TransactionalEventListener
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "投稿・削除・既読の成功commit後の未読再取得通知。対応するgate_keyと個別停止手段がなく、表示の収束に必要なため常時実行する")
     public void onUnreadInvalidated(ChatUnreadInvalidatedEvent event) {
         outsideTransaction.executeWithoutResult(status -> {
             if (event.userId() != null) {
