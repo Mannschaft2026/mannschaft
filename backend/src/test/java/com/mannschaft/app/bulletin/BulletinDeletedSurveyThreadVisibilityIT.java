@@ -15,12 +15,14 @@ import com.mannschaft.app.dashboard.service.ScopeWidgetSummaryService;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.survey.SurveyStatus;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import com.mannschaft.app.survey.repository.SurveyRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -30,10 +32,14 @@ import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMock
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
@@ -77,6 +83,7 @@ class BulletinDeletedSurveyThreadVisibilityIT extends AbstractMySqlIntegrationTe
     @Autowired private SurveyBulletinThreadService surveyBulletinThreadService;
     @Autowired private ScopeWidgetSummaryService widgetSummaryService;
     @Autowired private ContentVisibilityChecker visibilityChecker;
+    @Autowired private PlatformTransactionManager transactionManager;
     @PersistenceContext private EntityManager em;
 
     private ScopeType scope;
@@ -102,8 +109,11 @@ class BulletinDeletedSurveyThreadVisibilityIT extends AbstractMySqlIntegrationTe
         String key = UUID.randomUUID().toString().substring(0, 8);
         slug = "buldel-" + key;
         boolean team = scope == ScopeType.TEAM;
-        scopeId = team ? TeamOrgFixtureHelper.insertTeam(em, "BULDEL チーム", slug)
-                : TeamOrgFixtureHelper.insertOrganization(em, "BULDEL 組織", slug);
+        var fixtureTransaction = new TransactionTemplate(transactionManager);
+        fixtureTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        scopeId = fixtureTransaction.execute(status -> team
+                ? TeamOrgFixtureHelper.insertTeam(em, "BULDEL チーム", slug)
+                : TeamOrgFixtureHelper.insertOrganization(em, "BULDEL 組織", slug));
         base = (team ? "/api/v1/teams/" : "/api/v1/organizations/") + scopeId;
         authorId = insertUser("buldel-author-" + key + "@example.com");
         memberId = insertUser("buldel-member-" + key + "@example.com");
@@ -247,6 +257,23 @@ class BulletinDeletedSurveyThreadVisibilityIT extends AbstractMySqlIntegrationTe
                     .containsExactlyInAnyOrder(plainThreadId, keptThreadId);
             assertSameAsAbsent(u, id -> get(base + "/bulletin/threads/" + id), lateThreadId);
         }
+    }
+
+    @AfterEach
+    void removeCommittedScope() {
+        if (scopeId == null) {
+            return;
+        }
+        if (TestTransaction.isActive()) {
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, scope.name(), scopeId);
+            String table = scope == ScopeType.TEAM ? "teams" : "organizations";
+            em.createNativeQuery("DELETE FROM " + table + " WHERE id = :id AND slug = :slug")
+                    .setParameter("id", scopeId).setParameter("slug", slug).executeUpdate();
+        });
     }
 
     // ─── ヘルパー ───

@@ -501,6 +501,9 @@ class BulletinControllerTest {
         private BulletinReplyService replyService;
 
         @Mock
+        private com.mannschaft.app.bulletin.service.BulletinReplyWriteFacade replyWrites;
+
+        @Mock
         private com.mannschaft.app.bulletin.service.BulletinReplyWritePrecheck replyPrecheck;
 
         @Spy

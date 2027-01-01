@@ -9,11 +9,14 @@ import com.mannschaft.app.bulletin.dto.ReplyResponse;
 import com.mannschaft.app.bulletin.dto.UpdateReplyRequest;
 import com.mannschaft.app.bulletin.entity.BulletinReplyEntity;
 import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
+import com.mannschaft.app.bulletin.event.BulletinReplyRemovedByModeratorEvent;
 import com.mannschaft.app.bulletin.repository.BulletinReplyRepository;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.tournament.ContactSpaceScopeType;
 import com.mannschaft.app.tournament.service.TournamentContactAccessService;
 import com.mannschaft.app.village.entity.enums.VillageSubjectType;
@@ -24,6 +27,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -59,6 +63,7 @@ public class BulletinReplyService {
 
     private final TournamentContactAccessService tournamentContactAccessService;
     private final BulletinAttachmentService attachmentService;
+    private final DomainEventPublisher domainEventPublisher;
 
     /**
      * スレッドの返信一覧をページング取得する（トップレベルのみ）。所属メンバーのみ。
@@ -94,42 +99,7 @@ public class BulletinReplyService {
         accessGuard.checkMembershipForWrite(userId, scopeType, scopeId);
         BulletinThreadEntity thread = threadService.findThreadOrThrow(scopeType, scopeId, threadId);
 
-        if (!thread.isWritable()) {
-            throw new BusinessException(
-                    thread.getIsLocked() ? BulletinErrorCode.THREAD_LOCKED : BulletinErrorCode.THREAD_ARCHIVED);
-        }
-
-        // 親返信の存在確認 + ネスト深さ算出（設計書 §5: 親 depth + 1。スレッド直下は 0）
-        int depth = 0;
-        if (request.getParentId() != null) {
-            BulletinReplyEntity parent = replyRepository.findByIdAndThreadId(request.getParentId(), threadId)
-                    .orElseThrow(() -> new BusinessException(BulletinErrorCode.PARENT_REPLY_MISMATCH));
-            int parentDepth = parent.getDepth() != null ? parent.getDepth() : 0;
-            depth = parentDepth + 1;
-            // 最大5階層（depth 0〜4）。6階層目（depth 5）は 400 で弾く
-            if (depth > MAX_REPLY_DEPTH) {
-                throw new BusinessException(BulletinErrorCode.REPLY_DEPTH_EXCEEDED);
-            }
-            parent.incrementReplyCount();
-            replyRepository.save(parent);
-        }
-
-        BulletinReplyEntity entity = BulletinReplyEntity.builder()
-                .threadId(threadId)
-                .parentId(request.getParentId())
-                .depth(depth)
-                .authorId(userId)
-                .body(request.getBody())
-                .build();
-
-        BulletinReplyEntity saved = replyRepository.save(entity);
-
-        // スレッドの返信カウントを更新
-        thread.incrementReplyCount();
-        threadRepository.save(thread);
-
-        log.info("返信作成: threadId={}, replyId={}", threadId, saved.getId());
-        return bulletinMapper.toReplyResponse(saved);
+        return saveReplyTo(thread, threadId, request.getParentId(), userId, request.getBody());
     }
 
     /**
@@ -147,6 +117,11 @@ public class BulletinReplyService {
     public ReplyResponse updateReply(ScopeType scopeType, Long scopeId, Long threadId, Long replyId, Long userId, UpdateReplyRequest request) {
         accessGuard.checkScopeContentAccess(userId, scopeType, scopeId);
         BulletinThreadEntity thread = threadService.findThreadOrThrow(scopeType, scopeId, threadId);
+        return updateReplyOnThread(thread, threadId, replyId, userId, request.getBody());
+    }
+
+    private ReplyResponse updateReplyOnThread(BulletinThreadEntity thread, Long threadId, Long replyId,
+            Long userId, String body) {
         BulletinReplyEntity entity = findReplyOrThrow(threadId, replyId);
 
         // 返信更新は投稿者本人のみ
@@ -159,7 +134,7 @@ public class BulletinReplyService {
             throw new BusinessException(BulletinErrorCode.THREAD_LOCKED);
         }
 
-        entity.updateBody(request.getBody());
+        entity.updateBody(body);
         BulletinReplyEntity saved = replyRepository.save(entity);
         log.info("返信更新: replyId={}", replyId);
         return bulletinMapper.toReplyResponse(saved);
@@ -185,6 +160,33 @@ public class BulletinReplyService {
             accessGuard.requireManageContent(userId, scopeType, scopeId);
         }
 
+        removeReply(thread, entity);
+        log.info("返信削除: replyId={}, by={}", replyId, userId);
+        if (!isOwner) {
+            recordReplyDeletionAudit(scopeType, scopeId, userId, entity.getAuthorId(), replyId);
+        }
+    }
+
+    /** 認可と親の共通行取得を終えた書き込み取引で、返信と添付 ACL を同時に削除する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    void deleteWithScopeLock(ScopeType scopeType, Long scopeId, Long threadId, Long replyId, Long userId,
+            boolean authorizedAsOwner) {
+        BulletinThreadEntity thread = findScopedThreadForWrite(scopeType, scopeId, threadId);
+        BulletinReplyEntity reply = findReplyOrThrow(threadId, replyId);
+        boolean isOwner = userId.equals(reply.getAuthorId());
+        if (authorizedAsOwner && !isOwner) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+
+        removeReply(thread, reply);
+        log.info("返信削除: replyId={}, by={}", replyId, userId);
+        if (!isOwner) {
+            domainEventPublisher.publish(new BulletinReplyRemovedByModeratorEvent(
+                    scopeType, scopeId, replyId, userId, reply.getAuthorId()));
+        }
+    }
+
+    private void removeReply(BulletinThreadEntity thread, BulletinReplyEntity entity) {
         entity.softDelete();
         replyRepository.save(entity);
         attachmentService.releaseAttachments(TargetType.REPLY, entity.getId());
@@ -200,13 +202,6 @@ public class BulletinReplyService {
         // スレッドの返信カウントをデクリメント
         thread.decrementReplyCount();
         threadRepository.save(thread);
-
-        log.info("返信削除: replyId={}, by={}", replyId, userId);
-
-        // 他者コンテンツの削除のみ監査ログを記録（本人削除は記録不要）
-        if (!isOwner) {
-            recordReplyDeletionAudit(scopeType, scopeId, userId, entity.getAuthorId(), replyId);
-        }
     }
 
     /**
@@ -216,9 +211,7 @@ public class BulletinReplyService {
                                           Long actorUserId, Long ownerUserId, Long replyId) {
         Long teamId = scopeType == ScopeType.TEAM ? scopeId : null;
         Long organizationId = scopeType == ScopeType.ORGANIZATION ? scopeId : null;
-        String metadata = String.format(
-                "{\"source\":\"BULLETIN\",\"resource_id\":%d,\"owner_user_id\":%s,\"scope_type\":\"%s\",\"scope_id\":%d}",
-                replyId, ownerUserId, scopeType.name(), scopeId);
+        String metadata = BulletinReplyRemovedByModeratorEvent.auditMetadata(scopeType, scopeId, replyId, ownerUserId);
         auditLogService.record(AuditEventType.BULLETIN_REPLY_DELETED.name(), actorUserId, ownerUserId,
                 teamId, organizationId, null, null, null, metadata);
     }
@@ -278,7 +271,7 @@ public class BulletinReplyService {
             // F08.7.1: 大会/ディビジョン連絡への投稿は canPost（チーム代表/副代表 or 主催組織 ADMIN）に委譲する。
             tournamentContactAccessService.checkPost(
                     toContactScope(thread.getScopeType()), thread.getScopeId(), userId);
-            return saveReplyTo(thread, parentId, userId, body);
+            return saveReplyTo(thread, threadId, parentId, userId, body);
         }
         if (thread.getScopeType() != ScopeType.VILLAGE) {
             return createReply(thread.getScopeType(), thread.getScopeId(), threadId, userId,
@@ -468,18 +461,38 @@ public class BulletinReplyService {
                 : ContactSpaceScopeType.TOURNAMENT_DIVISION;
     }
 
+    /** 親スコープの書き込みロックを取得済みの API 経路が使用する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    ReplyResponse createWithScopeLock(ScopeType type, Long scopeId, Long threadId, Long parentId, Long userId,
+            String body) {
+        return saveReplyTo(findScopedThreadForWrite(type, scopeId, threadId), threadId, parentId, userId, body);
+    }
+
+    /** 親スコープの書き込みロックを取得済みの API 経路が使用する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    ReplyResponse updateWithScopeLock(ScopeType type, Long scopeId, Long threadId, Long replyId, Long userId,
+            String body) {
+        return updateReplyOnThread(findScopedThreadForWrite(type, scopeId, threadId), threadId, replyId, userId, body);
+    }
+
+    private BulletinThreadEntity findScopedThreadForWrite(ScopeType type, Long scopeId, Long threadId) {
+        return threadRepository.findByIdAndScopeTypeAndScopeId(threadId, type, scopeId)
+                .orElseThrow(() -> new BusinessException(BulletinErrorCode.THREAD_NOT_FOUND));
+    }
+
     /**
-     * 認可済みの大会連絡スレッドへ返信を保存する（ロック/アーカイブ・ネスト深さ検証を共通化）。
-     * 認可（canPost）は呼び出し側で済ませること。
+     * 認可済みのスレッドへ返信を保存する（ロック/アーカイブ・ネスト深さ検証を共通化）。
+     * 投稿認可は呼び出し側で済ませること。
      */
-    private ReplyResponse saveReplyTo(BulletinThreadEntity thread, Long parentId, Long userId, String body) {
+    private ReplyResponse saveReplyTo(BulletinThreadEntity thread, Long threadId, Long parentId, Long userId,
+            String body) {
         if (!thread.isWritable()) {
             throw new BusinessException(
                     thread.getIsLocked() ? BulletinErrorCode.THREAD_LOCKED : BulletinErrorCode.THREAD_ARCHIVED);
         }
         int depth = 0;
         if (parentId != null) {
-            BulletinReplyEntity parent = replyRepository.findByIdAndThreadId(parentId, thread.getId())
+            BulletinReplyEntity parent = replyRepository.findByIdAndThreadId(parentId, threadId)
                     .orElseThrow(() -> new BusinessException(BulletinErrorCode.PARENT_REPLY_MISMATCH));
             int parentDepth = parent.getDepth() != null ? parent.getDepth() : 0;
             depth = parentDepth + 1;
@@ -490,7 +503,7 @@ public class BulletinReplyService {
             replyRepository.save(parent);
         }
         BulletinReplyEntity entity = BulletinReplyEntity.builder()
-                .threadId(thread.getId())
+                .threadId(threadId)
                 .parentId(parentId)
                 .depth(depth)
                 .authorId(userId)
@@ -499,8 +512,8 @@ public class BulletinReplyService {
         BulletinReplyEntity saved = replyRepository.save(entity);
         thread.incrementReplyCount();
         threadRepository.save(thread);
-        log.info("大会連絡返信作成: scopeType={}, threadId={}, replyId={}",
-                thread.getScopeType(), thread.getId(), saved.getId());
+        log.info("返信作成: scopeType={}, threadId={}, replyId={}",
+                thread.getScopeType(), threadId, saved.getId());
         return bulletinMapper.toReplyResponse(saved);
     }
 
