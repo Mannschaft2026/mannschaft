@@ -429,15 +429,38 @@ class ChatNonGatedChannelConcealmentContractIT extends AbstractMySqlIntegrationT
     }
 
     @Test
-    @DisplayName("メンバー行を持たないSYSTEM_ADMINとスコープ管理者は、イベントチャットの他人の投稿を従来どおり削除できる")
-    void モデレーションの既存挙動は変わらない() throws Exception {
-        for (Long userId : List.of(systemAdminId, organizerAdminId)) {
-            Long messageId = messageRepository.save(ChatMessageEntity.builder()
-                    .channelId(orgEventChatId).senderId(orgMemberId).body("削除対象の本文").build()).getId();
-            em.flush();
-            JsonNode deleted = perform(userId, delete("/api/v1/chat/messages/{id}", messageId));
-            assertThat(deleted.path("status").asInt()).as("user %s: %s", userId, deleted).isEqualTo(204);
-        }
+    @DisplayName("CMP-261229-2358 AC-4: 所属の無いSYSTEM_ADMINはイベントチャットの他人の投稿を消せず、部外者と同じ404 CHAT_002")
+    void システム管理者はイベントチャットの他人の投稿を消せない() throws Exception {
+        Long messageId = messageRepository.save(ChatMessageEntity.builder()
+                .channelId(orgEventChatId).senderId(orgMemberId).body("削除対象の本文").build()).getId();
+        em.flush();
+        JsonNode admin = perform(systemAdminId, delete("/api/v1/chat/messages/{id}", messageId));
+        Object deletedAt = messageDeletedAt(messageId);
+        JsonNode outsider = perform(outsiderId, delete("/api/v1/chat/messages/{id}", messageId));
+        assertAll(
+                () -> assertThat(admin).as("SYSTEM_ADMIN と部外者").isEqualTo(outsider),
+                () -> assertThat(admin.path("status").asInt()).as("status: %s", admin).isEqualTo(404),
+                () -> assertThat(admin.path("body").path("error").path("code").asText()).as("error.code")
+                        .isEqualTo("CHAT_002"),
+                () -> assertThat(deletedAt).as("chat_messages.deleted_at は NULL のまま").isNull());
+    }
+
+    @Test
+    @DisplayName("メンバー行を持たない主催組織の管理者は、イベントチャットの他人の投稿を従来どおり削除できる")
+    void 主催組織の管理者はイベントチャットの他人の投稿を削除できる() throws Exception {
+        Long messageId = messageRepository.save(ChatMessageEntity.builder()
+                .channelId(orgEventChatId).senderId(orgMemberId).body("削除対象の本文").build()).getId();
+        em.flush();
+        JsonNode deleted = perform(organizerAdminId, delete("/api/v1/chat/messages/{id}", messageId));
+        assertThat(deleted.path("status").asInt()).as("%s", deleted).isEqualTo(204);
+        assertThat(messageDeletedAt(messageId)).as("deleted_at").isNotNull();
+    }
+
+    private Object messageDeletedAt(Long messageId) {
+        em.flush();
+        em.clear();
+        return em.createNativeQuery("SELECT deleted_at FROM chat_messages WHERE id = :id")
+                .setParameter("id", messageId).getSingleResult();
     }
 
     @ParameterizedTest
