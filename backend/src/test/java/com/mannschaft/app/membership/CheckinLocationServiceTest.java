@@ -32,7 +32,10 @@ import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -71,14 +74,18 @@ class CheckinLocationServiceTest {
     @Mock private TeamWaiverScopeLifecycleQuery teams;
     @Mock private OrganizationWaiverScopeLifecycleQuery organizations;
 
+    private static final LocalDateTime TODAY_START = LocalDateTime.of(2026, 10, 2, 0, 0);
+
     private CheckinLocationService checkinLocationService;
 
     @BeforeEach
     void setUpService() {
-        var writer = new CheckinLocationWriter(locationRepository, checkinRepository, qrTokenService, lifecycleLockService);
+        var wallClock = Clock.fixed(Instant.parse("2026-10-01T16:00:00Z"), ZoneId.of("Asia/Tokyo"));
+        var writer = new CheckinLocationWriter(locationRepository, checkinRepository, qrTokenService,
+                lifecycleLockService, wallClock);
         checkinLocationService = new CheckinLocationService(locationRepository, checkinRepository,
                 qrTokenService, nameResolverService, accessControlService, scopeContentAccessGate,
-                lifecycleLockService, teams, organizations, writer);
+                lifecycleLockService, teams, organizations, writer, wallClock);
         Mockito.lenient().when(teams.readCommittedState(SCOPE_ID)).thenReturn(Optional.of(new ScopeClosureState(false, 0L)));
     }
 
@@ -149,7 +156,7 @@ class CheckinLocationServiceTest {
             CheckinLocationEntity location = createLocation();
             given(locationRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderByCreatedAtAsc(
                     ScopeType.TEAM, SCOPE_ID)).willReturn(List.of(location));
-            given(checkinRepository.countByCheckinLocationIdAndCheckedInAtAfter(any(), any(LocalDateTime.class)))
+            given(checkinRepository.countByCheckinLocationIdAndCheckedInAtAfter(any(), eq(TODAY_START)))
                     .willReturn(3L);
 
             // When
@@ -267,7 +274,7 @@ class CheckinLocationServiceTest {
                     LOCATION_ID, ScopeType.TEAM, SCOPE_ID)).willReturn(Optional.of(location));
             given(locationRepository.save(any(CheckinLocationEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
-            given(checkinRepository.countByCheckinLocationIdAndCheckedInAtAfter(any(), any(LocalDateTime.class)))
+            given(checkinRepository.countByCheckinLocationIdAndCheckedInAtAfter(any(), eq(TODAY_START)))
                     .willReturn(0L);
 
             // When

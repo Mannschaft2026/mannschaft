@@ -24,12 +24,13 @@ import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQ
 import com.mannschaft.app.team.TeamErrorCode;
 import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import lombok.RequiredArgsConstructor;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.List;
 import java.util.Optional;
 
@@ -99,6 +100,8 @@ public class CheckinLocationService {
     private final TeamWaiverScopeLifecycleQuery teams;
     private final OrganizationWaiverScopeLifecycleQuery organizations;
     private final CheckinLocationWriter writer;
+    @Qualifier("wallClock")
+    private final Clock wallClock;
 
     /**
      * 拠点一覧を取得する。
@@ -118,7 +121,7 @@ public class CheckinLocationService {
         List<CheckinLocationEntity> locations = locationRepository
                 .findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderByCreatedAtAsc(scopeType, scopeId);
 
-        LocalDateTime todayStart = LocalDateTime.of(LocalDate.now(), LocalTime.MIN);
+        LocalDateTime todayStart = LocalDate.now(wallClock).atStartOfDay();
 
         List<CheckinLocationResponse> responses = locations.stream()
                 .map(loc -> {

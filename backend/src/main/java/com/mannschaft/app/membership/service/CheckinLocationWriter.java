@@ -16,12 +16,13 @@ import com.mannschaft.app.membership.repository.CheckinLocationRepository;
 import com.mannschaft.app.membership.repository.MemberCardCheckinRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
-import java.time.LocalTime;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -39,6 +40,8 @@ public class CheckinLocationWriter {
     private final MemberCardCheckinRepository checkinRepository;
     private final QrTokenService qrTokenService;
     private final ScopeLifecycleLockService lifecycleLockService;
+    @Qualifier("wallClock")
+    private final Clock wallClock;
 
     @PlaintextSecretRequired(reason = "チェックイン拠点の QR を管理者に何度でも見せるため平文で保持する。署名付き短命 QR への移行は別 CMP")
     @Transactional
@@ -92,7 +95,7 @@ public class CheckinLocationWriter {
 
         log.info("チェックイン拠点更新: locationId={}", locationId);
 
-        LocalDateTime todayStart = LocalDateTime.of(LocalDate.now(), LocalTime.MIN);
+        LocalDateTime todayStart = LocalDate.now(wallClock).atStartOfDay();
         long todayCount = checkinRepository.countByCheckinLocationIdAndCheckedInAtAfter(
                 location.getId(), todayStart);
 

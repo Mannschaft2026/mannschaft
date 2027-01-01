@@ -376,7 +376,6 @@ NO_ARG_NOW|com.mannschaft.app.membership.entity.MemberCardCheckinEntity|1
 NO_ARG_NOW|com.mannschaft.app.membership.entity.MemberCardEntity|5
 NO_ARG_NOW|com.mannschaft.app.membership.entity.MembershipEntity|2
 NO_ARG_NOW|com.mannschaft.app.membership.entity.PositionEntity|2
-NO_ARG_NOW|com.mannschaft.app.membership.service.CheckinLocationService|2
 NO_ARG_NOW|com.mannschaft.app.membership.service.MemberCardService|9
 NO_ARG_NOW|com.mannschaft.app.membership.service.MembershipService|3
 NO_ARG_NOW|com.mannschaft.app.mention.entity.MentionEntity|2
