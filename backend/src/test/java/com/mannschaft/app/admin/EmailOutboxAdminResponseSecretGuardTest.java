@@ -3,6 +3,7 @@ package com.mannschaft.app.admin;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mannschaft.app.admin.controller.SystemAdminEmailOutboxController;
 import com.mannschaft.app.admin.dto.EmailOutboxDetailResponse;
+import com.mannschaft.app.admin.dto.EmailOutboxSummaryResponse;
 import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -84,6 +85,12 @@ class EmailOutboxAdminResponseSecretGuardTest {
         assertThat(names).as("詳細 DTO のフィールド")
                 .contains("payloadState", "maskedToAddress")
                 .doesNotContain("payloadVars", "toAddress");
+    }
+
+    @Test
+    @DisplayName("一覧 DTO は再試行の可否を出し分ける payloadState を持つ（値は PRESENT / PURGED だけ）")
+    void 一覧DTOは本文の状態を持つ() {
+        assertThat(fieldNames(EmailOutboxSummaryResponse.class)).contains("payloadState");
     }
 
     @Test

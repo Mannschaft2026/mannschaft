@@ -40,6 +40,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>AC-4: payload が NULL の行の詳細は 200 で {@code payloadState=PURGED}、ある行は {@code PRESENT}</li>
  *   <li>AC-6: cancel API で payload_json が NULL になる</li>
  *   <li>AC-8（後半）: payload が NULL の DEAD_LETTER 行の retry API は 409 で、行は DEAD_LETTER のまま</li>
+ *   <li>ALIC-1: 一覧は {@code toAddress}（完全一致。正規化は enqueue と同じ）で絞り込め、応答に平文を返さない</li>
+ *   <li>ALIC-3: 一覧の各行は {@code payloadState}（PRESENT / PURGED）を返す</li>
  * </ul>
  *
  * <h2>起動方式（TEST_CONVENTION §3.1.2）</h2>
@@ -213,7 +215,66 @@ class SystemAdminEmailOutboxSecretContractIT extends AbstractMySqlIntegrationTes
         assertThat(statusOf(id)).as("AC-8 PENDING に戻さない（送れない行を再キューしない）").isEqualTo("DEAD_LETTER");
     }
 
+    // ═════════════════════════════════════════════════════════════
+    // ALIC-1 宛先の完全一致で絞り込める
+    // ═════════════════════════════════════════════════════════════
+
+    @Test
+    @WithMockUser(username = "1", roles = "SYSTEM_ADMIN")
+    @DisplayName("ALIC-1 toAddress で絞るとその宛先の行だけが返る（前後空白は除く・大小文字は enqueue と同じく区別・該当なしは0件で200）")
+    void 宛先の完全一致で絞り込める() throws Exception {
+        String address = "Alic1.Target@example.com";
+        UUID target = enqueue(EmailTemplateKind.VERIFICATION, address,
+                sentinelPayload(EmailTemplateKind.VERIFICATION));
+        enqueue(EmailTemplateKind.VERIFICATION, "alic1.other@example.com",
+                sentinelPayload(EmailTemplateKind.VERIFICATION));
+
+        for (String query : new String[] {address, "  " + address + " "}) {
+            String body = list(query);
+            JsonNode content = objectMapper.readTree(body).path("data").path("content");
+            assertThat(content.size()).as("ALIC-1 宛先の行だけ: [" + query + "]").isEqualTo(1);
+            assertThat(content.get(0).path("id").asText()).isEqualTo(target.toString());
+            assertThat(body).as("ALIC-1 応答に宛先の平文を返さない").doesNotContain("@example.com");
+        }
+        for (String query : new String[] {"alic1.target@example.com", "nobody@example.com", "Alic1"}) {
+            assertThat(objectMapper.readTree(list(query)).path("data").path("content").size())
+                    .as("ALIC-1 完全一致しない宛先は0件: " + query).isZero();
+        }
+    }
+
+    // ═════════════════════════════════════════════════════════════
+    // ALIC-3 一覧の行が payload の状態を返す
+    // ═════════════════════════════════════════════════════════════
+
+    @Test
+    @WithMockUser(username = "1", roles = "SYSTEM_ADMIN")
+    @DisplayName("ALIC-3 一覧の行は payload があれば PRESENT、NULL なら PURGED を返す")
+    void 一覧の行はpayloadStateを返す() throws Exception {
+        UUID present = enqueue(EmailTemplateKind.VERIFICATION, "alic3-present@example.com",
+                sentinelPayload(EmailTemplateKind.VERIFICATION));
+        UUID purged = enqueue(EmailTemplateKind.VERIFICATION, "alic3-purged@example.com",
+                sentinelPayload(EmailTemplateKind.VERIFICATION));
+        jdbcTemplate.update("UPDATE email_outbox SET payload_json = NULL, status = 'DEAD_LETTER' WHERE id = ?",
+                uuidBytes(purged));
+
+        String body = mockMvc.perform(get(BASE).param("sourceDomain", sourceDomain))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+
+        Map<String, String> states = new LinkedHashMap<>();
+        for (JsonNode row : objectMapper.readTree(body).path("data").path("content")) {
+            states.put(row.path("id").asText(), row.path("payloadState").asText());
+        }
+        assertThat(states).containsEntry(present.toString(), "PRESENT").containsEntry(purged.toString(), "PURGED");
+    }
+
     // ── helpers ────────────────────────────────────────────────
+
+    private String list(String toAddress) throws Exception {
+        return mockMvc.perform(get(BASE).param("sourceDomain", sourceDomain).param("toAddress", toAddress))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+    }
 
     private JsonNode detail(UUID id) throws Exception {
         String body = mockMvc.perform(get(BASE + "/" + id))

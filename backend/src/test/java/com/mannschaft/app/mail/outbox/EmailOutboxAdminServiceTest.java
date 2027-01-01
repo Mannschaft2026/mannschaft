@@ -87,11 +87,11 @@ class EmailOutboxAdminServiceTest {
     void listOutbox_noFilters_returnsPage() {
         EmailOutboxEntity entity = buildEntity(EmailOutboxStatus.PENDING.name());
         PageImpl<EmailOutboxEntity> page = new PageImpl<>(List.of(entity));
-        when(outboxRepository.findByFilters(isNull(), isNull(), isNull(), isNull(), any()))
+        when(outboxRepository.findByFilters(isNull(), isNull(), isNull(), isNull(), isNull(), any()))
                 .thenReturn(page);
 
         Page<EmailOutboxSummaryResponse> result =
-                service.listOutbox(null, null, null, null, PageRequest.of(0, 10));
+                service.listOutbox(null, null, null, null, null, PageRequest.of(0, 10));
 
         assertThat(result.getContent()).hasSize(1);
         assertThat(result.getContent().get(0).status()).isEqualTo(EmailOutboxStatus.PENDING.name());
@@ -100,12 +100,53 @@ class EmailOutboxAdminServiceTest {
     @Test
     @DisplayName("listOutbox_withStatusFilter_passesStatus: status フィルターが Repository に伝播する")
     void listOutbox_withStatusFilter_passesStatus() {
-        when(outboxRepository.findByFilters(eq("DEAD_LETTER"), isNull(), isNull(), isNull(), any()))
+        when(outboxRepository.findByFilters(eq("DEAD_LETTER"), isNull(), isNull(), isNull(), isNull(), any()))
                 .thenReturn(new PageImpl<>(List.of()));
 
-        service.listOutbox("DEAD_LETTER", null, null, null, PageRequest.of(0, 10));
+        service.listOutbox("DEAD_LETTER", null, null, null, null, PageRequest.of(0, 10));
 
-        verify(outboxRepository).findByFilters(eq("DEAD_LETTER"), isNull(), isNull(), isNull(), any());
+        verify(outboxRepository).findByFilters(eq("DEAD_LETTER"), isNull(), isNull(), isNull(), isNull(), any());
+    }
+
+    @Test
+    @DisplayName("listOutbox_toAddress: 前後空白を除いた宛先の HMAC で絞り込む（enqueue と同じ計算）")
+    void listOutbox_toAddress_passesHash() {
+        when(encryptionService.hmac("User@example.com")).thenReturn("0a".repeat(32));
+        byte[] expected = java.util.HexFormat.of().parseHex("0a".repeat(32));
+        when(outboxRepository.findByFilters(isNull(), isNull(), isNull(), isNull(), eq(expected), any()))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        service.listOutbox(null, null, null, null, " User@example.com ", PageRequest.of(0, 10));
+
+        verify(outboxRepository).findByFilters(isNull(), isNull(), isNull(), isNull(), eq(expected), any());
+    }
+
+    @Test
+    @DisplayName("listOutbox_blankToAddress: 空白だけの宛先は絞り込みなし")
+    void listOutbox_blankToAddress_ignored() {
+        when(outboxRepository.findByFilters(isNull(), isNull(), isNull(), isNull(), isNull(), any()))
+                .thenReturn(new PageImpl<>(List.of()));
+
+        service.listOutbox(null, null, null, null, "   ", PageRequest.of(0, 10));
+
+        verify(outboxRepository).findByFilters(isNull(), isNull(), isNull(), isNull(), isNull(), any());
+    }
+
+    @Test
+    @DisplayName("listOutbox_payloadState: 一覧の行は payload の有無を PRESENT / PURGED で返す")
+    void listOutbox_payloadState() {
+        EmailOutboxEntity present = buildEntity(EmailOutboxStatus.DEAD_LETTER.name());
+        ReflectionTestUtils.setField(present, "payloadJson", new byte[] {1});
+        EmailOutboxEntity purged = buildEntity(EmailOutboxStatus.DEAD_LETTER.name());
+        ReflectionTestUtils.setField(purged, "payloadJson", null);
+        when(outboxRepository.findByFilters(isNull(), isNull(), isNull(), isNull(), isNull(), any()))
+                .thenReturn(new PageImpl<>(List.of(present, purged)));
+
+        Page<EmailOutboxSummaryResponse> result =
+                service.listOutbox(null, null, null, null, null, PageRequest.of(0, 10));
+
+        assertThat(result.getContent()).extracting(EmailOutboxSummaryResponse::payloadState)
+                .containsExactly("PRESENT", "PURGED");
     }
 
     // -----------------------------------------------------------------------
