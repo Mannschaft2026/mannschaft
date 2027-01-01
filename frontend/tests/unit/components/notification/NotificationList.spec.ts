@@ -57,6 +57,9 @@ vi.mock('~/composables/useRelativeTime', () => ({
 vi.mock('~/stores/useAuthStore', () => ({
   useAuthStore: () => mocks.authStore,
 }))
+vi.mock('~/stores/useInboxStore', () => ({
+  useInboxStore: () => ({ fetchSummary: vi.fn() }),
+}))
 vi.mock('~/stores/useNotificationStore', () => ({
   useNotificationStore: () => mocks.notificationStore,
 }))

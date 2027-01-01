@@ -33,6 +33,7 @@ const mocks = vi.hoisted(() => ({
     getUnreadCount: vi.fn(),
   },
   inboxApi: { snooze: vi.fn() },
+  fetchInboxSummary: vi.fn(),
   badge: { value: 0 },
   confirmableApi: {
     confirmNotification: vi.fn(),
@@ -69,6 +70,9 @@ vi.mock('~/composables/useRelativeTime', () => ({
 }))
 vi.mock('~/stores/useAuthStore', () => ({
   useAuthStore: () => mocks.authStore,
+}))
+vi.mock('~/stores/useInboxStore', () => ({
+  useInboxStore: () => ({ fetchSummary: mocks.fetchInboxSummary }),
 }))
 vi.mock('~/stores/useNotificationStore', () => ({
   useNotificationStore: () => mocks.notificationStore,
@@ -207,6 +211,7 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
     mocks.notificationApi.markAllAsRead.mockResolvedValue(undefined)
     mocks.inboxApi.snooze.mockReset().mockResolvedValue(undefined)
     mocks.notificationApi.getUnreadCount.mockReset().mockResolvedValue({ data: { unreadCount: 4 } })
+    mocks.fetchInboxSummary.mockReset().mockResolvedValue(undefined)
     mocks.badge = ref(5)
   })
 
@@ -529,6 +534,7 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
     expect(wrapper.find('[data-notification-id="3"]').exists()).toBe(true)
     expect(mocks.notificationApi.getUnreadCount).toHaveBeenCalledTimes(1)
     expect(mocks.badge.value).toBe(4)
+    expect(mocks.fetchInboxSummary).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 
@@ -565,6 +571,80 @@ describe('N3–N5: 通知一覧のリアルタイム取得境界', () => {
     expect(mocks.showError).not.toHaveBeenCalled()
     expect(mocks.captureQuiet).toHaveBeenCalled()
     wrapper.unmount()
+  })
+
+  describe('CMP-270101-0902: 未読が変わる操作のあと、受信箱のバッジの件数を 1 回だけ取り直す', () => {
+    const closure = { ...liveRow(1), sourceType: 'EMERGENCY_CLOSURE', sourceId: 9 }
+    const press = (selector: string) => async (wrapper: Awaited<ReturnType<typeof mountList>>) => {
+      await wrapper.get(selector).trigger('click')
+    }
+    const operations = [
+      { name: '既読にする', row: liveRow(1), run: press('button[aria-label="notification.list.markRead"]'), api: mocks.notificationApi.markAsRead },
+      { name: '未読に戻す', row: { ...liveRow(1), isRead: true }, run: press('button[aria-label="notification.list.markUnread"]'), api: mocks.notificationApi.markAsUnread },
+      { name: '全件既読', row: liveRow(1), run: press('[data-testid="mark-all-read"]'), api: mocks.notificationApi.markAllAsRead },
+      { name: '通知を開く', row: liveRow(1), run: press('[data-notification-id="1"]'), api: mocks.notificationApi.markAsRead },
+      { name: '確認する', row: notification(false, false), run: press(`button[data-label="${confirmButtonLabel}"]`), api: mocks.confirmableApi.confirmNotification },
+      { name: '緊急休業を確認する', row: closure, run: press('button[data-label="emergency_closure.confirm_button"]'), api: mocks.confirmClosure },
+    ]
+    beforeEach(() => {
+      for (const { api } of operations) api.mockReset().mockResolvedValue(undefined)
+    })
+
+    it.each(operations)('$name: 成功したら 1 回', async ({ row, run }) => {
+      const wrapper = await mountList({ ...row })
+      await flushPromises()
+      await run(wrapper)
+      await flushPromises()
+      expect(mocks.fetchInboxSummary).toHaveBeenCalledTimes(1)
+      expect(mocks.showError).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it.each(operations)('$name: 失敗したら取り直さない', async ({ row, run, api }) => {
+      api.mockRejectedValueOnce(new Error('fixture failure'))
+      const wrapper = await mountList({ ...row })
+      await flushPromises()
+      await run(wrapper)
+      await flushPromises()
+      expect(api).toHaveBeenCalledTimes(1)
+      expect(mocks.fetchInboxSummary).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
+
+    it('確認のあとの既読化に失敗しても、確認した分を取り直す', async () => {
+      mocks.notificationApi.markAsRead.mockRejectedValueOnce(new Error('fixture failure'))
+      const wrapper = await mountList(notification(false, false))
+      await flushPromises()
+      await wrapper.get(`button[data-label="${confirmButtonLabel}"]`).trigger('click')
+      await flushPromises()
+      expect(mocks.fetchInboxSummary).toHaveBeenCalledTimes(1)
+      wrapper.unmount()
+    })
+
+    it('通知を開いて一覧を離れたあとに既読が成功しても取り直す', async () => {
+      let complete!: () => void
+      mocks.notificationApi.markAsRead.mockImplementationOnce(() => new Promise<void>((resolve) => { complete = resolve }))
+      const wrapper = await mountList(liveRow(1))
+      await flushPromises()
+      await wrapper.get('[data-notification-id="1"]').trigger('click')
+      wrapper.unmount()
+      complete()
+      await flushPromises()
+      expect(mocks.fetchInboxSummary).toHaveBeenCalledTimes(1)
+    })
+
+    it('操作中にアカウントが替わったら取り直さない', async () => {
+      let complete!: () => void
+      mocks.notificationApi.markAsRead.mockImplementationOnce(() => new Promise<void>((resolve) => { complete = resolve }))
+      const wrapper = await mountList(liveRow(1))
+      await flushPromises()
+      await wrapper.get('button[aria-label="notification.list.markRead"]').trigger('click')
+      mocks.authStore.user = { id: 43, timezone: 'Asia/Tokyo' }
+      complete()
+      await flushPromises()
+      expect(mocks.fetchInboxSummary).not.toHaveBeenCalled()
+      wrapper.unmount()
+    })
   })
 
   it('N5: refresh取得失敗を既存エラーで表示し、現在の通知を消さない', async () => {

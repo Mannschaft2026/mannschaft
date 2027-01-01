@@ -1629,4 +1629,152 @@ describe('useInboxStore', () => {
       expect(store.items[0]?.suggestedLabels).toHaveLength(1)
     })
   })
+
+  // ──────────────────────────────────────────────
+  // CMP-270101-0902: ログアウトでの破棄・サマリの追い越し
+  // ──────────────────────────────────────────────
+
+  describe('CMP-270101-0902: clear（ログアウト時の破棄）', () => {
+    function deferred<T>() {
+      let resolve!: (value: T) => void
+      const promise = new Promise<T>((r) => { resolve = r })
+      return { promise, resolve }
+    }
+    const LABEL: InboxLabel = { id: 'L1', name: 'A のラベル', color: null, icon: null, sortOrder: 0 }
+
+    it('一覧・件数・ラベル・絞り込み・選択をすべて初期状態へ戻す', () => {
+      const store = useInboxStore()
+      const snapshot = () => {
+        const { listGeneration, summaryRequestId, sessionGeneration, ...rest } = JSON.parse(JSON.stringify(store.$state))
+        void [listGeneration, summaryRequestId, sessionGeneration]
+        return rest
+      }
+      const initial = snapshot()
+      store.items = [makeItem()]
+      store.summaryByState = { UNREAD: 5 }
+      store.summaryByPriority = { HIGH: 1 }
+      store.summaryBySourceType = { NOTIFICATION: 1 }
+      store.labels = [LABEL]
+      store.labelFilter = 'L1'
+      store.currentTab = 'ARCHIVED'
+      store.hasMore = true
+      store.toggleSelectionMode()
+      store.toggleSelect('NOTIFICATION:1')
+
+      store.clear()
+
+      expect(snapshot()).toEqual(initial)
+      expect(store.selectedKeys.size).toBe(0)
+    })
+
+    // 最初の要求（番号 1）が残っている場合も含め、番号が戻って一致しないことを確かめる
+    it.each([1, 3])('%i 回目の一覧・件数・ラベルの応答がログアウト後に届いても空のまま', async (times) => {
+      const store = useInboxStore()
+      for (let i = 1; i < times; i++) {
+        apiMock.getInbox.mockResolvedValueOnce(makeListResponse([]))
+        await Promise.all([store.fetchInbox(), store.fetchSummary()])
+      }
+      const list = deferred<InboxListResponse>()
+      const summary = deferred<ReturnType<typeof makeSummaryResponse>>()
+      const labels = deferred<{ data: InboxLabel[] }>()
+      apiMock.getInbox.mockReturnValueOnce(list.promise)
+      apiMock.getSummary.mockReturnValueOnce(summary.promise)
+      apiMock.getLabels.mockReturnValueOnce(labels.promise)
+      const pending = Promise.all([store.fetchInbox(), store.fetchSummary(), store.fetchLabels()])
+
+      store.clear()
+      list.resolve(makeListResponse([makeItem()], true))
+      summary.resolve(makeSummaryResponse({ UNREAD: 5 }))
+      labels.resolve({ data: [LABEL] })
+      await pending
+
+      expect(store.items).toEqual([])
+      expect(store.hasMore).toBe(false)
+      expect(store.inboxCount).toBe(0)
+      expect(store.labels).toEqual([])
+      expect([store.loading, store.summaryLoading, store.labelsLoading]).toEqual([false, false, false])
+    })
+
+    it('前の利用者の応答が、次の利用者の取得中・取得後に届いても上書きしない', async () => {
+      const store = useInboxStore()
+      const oldList = deferred<InboxListResponse>()
+      const oldSummary = deferred<ReturnType<typeof makeSummaryResponse>>()
+      apiMock.getInbox.mockReturnValueOnce(oldList.promise)
+      apiMock.getSummary.mockReturnValueOnce(oldSummary.promise)
+      const pending = Promise.all([store.fetchInbox(), store.fetchSummary()])
+      store.clear()
+
+      const mine = makeItem({ id: 'NOTIFICATION:9', sourceId: 9 })
+      apiMock.getInbox.mockResolvedValueOnce(makeListResponse([mine]))
+      apiMock.getSummary.mockResolvedValueOnce(makeSummaryResponse({ UNREAD: 1 }))
+      await Promise.all([store.fetchInbox(), store.fetchSummary()])
+      oldList.resolve(makeListResponse([makeItem()]))
+      oldSummary.resolve(makeSummaryResponse({ UNREAD: 5 }))
+      await pending
+
+      expect(store.items).toEqual([mine])
+      expect(store.inboxCount).toBe(1)
+    })
+
+    it('ログアウト前に始めた保管が後から成功しても、次の利用者の一覧に触らず、件数も取りに行かない', async () => {
+      const store = useInboxStore()
+      const shared = makeItem({ id: 'ANNOUNCEMENT:1', sourceType: 'ANNOUNCEMENT', sourceId: 1 })
+      store.items = [shared]
+      const archive = deferred<InboxTriageResponse>()
+      apiMock.archive.mockReturnValueOnce(archive.promise)
+      const pending = store.archive('ANNOUNCEMENT', 1)
+      store.clear()
+      store.items = [shared]
+
+      archive.resolve(makeTriageResponse(shared))
+      await pending
+
+      expect(store.items).toEqual([shared])
+      expect(apiMock.getSummary).not.toHaveBeenCalled()
+    })
+
+    it.each(['create', 'update', 'suggest'] as const)('ログアウト前に始めたラベルの %s が後から成功しても、ラベルを足さない', async (op) => {
+      const store = useInboxStore()
+      store.labels = [LABEL]
+      const label = deferred<unknown>()
+      const api = { create: apiMock.createLabel, update: apiMock.updateLabel, suggest: apiMock.suggestApply }[op]
+      api.mockReturnValueOnce(label.promise)
+      const pending = {
+        create: () => store.createLabel({ name: 'A' }),
+        update: () => store.updateLabel('L1', { name: 'A' }),
+        suggest: () =>
+          store.suggestApply('NOTIFICATION', 1, { suggestionKey: 'URGENT', color: '#f00', existingLabelId: null }, 'A'),
+      }[op]()
+      store.clear()
+      label.resolve(op === 'suggest' ? LABEL : { data: LABEL })
+      await pending
+
+      expect(store.labels).toEqual([])
+    })
+  })
+
+  describe('CMP-270101-0902: 続けて件数を取り直したとき', () => {
+    it('先に出した要求の応答が後から届いても、新しい件数を上書きしない', async () => {
+      const store = useInboxStore()
+      let resolveOld!: (value: ReturnType<typeof makeSummaryResponse>) => void
+      apiMock.getSummary
+        .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve }))
+        .mockResolvedValueOnce(makeSummaryResponse({ UNREAD: 1 }))
+      const old = store.fetchSummary()
+      await store.fetchSummary()
+      resolveOld(makeSummaryResponse({ UNREAD: 2 }))
+      await old
+
+      expect(store.inboxCount).toBe(1)
+    })
+
+    it('失敗しても呼び出し元へ例外を出さず、件数を保つ', async () => {
+      const store = useInboxStore()
+      store.summaryByState = { UNREAD: 3 }
+      apiMock.getSummary.mockRejectedValueOnce({ status: 500 })
+
+      await expect(store.fetchSummary()).resolves.toBeUndefined()
+      expect(store.inboxCount).toBe(3)
+    })
+  })
 })
