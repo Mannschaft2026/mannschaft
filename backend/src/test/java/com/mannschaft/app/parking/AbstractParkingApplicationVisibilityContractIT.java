@@ -745,6 +745,125 @@ abstract class AbstractParkingApplicationVisibilityContractIT extends AbstractMy
         assertThat(applicationStatus(appId)).isEqualTo("LOTTERY_PENDING");
     }
 
+    @Test
+    void CMP2331_承認は割当と他申請の却下を同時に確定する() throws Exception {
+        Long winner = insertApplication(spaceA1Id, memberAId, "PENDING");
+        Long loser = insertApplication(spaceA1Id, memberA2Id, "PENDING");
+        Long elsewhere = insertApplication(spaceA2Id, memberA2Id, "PENDING");
+
+        MvcResult result = mockMvc.perform(as(deputyWithPermId,
+                patch(parkingBase(scopeAId) + "/applications/" + winner + "/approve"))).andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        assertThat(activeAssignments(spaceA1Id)).isOne();
+        assertThat(applicationStatus(winner)).isEqualTo("APPROVED");
+        assertThat(applicationStatus(loser)).isEqualTo("REJECTED");
+        assertThat(applicationStatus(elsewhere)).isEqualTo("PENDING");
+        assertThat(spaceStatus(spaceA1Id)).isEqualTo("OCCUPIED");
+        assertThat(objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("data").path("assignmentId").asLong()).isPositive();
+    }
+
+    @Test
+    void CMP2331_抽選は旧申請も含めて優先度で一件を確定する() throws Exception {
+        setLotteryWindow(-1);
+        Long winner = insertApplication(spaceA1Id, memberAId, "PENDING");
+        Long loser = insertApplication(spaceA1Id, memberA2Id, "LOTTERY_PENDING");
+        Long elsewhere = insertApplication(spaceA2Id, memberA2Id, "PENDING");
+        em.createNativeQuery("UPDATE parking_applications SET priority = 100 WHERE id = :id")
+                .setParameter("id", winner).executeUpdate();
+
+        JsonNode candidates = getJson(deputyWithPermId, parkingBase(scopeAId)
+                + "/applications?status=LOTTERY_PENDING");
+        MvcResult result = runDecisionLottery();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        JsonNode data = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+        assertThat(data.size()).isEqualTo(2);
+        assertThat(data.findValues("lotteryNumber")).hasSize(2).allSatisfy(number ->
+                assertThat(number.asInt()).isBetween(1, 10000));
+        assertThat(applicationStatus(winner)).isEqualTo("APPROVED");
+        assertThat(applicationStatus(loser)).isEqualTo("REJECTED");
+        assertThat(applicationStatus(elsewhere)).isEqualTo("PENDING");
+        assertThat(activeAssignments(spaceA1Id)).isOne();
+        assertThat(idsOf(candidates)).containsExactlyInAnyOrder(winner, loser);
+        assertThat(runDecisionLottery().getResponse().getStatus()).isEqualTo(409);
+        assertThat(activeAssignments(spaceA1Id)).isOne();
+    }
+
+    @Test
+    void CMP2331_抽選はゼロ件と一件を422で拒否する() throws Exception {
+        setLotteryWindow(-1);
+        int emptyStatus = runDecisionLottery().getResponse().getStatus();
+        Long appId = insertApplication(spaceA1Id, memberAId, "PENDING");
+        int singleStatus = runDecisionLottery().getResponse().getStatus();
+
+        assertThat(List.of(emptyStatus, singleStatus)).containsExactly(422, 422);
+        assertThat(applicationStatus(appId)).isEqualTo("PENDING");
+        assertThat(activeAssignments(spaceA1Id)).isZero();
+        assertThat(spaceStatus(spaceA1Id)).isEqualTo("VACANT");
+    }
+
+    @Test
+    void CMP2331_受付中の抽選申請はLOTTERY_PENDINGで期限前抽選を拒否する() throws Exception {
+        setLotteryWindow(1);
+        Long vehicle = insertVehicle(memberAId);
+        MvcResult result = mockMvc.perform(as(memberAId, post(parkingBase(scopeAId) + "/applications")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("spaceId", spaceA1Id, "vehicleId", vehicle)))))
+                .andReturn();
+        insertApplication(spaceA1Id, memberA2Id, "PENDING");
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        assertThat(objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("data").path("status").asText()).isEqualTo("LOTTERY_PENDING");
+        assertThat(runDecisionLottery().getResponse().getStatus()).isEqualTo(409);
+        assertThat(activeAssignments(spaceA1Id)).isZero();
+    }
+
+    @Test
+    void CMP2331_車両の所有者が変わった申請は確定できない() throws Exception {
+        Long changed = insertApplication(spaceA1Id, memberAId, "PENDING");
+        Long other = insertApplication(spaceA1Id, memberA2Id, "PENDING");
+        em.createNativeQuery("UPDATE registered_vehicles v JOIN parking_applications a ON a.vehicle_id = v.id "
+                        + "SET v.user_id = :owner WHERE a.id = :id")
+                .setParameter("owner", memberA2Id).setParameter("id", changed).executeUpdate();
+
+        MvcResult result = mockMvc.perform(as(adminAId,
+                patch(parkingBase(scopeAId) + "/applications/" + changed + "/approve"))).andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(404);
+        assertThat(applicationStatus(changed)).isEqualTo("PENDING");
+        assertThat(applicationStatus(other)).isEqualTo("PENDING");
+        assertThat(activeAssignments(spaceA1Id)).isZero();
+        assertThat(spaceStatus(spaceA1Id)).isEqualTo("VACANT");
+    }
+
+    private void setLotteryWindow(int daysFromToday) {
+        em.createNativeQuery("UPDATE parking_spaces SET allocation_method = 'LOTTERY', "
+                        + "application_deadline = TIMESTAMPADD(DAY, :days, NOW()) WHERE id = :id")
+                .setParameter("days", daysFromToday).setParameter("id", spaceA1Id).executeUpdate();
+    }
+
+    private MvcResult runDecisionLottery() throws Exception {
+        return mockMvc.perform(as(deputyWithPermId,
+                post(parkingBase(scopeAId) + "/applications/lottery").param("spaceId", spaceA1Id.toString())))
+                .andReturn();
+    }
+
+    private long activeAssignments(Long spaceId) {
+        em.flush();
+        return ((Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM parking_assignments WHERE space_id = :id AND released_at IS NULL")
+                .setParameter("id", spaceId).getSingleResult()).longValue();
+    }
+
+    private String spaceStatus(Long spaceId) {
+        em.flush();
+        return (String) em.createNativeQuery("SELECT status FROM parking_spaces WHERE id = :id")
+                .setParameter("id", spaceId).getSingleResult();
+    }
+
     // ═════════════════════════════════════════════════════════════════
     // AC-22: 代理入力の検査（同意書スコープ・subject の資格）
     // ═════════════════════════════════════════════════════════════════
