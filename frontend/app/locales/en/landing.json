@@ -596,7 +596,21 @@
         "menu_features": "　FEATURES",
         "save_dialog": "Save this adventure?",
         "yes": "YES",
-        "no": "NO"
+        "no": "NO",
+        "menu_label": "Main menu",
+        "features_label": "Features",
+        "register_label": "Sign-up"
+      },
+      "y2000": {
+        "browser_frame_label": "Browser frame (decorative)",
+        "sidebar_label": "Sidebar navigation",
+        "sidebar_title": "Service guide",
+        "features_heading": "Features",
+        "hero_window_title": "Mannschaft — The platform that maximizes your team's power",
+        "cta_window_title": "Get started for free now"
+      },
+      "y2005": {
+        "beta_label": "Beta version"
       },
       "y1998": {
         "under_construction": "🚧 Under Construction 🚧",

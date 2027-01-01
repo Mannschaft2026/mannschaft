@@ -596,7 +596,21 @@
         "menu_features": "　기능 목록",
         "save_dialog": "이 모험을 저장하시겠습니까?",
         "yes": "예",
-        "no": "아니요"
+        "no": "아니요",
+        "menu_label": "메인 메뉴",
+        "features_label": "기능 목록",
+        "register_label": "가입 안내"
+      },
+      "y2000": {
+        "browser_frame_label": "브라우저 프레임(장식)",
+        "sidebar_label": "사이드바 내비게이션",
+        "sidebar_title": "서비스 안내",
+        "features_heading": "기능 목록",
+        "hero_window_title": "Mannschaft — 팀의 힘을 극대화하는 플랫폼",
+        "cta_window_title": "지금 무료로 시작하기"
+      },
+      "y2005": {
+        "beta_label": "베타 버전"
       },
       "y1998": {
         "under_construction": "🚧 공사 중 🚧",

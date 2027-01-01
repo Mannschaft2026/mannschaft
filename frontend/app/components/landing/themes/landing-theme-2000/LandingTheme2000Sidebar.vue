@@ -14,14 +14,14 @@ const { t } = useI18n()
 </script>
 
 <template>
-  <aside class="sidebar glass-panel" aria-label="サイドバーナビゲーション">
+  <aside class="sidebar glass-panel" :aria-label="t('landing.era_themes.y2000.sidebar_label')">
     <div class="window-titlebar" aria-hidden="true">
-      <span class="titlebar-title">サービス案内</span>
+      <span class="titlebar-title">{{ t('landing.era_themes.y2000.sidebar_title') }}</span>
       <span class="titlebar-close">●</span>
     </div>
     <div class="sidebar-body">
       <nav class="sidebar-nav" :aria-label="t('landing.layout.nav_label')">
-        <div class="nav-section-label" aria-hidden="true">機能一覧</div>
+        <div class="nav-section-label" aria-hidden="true">{{ t('landing.era_themes.y2000.features_heading') }}</div>
         <ul class="nav-list">
           <li v-for="f in features" :key="f.key" class="nav-item">
             <span class="nav-bullet" aria-hidden="true">▶</span>

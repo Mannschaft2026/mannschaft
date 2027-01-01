@@ -385,7 +385,21 @@
         "menu_features": "　きのう一覧",
         "save_dialog": "このぼうけんを　セーブしますか？",
         "yes": "はい",
-        "no": "いいえ"
+        "no": "いいえ",
+        "menu_label": "メインメニュー",
+        "features_label": "機能一覧",
+        "register_label": "登録の案内"
+      },
+      "y2000": {
+        "browser_frame_label": "ブラウザフレーム（装飾）",
+        "sidebar_label": "サイドバーナビゲーション",
+        "sidebar_title": "サービス案内",
+        "features_heading": "機能一覧",
+        "hero_window_title": "Mannschaft — チームの力を最大化するプラットフォーム",
+        "cta_window_title": "今すぐ無料でスタート"
+      },
+      "y2005": {
+        "beta_label": "ベータ版"
       },
       "y1998": {
         "under_construction": "🚧 工事中 🚧",
