@@ -86,7 +86,7 @@ class AnnouncementInboxAdapterTest {
     /** 所属スコープで可視なお知らせを、1 段目（判定用の行）・2 段目（中身）の両方で返すようにする。 */
     private void givenFeeds(AnnouncementFeedEntity... feeds) {
         List<AnnouncementRow> rows = java.util.Arrays.stream(feeds).map(f -> new AnnouncementRow(f.getId(),
-                f.getScopeType(), f.getScopeId(), null, null, f.getPriority(),
+                f.getScopeType(), f.getScopeId(), "BLOG_POST", f.getId() + 1_000, f.getPriority(),
                 f.getCreatedAt().toInstant(java.time.ZoneOffset.UTC))).toList();
         List<AnnouncementContent> contents = java.util.Arrays.stream(feeds).map(f -> new AnnouncementContent(f.getId(),
                 f.getScopeType(), f.getScopeId(), f.getTitleCache(), f.getExcerptCache())).toList();
@@ -208,7 +208,9 @@ class AnnouncementInboxAdapterTest {
             assertThat(items).extracting(InboxItemDto::sourceId).containsExactlyInAnyOrder(81L, 82L);
             InboxItemDto lockedItem = items.stream().filter(item -> item.sourceId().equals(81L)).findFirst().orElseThrow();
             assertThat(lockedItem.excerpt()).isNull();
-            assertThat(lockedItem.canonicalRef()).isEqualTo("ANNOUNCEMENT_FEED:81");
+            assertThat(lockedItem.canonicalRef()).as("読めない元の投稿と結び付けない").isEqualTo("ANNOUNCEMENT_FEED:81");
+            assertThat(items).filteredOn(item -> item.sourceId().equals(82L)).as("読めるものは元の投稿で名寄せする")
+                    .extracting(InboxItemDto::canonicalRef).containsExactly("BLOG_POST:1082");
             // 題名も秘匿のお知らせは、2 段目（中身）にも含めない
             assertThat(adapter.fetchContents(USER_ID, List.of(80L))).doesNotContainKey(80L);
         }

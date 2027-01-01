@@ -28,6 +28,7 @@ import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -265,6 +266,40 @@ class InboxFullReadIT extends AbstractMySqlIntegrationTest {
         assertThat(jdbc.queryForList("SELECT source_id FROM inbox_item_states WHERE user_id = ? "
                 + "AND source_type = 'NOTIFICATION' AND snoozed_until IS NOT NULL", Long.class, userId))
                 .as("奥の相手も一緒にスヌーズする").containsExactlyInAnyOrder(deep, secondDeep);
+    }
+
+    @Test
+    @DisplayName("AC-4: 1回の上限（50件）を超える束も、画面と同じ分け方で送れば、保管・保管解除・スヌーズで束ごと片付く")
+    void 上限を超える束も分けて送れば片付く() throws Exception {
+        long post = SOURCE_IDS.incrementAndGet();
+        for (int i = 0; i < 120; i++) {
+            notification("NORMAL", i + 1, "TIMELINE_POST", post);
+        }
+        List<Long> members = JsonPath.<List<Number>>read(readAll("state=INBOX").items().getFirst(),
+                "$.groupMembers[*].sourceId").stream().map(Number::longValue).toList();
+        assertThat(members).hasSize(120);
+        bulk("ARCHIVE", members.subList(0, 51)).andExpect(status().isBadRequest());
+
+        for (String action : List.of("ARCHIVE", "UNARCHIVE")) {
+            for (int from = 0; from < 120; from += 50) {
+                bulk(action, members.subList(from, Math.min(from + 50, 120))).andExpect(status().isOk());
+            }
+            boolean archived = "ARCHIVE".equals(action);
+            assertThat(total("state=ARCHIVED")).isEqualTo(archived ? 1 : 0);
+            assertThat(total("state=INBOX")).isEqualTo(archived ? 0 : 1);
+        }
+
+        // スヌーズは、どの塊も束の先頭のメンバーから始める
+        for (int from = 1; from < 120; from += 49) {
+            List<Long> chunk = new ArrayList<>(List.of(members.getFirst()));
+            chunk.addAll(members.subList(from, Math.min(from + 49, 120)));
+            bulk("SNOOZE", chunk).andExpect(status().isOk());
+        }
+        assertThat(total("state=INBOX")).isZero();
+        assertThat(total("state=SNOOZED")).isEqualTo(1);
+        assertThat(jdbc.queryForList("SELECT source_id FROM inbox_item_states WHERE user_id = ? "
+                + "AND snoozed_until IS NOT NULL AND snooze_notified_at IS NULL", Long.class, userId))
+                .as("時刻に知らせるのは束につき 1 件").containsExactly(members.getFirst());
     }
 
     // ───────── AC-5: 一覧とサマリの一致 ─────────
@@ -538,12 +573,16 @@ class InboxFullReadIT extends AbstractMySqlIntegrationTest {
     }
 
     private void bulkArchive(List<Long> ids) throws Exception {
-        String items = String.join(",", ids.stream()
+        bulk("ARCHIVE", ids).andExpect(status().isOk()).andExpect(jsonPath("$.data.processed").value(ids.size()));
+    }
+
+    private ResultActions bulk(String action, List<Long> notificationIds) throws Exception {
+        String items = String.join(",", notificationIds.stream()
                 .map(id -> "{\"sourceType\":\"NOTIFICATION\",\"sourceId\":" + id + "}").toList());
-        mockMvc.perform(post("/api/v1/inbox/bulk").with(user(String.valueOf(userId))).with(csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"action\":\"ARCHIVE\",\"items\":[" + items + "]}"))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.data.processed").value(ids.size()));
+        String until = "SNOOZE".equals(action) ? ",\"snoozedUntil\":\"" + later() + "\"" : "";
+        return mockMvc.perform(post("/api/v1/inbox/bulk").with(user(String.valueOf(userId))).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON)
+                .content("{\"action\":\"" + action + "\"" + until + ",\"items\":[" + items + "]}"));
     }
 
     private static Instant later() {

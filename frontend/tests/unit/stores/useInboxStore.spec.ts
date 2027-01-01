@@ -2,7 +2,9 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { flushPromises } from '@vue/test-utils'
 import { setActivePinia, createPinia } from 'pinia'
 import { useInboxStore } from '~/stores/useInboxStore'
-import type { InboxItem, InboxItemRef, InboxLabel, InboxListResponse, InboxTriageResponse, SuggestedLabel } from '~/types/inbox'
+import type {
+  InboxBulkPayload, InboxItem, InboxItemRef, InboxLabel, InboxListResponse, InboxTriageResponse, SuggestedLabel,
+} from '~/types/inbox'
 
 /**
  * F04.11 useInboxStore のユニットテスト。
@@ -848,6 +850,219 @@ describe('useInboxStore', () => {
         expect(ok).toBe(true)
         // 必ず fetchInbox で再同期される
         expect(apiMock.getInbox).toHaveBeenCalledTimes(1)
+      })
+    })
+
+    describe('CMP-270101-0901: 1 回の上限（50件）を超える束', () => {
+      const UNTIL = '2099-06-01T12:00:00Z'
+      const memberRefs = (count: number, from = 1): InboxItemRef[] =>
+        Array.from({ length: count }, (_, i) => ({ sourceType: 'NOTIFICATION' as const, sourceId: from + i }))
+      const bundle = (count: number, from = 1, overrides: Partial<InboxItem> = {}) =>
+        makeItem({
+          id: `NOTIFICATION:${from}`, sourceId: from, groupCount: count, groupMembers: memberRefs(count, from), ...overrides,
+        })
+      const sent = () => apiMock.bulkAction.mock.calls.map(([payload]) => payload as InboxBulkPayload)
+      const sentIds = () => sent().map((payload) => payload.items.map((item) => item.sourceId))
+      const range = (from: number, to: number) => Array.from({ length: to - from + 1 }, (_, i) => from + i)
+
+      beforeEach(() => {
+        apiMock.getSummary.mockResolvedValue(makeSummaryResponse({}))
+        // BE と同じく、0 件と 50 件超は 400
+        apiMock.bulkAction.mockImplementation(async (payload: InboxBulkPayload) => {
+          if (payload.items.length < 1 || payload.items.length > 50) throw { status: 400 }
+          return { data: { processed: payload.items.length, skipped: 0 } }
+        })
+      })
+
+      it.each([
+        ['archive', 'INBOX', 'ARCHIVE'],
+        ['unarchive', 'ARCHIVED', 'UNARCHIVE'],
+      ] as const)('%s: 50件ずつ順に全員へ送り、カードを取り除く', async (op, tab, action) => {
+        const store = useInboxStore()
+        store.currentTab = tab
+        store.items = [bundle(120)]
+
+        expect(await store[op]('NOTIFICATION', 1)).toBe(true)
+
+        expect(sentIds()).toEqual([range(1, 50), range(51, 100), range(101, 120)])
+        expect(sent().every((payload) => payload.action === action)).toBe(true)
+        expect(store.items).toEqual([])
+      })
+
+      it('ちょうど 50 件は 1 回、51 件は 2 回に分ける', async () => {
+        const store = useInboxStore()
+        store.items = [bundle(50), bundle(51, 101)]
+
+        await store.archive('NOTIFICATION', 1)
+        await store.archive('NOTIFICATION', 101)
+
+        expect(sentIds()).toEqual([range(1, 50), range(101, 150), [151]])
+      })
+
+      it('前の塊の応答を待ってから次を送る', async () => {
+        let active = 0
+        let most = 0
+        apiMock.bulkAction.mockImplementation(async () => {
+          most = Math.max(most, ++active)
+          await flushPromises()
+          active--
+          return { data: { processed: 50, skipped: 0 } }
+        })
+        const store = useInboxStore()
+        store.items = [bundle(120)]
+
+        await store.archive('NOTIFICATION', 1)
+
+        expect(sent()).toHaveLength(3)
+        expect(most).toBe(1)
+      })
+
+      it.each([51, 120])('snooze（%i件）: どの塊も先頭のメンバーから始め、知らせ役を 1 回の送信と同じにする', async (count) => {
+        const store = useInboxStore()
+        store.items = [bundle(count)]
+
+        expect(await store.snooze('NOTIFICATION', 1, UNTIL)).toBe(true)
+
+        expect(sentIds().every((ids) => ids[0] === 1 && ids.length <= 50)).toBe(true)
+        expect([...new Set(sentIds().flat())]).toEqual(range(1, count))
+        expect(sent().every((payload) => payload.action === 'SNOOZE' && payload.snoozedUntil === UNTIL)).toBe(true)
+        expect(store.items).toEqual([])
+      })
+
+      it('塊の応答に項目ごとの失敗があっても、1 回の送信と同じく成功とする', async () => {
+        apiMock.bulkAction.mockResolvedValue({ data: { processed: 49, skipped: 1 } })
+        const store = useInboxStore()
+        store.items = [bundle(51)]
+
+        expect(await store.archive('NOTIFICATION', 1)).toBe(true)
+        expect(sent()).toHaveLength(2)
+      })
+
+      it.each([
+        ['archive', 'INBOX'], ['snooze', 'INBOX'], ['unarchive', 'ARCHIVED'],
+      ] as const)('%s の 2 塊目が失敗: 残りを送らず、一覧と件数を取り直して、エラーを残す', async (op, tab) => {
+        const remaining = bundle(70, 51)
+        apiMock.bulkAction
+          .mockResolvedValueOnce({ data: { processed: 50, skipped: 0 } })
+          .mockRejectedValueOnce({ status: 500 })
+        apiMock.getInbox.mockResolvedValueOnce(makeListResponse([remaining]))
+        apiMock.getSummary.mockResolvedValue(makeSummaryResponse({ [tab]: 1 }))
+        const store = useInboxStore()
+        store.currentTab = tab
+        store.items = [bundle(120)]
+
+        const ok = op === 'snooze' ? await store.snooze('NOTIFICATION', 1, UNTIL) : await store[op]('NOTIFICATION', 1)
+
+        expect(ok).toBe(false)
+        expect(sent()).toHaveLength(2)
+        expect(store.items).toEqual([remaining])
+        expect(store.summaryByState[tab]).toBe(1)
+        expect(store.error).toBe('error.unknown')
+      })
+
+      it('2 塊目が失敗し、取り直しにも失敗したら、カードを元の位置へ戻したままにする', async () => {
+        apiMock.bulkAction
+          .mockResolvedValueOnce({ data: { processed: 50, skipped: 0 } })
+          .mockRejectedValueOnce({ status: 500 })
+        apiMock.getInbox.mockRejectedValueOnce({ status: 500 })
+        const store = useInboxStore()
+        store.items = [bundle(120)]
+
+        expect(await store.archive('NOTIFICATION', 1)).toBe(false)
+
+        expect(store.items).toEqual([bundle(120)])
+        expect(store.error).toBe('error.unknown')
+      })
+
+      it('unsnooze: 全メンバーを解除し、同時に送るのは 5 件まで', async () => {
+        let active = 0
+        let most = 0
+        apiMock.unsnooze.mockImplementation(async () => {
+          most = Math.max(most, ++active)
+          await flushPromises()
+          active--
+          return { data: makeItem() }
+        })
+        apiMock.getInbox.mockResolvedValue(makeListResponse([]))
+        const store = useInboxStore()
+        store.currentTab = 'SNOOZED'
+        store.items = [bundle(51)]
+
+        expect(await store.unsnooze('NOTIFICATION', 1)).toBe(true)
+
+        expect(apiMock.unsnooze.mock.calls.map(([, id]) => id)).toEqual(range(1, 51))
+        expect(most).toBe(5)
+        expect(apiMock.getInbox).toHaveBeenCalledTimes(1)
+      })
+
+      describe('選択モード', () => {
+        const select = (...cards: InboxItem[]) => {
+          apiMock.getInbox.mockResolvedValue(makeListResponse([]))
+          const store = useInboxStore()
+          store.items = cards
+          store.selectedKeys = new Set(cards.map((card) => card.id))
+          return store
+        }
+
+        it.each(['ARCHIVE', 'UNARCHIVE', 'SNOOZE'] as const)(
+          '%s: 束は全員へ送り、件数は選んだカードの枚数で返す', async (action) => {
+            const store = select(makeItem({ id: 'NOTIFICATION:900', sourceId: 900 }), bundle(3))
+
+            const result = await store.runBulk(action, { snoozedUntil: UNTIL })
+
+            expect(sentIds()).toEqual([[900, 1, 2, 3]])
+            expect(result).toEqual({ processed: 2, skipped: 0 })
+            expect(store.selectedKeys.size).toBe(0)
+          })
+
+        it('束をまたいで 50 件を超えたら分けて送り、同じ項目は 1 回だけ送る', async () => {
+          const store = select(bundle(30), bundle(40, 21))
+
+          expect(await store.runBulk('ARCHIVE')).toEqual({ processed: 2, skipped: 0 })
+
+          expect(sentIds()).toEqual([range(1, 50), range(51, 60)])
+        })
+
+        it('SNOOZE: 塊をまたいだ束は、続きの塊でも自分の先頭のメンバーから始める', async () => {
+          const store = select(bundle(30), bundle(40, 101))
+
+          await store.runBulk('SNOOZE', { snoozedUntil: UNTIL })
+
+          expect(sentIds()).toEqual([[...range(1, 30), ...range(101, 120)], [101, ...range(121, 140)]])
+        })
+
+        it('スキップが含まれるとき、合計は選んだ枚数を超えない', async () => {
+          apiMock.bulkAction.mockResolvedValue({ data: { processed: 0, skipped: 3 } })
+          const store = select(bundle(3), makeItem({ id: 'NOTIFICATION:900', sourceId: 900 }))
+
+          expect(await store.runBulk('ARCHIVE')).toEqual({ processed: 0, skipped: 2 })
+        })
+
+        it('LABEL_ADD: 代表にだけ付ける（1 枚ずつの付与・解除と同じ対象。全員に付けるとカードから外せなくなる）', async () => {
+          const store = select(bundle(3))
+
+          expect(await store.runBulk('LABEL_ADD', { labelId: 'label-1' })).toEqual({ processed: 1, skipped: 0 })
+
+          expect(sentIds()).toEqual([[1]])
+        })
+
+        it('2 塊目が失敗: null を返し、一覧と件数を取り直し、残っているカードだけを選択したままにする', async () => {
+          const done = bundle(50)
+          const left = bundle(10, 101)
+          const store = select(done, left)
+          apiMock.bulkAction
+            .mockResolvedValueOnce({ data: { processed: 50, skipped: 0 } })
+            .mockRejectedValueOnce({ status: 500 })
+          apiMock.getInbox.mockResolvedValue(makeListResponse([left]))
+          apiMock.getSummary.mockResolvedValue(makeSummaryResponse({ INBOX: 1 }))
+
+          expect(await store.runBulk('ARCHIVE')).toBeNull()
+
+          expect(store.items).toEqual([left])
+          expect([...store.selectedKeys]).toEqual([left.id])
+          expect(store.summaryByState.INBOX).toBe(1)
+          expect(store.error).toBe('error.unknown')
+        })
       })
     })
 
