@@ -29,6 +29,8 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -251,6 +253,9 @@ public class ServiceRecordController {
 
     /**
      * 特定メンバーの履歴サマリー統計を取得する。
+     *
+     * <p>{@code months} は 1〜24。Service は月数の分だけ月別の入れ物を作るため、上限が無いと
+     * 巨大な値でメモリを使い切れる。範囲外は 400。</p>
      */
     @GetMapping("/teams/{teamId}/members/{userId}/service-history/summary")
     @Operation(summary = "メンバー履歴サマリー")
@@ -258,7 +263,7 @@ public class ServiceRecordController {
     public ResponseEntity<ApiResponse<ServiceHistorySummaryResponse>> getMemberSummary(
             @PathVariable Long teamId,
             @PathVariable Long userId,
-            @RequestParam(defaultValue = "6") int months) {
+            @RequestParam(defaultValue = "6") @Min(1) @Max(24) int months) {
         ServiceHistorySummaryResponse response = recordService.getMemberSummary(
                 teamId, userId, SecurityUtils.getCurrentUserId(), months);
         return ResponseEntity.ok(ApiResponse.of(response));
