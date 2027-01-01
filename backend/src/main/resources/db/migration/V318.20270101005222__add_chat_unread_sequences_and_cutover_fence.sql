@@ -16,7 +16,7 @@ CREATE TABLE chat_unread_cutover (
     legacy_message_id_limit BIGINT UNSIGNED NOT NULL,
     PRIMARY KEY (id),
     CONSTRAINT chk_chat_unread_cutover_singleton CHECK (id = 1)
-) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci COMMENT='チャット未読切替の固定境界';
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_0900_ai_ci COMMENT='チャット未読切替の固定境界';
 
 -- 同じ上限の再実行は許可する。上限の再計算・変更と行削除による切替解除は拒否する。
 CREATE TRIGGER trg_chat_unread_cutover_immutable_update
