@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { MatchProposalResponse, MatchRequestResponse } from '~/types/matching'
 import type { PageMeta } from '~/types/api'
 
@@ -10,7 +11,7 @@ definePageMeta({
 const PAGE_SIZE = 20
 const emptyMeta = (): PageMeta => ({ page: 0, size: PAGE_SIZE, total: 0, totalPages: 0 })
 const route = useRoute()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { getTeamRequests, getRequest, getProposals, acceptProposal, rejectProposal } = useMatchingApi()
 const { success, error } = useNotification()
 
@@ -218,7 +219,7 @@ watch(() => [teamSlug.value, teamAccess.value, requestId.value, proposalId.value
           <p v-if="proposal.content.proposedVenue" class="mt-1 text-sm">{{ t('matching.received.venue') }}: {{ proposal.content.proposedVenue }}</p>
           <ul v-if="proposal.proposedDates.length" class="mt-1 list-disc pl-5 text-sm">
             <li v-for="date in proposal.proposedDates" :key="date.id">
-              {{ date.proposedDate }} {{ date.proposedTimeFrom ?? '' }}{{ date.proposedTimeTo ? ` - ${date.proposedTimeTo}` : '' }}
+              {{ formatNumericLocalDate(date.proposedDate, locale) }} {{ date.proposedTimeFrom ?? '' }}{{ date.proposedTimeTo ? ` - ${date.proposedTimeTo}` : '' }}
             </li>
           </ul>
           <div v-if="proposal.status.status === 'PENDING'" class="mt-3 flex gap-2">

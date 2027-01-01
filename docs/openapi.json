@@ -128144,7 +128144,9 @@
             "schema": {
               "type": "integer",
               "format": "int32",
-              "default": 6
+              "default": 6,
+              "maximum": 24,
+              "minimum": 1
             }
           }
         ],

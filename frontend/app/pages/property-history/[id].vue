@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * 物件履歴パッケージ 詳細ページ（F09.13 Phase 1-ε）。
  *
@@ -22,7 +23,7 @@ import type {
 definePageMeta({ middleware: 'auth' })
 
 const route = useRoute()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { success: showSuccess, error: showError } = useNotification()
 
 const scope = computed<ScopeName>(() => {
@@ -293,19 +294,19 @@ const formattedAmounts = computed(() => {
                 <dt class="font-medium text-surface-600 dark:text-surface-400">
                   {{ t('property.fields.plannedStartDate') }} - {{ t('property.fields.plannedEndDate') }}
                 </dt>
-                <dd>{{ detail.plannedStartDate ?? '-' }} ~ {{ detail.plannedEndDate ?? '-' }}</dd>
+                <dd>{{ formatNumericLocalDate(detail.plannedStartDate, locale) || '-' }} ~ {{ formatNumericLocalDate(detail.plannedEndDate, locale) || '-' }}</dd>
               </div>
               <div>
                 <dt class="font-medium text-surface-600 dark:text-surface-400">
                   {{ t('property.fields.actualStartDate') }} - {{ t('property.fields.actualEndDate') }}
                 </dt>
-                <dd>{{ detail.actualStartDate ?? '-' }} ~ {{ detail.actualEndDate ?? '-' }}</dd>
+                <dd>{{ formatNumericLocalDate(detail.actualStartDate, locale) || '-' }} ~ {{ formatNumericLocalDate(detail.actualEndDate, locale) || '-' }}</dd>
               </div>
               <div v-if="detail.warrantyUntil">
                 <dt class="font-medium text-surface-600 dark:text-surface-400">
                   {{ t('property.fields.warrantyUntil') }}
                 </dt>
-                <dd>{{ detail.warrantyUntil }}</dd>
+                <dd>{{ formatNumericLocalDate(detail.warrantyUntil, locale) }}</dd>
               </div>
             </dl>
 
