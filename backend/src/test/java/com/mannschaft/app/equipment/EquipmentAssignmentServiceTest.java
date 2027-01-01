@@ -4,6 +4,8 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.equipment.dto.AssignEquipmentRequest;
 import com.mannschaft.app.equipment.dto.ConsumeEquipmentRequest;
@@ -15,6 +17,9 @@ import com.mannschaft.app.equipment.repository.EquipmentItemRepository;
 import com.mannschaft.app.equipment.service.EquipmentAssignmentService;
 import com.mannschaft.app.equipment.service.EquipmentAssignmentWriter;
 import com.mannschaft.app.equipment.service.EquipmentItemService;
+import com.mannschaft.app.equipment.service.EquipmentWriteLifecycle;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.equipment.util.QrCodeGenerator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -34,6 +39,7 @@ import java.util.Optional;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 
 @ExtendWith(MockitoExtension.class)
 @DisplayName("EquipmentAssignmentService 単体テスト")
@@ -47,6 +53,9 @@ class EquipmentAssignmentServiceTest {
     @Mock private DomainEventPublisher eventPublisher;
     @Mock private AccessControlService accessControlService;
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
+    @Mock private ScopeLifecycleLockService locks;
+    @Mock private TeamWaiverScopeLifecycleQuery teams;
+    @Mock private OrganizationWaiverScopeLifecycleQuery organizations;
 
     private EquipmentItemService itemService;
     private EquipmentAssignmentService service;
@@ -57,13 +66,15 @@ class EquipmentAssignmentServiceTest {
 
     @BeforeEach
     void setUp() {
+        EquipmentWriteLifecycle lifecycle = new EquipmentWriteLifecycle(locks, teams, organizations);
+        lenient().when(teams.readCommittedState(TEAM_ID)).thenReturn(Optional.of(new ScopeClosureState(false, 0)));
         itemService = new EquipmentItemService(
                 itemRepository, assignmentRepository, equipmentMapper,
-                qrCodeGenerator, storageService, eventPublisher, accessControlService, scopeContentAccessGate);
+                qrCodeGenerator, storageService, eventPublisher, accessControlService, scopeContentAccessGate, lifecycle);
         EquipmentAssignmentWriter writer = new EquipmentAssignmentWriter(
                 itemService, assignmentRepository, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
         service = new EquipmentAssignmentService(
-                assignmentRepository, itemService, writer, equipmentMapper, accessControlService, scopeContentAccessGate);
+                assignmentRepository, itemService, writer, equipmentMapper, accessControlService, scopeContentAccessGate, lifecycle);
     }
 
     private EquipmentItemEntity createItem(EquipmentStatus status, int quantity, int assigned) {

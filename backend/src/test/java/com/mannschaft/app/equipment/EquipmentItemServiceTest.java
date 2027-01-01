@@ -4,6 +4,8 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.storage.StorageService;
 import com.mannschaft.app.equipment.dto.CreateEquipmentItemRequest;
 import com.mannschaft.app.equipment.dto.EquipmentItemResponse;
@@ -13,11 +15,14 @@ import com.mannschaft.app.equipment.repository.EquipmentAssignmentRepository;
 import com.mannschaft.app.equipment.repository.EquipmentItemRepository;
 import com.mannschaft.app.equipment.util.QrCodeGenerator;
 import com.mannschaft.app.equipment.service.EquipmentItemService;
+import com.mannschaft.app.equipment.service.EquipmentWriteLifecycle;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -27,6 +32,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.verify;
 
 @ExtendWith(MockitoExtension.class)
@@ -41,13 +47,23 @@ class EquipmentItemServiceTest {
     @Mock private DomainEventPublisher eventPublisher;
     @Mock private AccessControlService accessControlService;
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
+    @Mock private ScopeLifecycleLockService locks;
+    @Mock private TeamWaiverScopeLifecycleQuery teams;
+    @Mock private OrganizationWaiverScopeLifecycleQuery organizations;
 
-    @InjectMocks
     private EquipmentItemService service;
 
     private static final Long TEAM_ID = 1L;
     private static final Long ITEM_ID = 10L;
     private static final Long ACTOR_USER_ID = 999L;
+
+    @BeforeEach
+    void setUp() {
+        EquipmentWriteLifecycle lifecycle = new EquipmentWriteLifecycle(locks, teams, organizations);
+        lenient().when(teams.readCommittedState(TEAM_ID)).thenReturn(Optional.of(new ScopeClosureState(false, 0)));
+        service = new EquipmentItemService(itemRepository, assignmentRepository, equipmentMapper,
+                qrCodeGenerator, storageService, eventPublisher, accessControlService, scopeContentAccessGate, lifecycle);
+    }
 
     @Nested
     @DisplayName("createForTeam")
@@ -129,6 +145,7 @@ class EquipmentItemServiceTest {
         void 削除_貸出中_例外() {
             EquipmentItemEntity entity = EquipmentItemEntity.builder()
                     .teamId(TEAM_ID).name("ボール").build();
+            given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             given(assignmentRepository.existsByEquipmentItemIdAndReturnedAtIsNull(any())).willReturn(true);
 
@@ -147,6 +164,7 @@ class EquipmentItemServiceTest {
         void 画像削除_正常_イベント発行() {
             EquipmentItemEntity entity = EquipmentItemEntity.builder()
                     .teamId(TEAM_ID).name("ボール").s3Key("old-key").build();
+            given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             given(itemRepository.save(entity)).willReturn(entity);
 
@@ -164,6 +182,7 @@ class EquipmentItemServiceTest {
         void プレサイン_不正タイプ_例外() {
             EquipmentItemEntity entity = EquipmentItemEntity.builder()
                     .teamId(TEAM_ID).name("ボール").build();
+            given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             PresignedUrlRequest request = new PresignedUrlRequest("text/plain", 1000L);
 
@@ -178,6 +197,7 @@ class EquipmentItemServiceTest {
         void プレサイン_サイズ超過_例外() {
             EquipmentItemEntity entity = EquipmentItemEntity.builder()
                     .teamId(TEAM_ID).name("ボール").build();
+            given(itemRepository.findByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             given(itemRepository.findForUpdateByIdAndTeamId(ITEM_ID, TEAM_ID)).willReturn(Optional.of(entity));
             PresignedUrlRequest request = new PresignedUrlRequest("image/jpeg", 6 * 1024 * 1024L);
 
