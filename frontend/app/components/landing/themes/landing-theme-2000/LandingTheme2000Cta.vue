@@ -6,7 +6,7 @@ const { t } = useI18n()
 <template>
   <section class="glass-window cta-window" aria-labelledby="cta2000-heading">
     <div class="window-titlebar">
-      <span class="titlebar-title">今すぐ無料でスタート</span>
+      <span class="titlebar-title">{{ t('landing.era_themes.y2000.cta_window_title') }}</span>
       <span class="titlebar-close" aria-hidden="true">●</span>
     </div>
     <div class="window-body cta-body">
