@@ -45,11 +45,10 @@ class OrganizationRecruitmentListingControllerTest {
     @Mock
     private RecruitmentListingService listingService;
 
-    /** 一覧の閲覧に親チーム上限を課す共通の門（void。許可側は何もしない）。 */
-    @Mock
-    private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
-
-    /** 作成の認可（募集管理の門）を tx の外で行う Facade（CMP-261217-1436。作成は Facade 経由になった）。 */
+    /**
+     * 一覧・作成の認可を tx の外で行う Facade。作成は CMP-261217-1436、一覧は CMP-261217-1435 で Facade 経由になった
+     * （一覧の閲覧の門・下書きの閲覧範囲の判定は Facade の責務。Controller は Service を直接呼ばない）。
+     */
     @Mock
     private com.mannschaft.app.recruitment.service.RecruitmentListingFacade listingFacade;
 
@@ -154,8 +153,8 @@ class OrganizationRecruitmentListingControllerTest {
             Page<RecruitmentListingSummaryResponse> page = new PageImpl<>(
                     java.util.List.of(summary), PageRequest.of(0, 20), 1);
 
-            given(listingService.listByScope(
-                    eq(RecruitmentScopeType.ORGANIZATION), eq(ORG_ID), any(), any()))
+            given(listingFacade.listByScope(
+                    eq(RecruitmentScopeType.ORGANIZATION), eq(ORG_ID), any(), any(), any()))
                     .willReturn(page);
 
             ResponseEntity<PagedResponse<RecruitmentListingSummaryResponse>> result =
@@ -165,6 +164,7 @@ class OrganizationRecruitmentListingControllerTest {
             assertThat(result.getBody()).isNotNull();
             assertThat(result.getBody().getData()).hasSize(1);
             assertThat(result.getBody().getData().get(0).getId()).isEqualTo(1L);
+            org.mockito.Mockito.verifyNoInteractions(listingService);
         }
 
         @Test
@@ -174,8 +174,8 @@ class OrganizationRecruitmentListingControllerTest {
             Page<RecruitmentListingSummaryResponse> emptyPage =
                     new PageImpl<>(java.util.List.of(), PageRequest.of(0, 20), 0);
 
-            given(listingService.listByScope(
-                    eq(RecruitmentScopeType.ORGANIZATION), eq(ORG_ID), any(), any()))
+            given(listingFacade.listByScope(
+                    eq(RecruitmentScopeType.ORGANIZATION), eq(ORG_ID), any(), any(), any()))
                     .willReturn(emptyPage);
 
             ResponseEntity<PagedResponse<RecruitmentListingSummaryResponse>> result =
