@@ -149,11 +149,15 @@ public class EmailOutboxEntity extends UuidV7Entity {
         this.status = EmailOutboxStatus.SENDING.name();
     }
 
-    /** SES 送信成功時。{@link EmailOutboxStatus#SENT} に確定し、messageId と sent_at を記録。 */
+    /**
+     * SES 送信成功時。{@link EmailOutboxStatus#SENT} に確定し、messageId と sent_at を記録。
+     * 再送しないので秘密を含む payload は消す（CMP-261230-1648）。
+     */
     public void markSent(String sesMessageId) {
         this.status = EmailOutboxStatus.SENT.name();
         this.sesMessageId = sesMessageId;
         this.sentAt = LocalDateTime.now();
+        this.payloadJson = null;
     }
 
     /**
@@ -192,9 +196,10 @@ public class EmailOutboxEntity extends UuidV7Entity {
         this.lastError = truncateError(ex);
     }
 
-    /** SYSTEM_ADMIN の手動キャンセル。 */
+    /** SYSTEM_ADMIN の手動キャンセル。再送しないので秘密を含む payload は消す（CMP-261230-1648）。 */
     public void markCancelled() {
         this.status = EmailOutboxStatus.CANCELLED.name();
+        this.payloadJson = null;
     }
 
     /**

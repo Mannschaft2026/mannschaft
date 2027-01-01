@@ -7,6 +7,7 @@ import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.List;
@@ -74,17 +75,20 @@ public interface EmailOutboxRepository extends JpaRepository<EmailOutboxEntity, 
     int recoverStuckSending(@Param("threshold") LocalDateTime threshold);
 
     /**
-     * 保持期間バッチ: payload_json を NULL 化する (設計書 §9.1、30 日経過後)。
-     * to_address / to_address_hash は別バッチ (13 ヶ月) で処理する。
+     * 保持期間バッチ: payload_json を最大 {@code limit} 件 NULL 化する (設計書 §9.1、30 日経過後)。
+     * 1 回の呼び出しが 1 トランザクション。to_address / to_address_hash は別バッチ (13 ヶ月) で処理する。
      */
+    @Transactional
     @Modifying
     @Query(value = """
             UPDATE email_outbox
                SET payload_json = NULL
              WHERE created_at < :threshold
                AND payload_json IS NOT NULL
+             ORDER BY created_at
+             LIMIT :limit
             """, nativeQuery = true)
-    int purgePayloadBefore(@Param("threshold") LocalDateTime threshold);
+    int purgePayloadBefore(@Param("threshold") LocalDateTime threshold, @Param("limit") int limit);
 
     /**
      * SYSTEM_ADMIN 向け一覧取得。フィルターは NULL で全件対象 (設計書 §6.2)。

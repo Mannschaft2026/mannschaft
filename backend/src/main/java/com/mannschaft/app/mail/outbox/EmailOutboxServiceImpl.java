@@ -46,6 +46,9 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
     /** payload_json の上限 (バイト)。VARBINARY(8192) - GCM オーバーヘッド余裕。 */
     static final int PAYLOAD_MAX_BYTES = 8000;
 
+    /** payload 消去済みで送信・再送できないことを表すエラーコード。 */
+    static final String PAYLOAD_PURGED_ERROR_CODE = "EMAIL_OUTBOX_PAYLOAD_PURGED";
+
     private final EmailOutboxRepository repository;
     private final EncryptionService encryption;
     private final EmailTemplateRenderer renderer;
@@ -222,6 +225,18 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
             return;
         }
 
+        // CMP-261230-1648: payload が消去済みの行は、空の変数で本文を描画して送らず DEAD_LETTER にする
+        if (row.getPayloadJson() == null) {
+            EmailOutboxValidationException purged = new EmailOutboxValidationException(
+                    PAYLOAD_PURGED_ERROR_CODE, "PAYLOAD_PURGED: payload_json は消去済みのため送信できない");
+            row.markDeadLetter(purged);
+            repository.save(row);
+            meterRegistry.counter("email_outbox.dead_letter",
+                    "template", row.getTemplateKind()).increment();
+            notifyDeadLetter(row, purged);
+            return;
+        }
+
         row.markSending();
         repository.save(row);
 
@@ -288,14 +303,16 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
         }
     }
 
-    /** payload JSON 化 → サイズチェック → 暗号化。 */
+    /**
+     * payload JSON 化 → サイズチェック → 暗号化。
+     *
+     * <p>空の変数も {@code {}} として暗号化して保存する。payload_json の NULL は「消去済み」だけを表す
+     * （CMP-261230-1648）。</p>
+     */
     private byte[] encryptPayload(Map<String, String> payloadVars) {
-        if (payloadVars == null || payloadVars.isEmpty()) {
-            return null;
-        }
         byte[] jsonBytes;
         try {
-            jsonBytes = objectMapper.writeValueAsBytes(payloadVars);
+            jsonBytes = objectMapper.writeValueAsBytes(payloadVars == null ? Map.of() : payloadVars);
         } catch (JsonProcessingException ex) {
             throw new EmailOutboxValidationException(
                     "EMAIL_OUTBOX_002",
@@ -314,9 +331,6 @@ public class EmailOutboxServiceImpl implements EmailOutboxService {
 
     /** 暗号化済 payload を復号して Map<String,String> に戻す。 */
     private Map<String, String> decodePayload(byte[] encrypted) {
-        if (encrypted == null) {
-            return Map.of();
-        }
         byte[] decrypted = encryption.decryptBytes(encrypted);
         try {
             return objectMapper.readValue(decrypted, new TypeReference<Map<String, String>>() {});

@@ -4,9 +4,11 @@ import com.mannschaft.app.admin.dto.EmailOutboxDetailResponse;
 import com.mannschaft.app.admin.dto.EmailOutboxMetricsResponse;
 import com.mannschaft.app.admin.dto.EmailOutboxSummaryResponse;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.security.AuthorizedByPathConfig;
 import com.mannschaft.app.mail.outbox.EmailOutboxAdminService;
+import com.mannschaft.app.mail.outbox.EmailOutboxValidationException;
 import com.mannschaft.app.supportaccess.web.SupportAccessDenied;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -17,6 +19,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -25,6 +28,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
@@ -88,11 +92,11 @@ public class SystemAdminEmailOutboxController {
     }
 
     /**
-     * outbox 詳細取得（PII 含む）。閲覧時に監査ログを記録する。
+     * outbox 詳細取得（マスク済み宛先を含む）。閲覧時に監査ログを記録する。
      */
     @GetMapping("/{id}")
-    @Operation(summary = "メール outbox 詳細取得", description = "to_address / payload を復号して返す。閲覧ログを記録する。")
-    // F10.9 第2回検分: メール outbox の payloadVars は確認リンク・ワンタイムコード等の資格情報を運びうるため（型が見えない Map）、代理閲覧中は拒否する（SUPPORT_ACCESS_004）
+    @Operation(summary = "メール outbox 詳細取得", description = "マスク済み宛先と payload の有無を返す（payload の中身は返さない）。閲覧ログを記録する。")
+    // F10.9 第2回検分: メール outbox の詳細は個人宛の送信記録（宛先・件名種別・エラー内容）のため、代理閲覧中は拒否する（SUPPORT_ACCESS_004）
     @SupportAccessDenied
     public ResponseEntity<ApiResponse<EmailOutboxDetailResponse>> getDetail(
             @PathVariable UUID id, HttpServletRequest request) {
@@ -146,5 +150,12 @@ public class SystemAdminEmailOutboxController {
         } catch (IllegalStateException e) {
             return ResponseEntity.status(HttpStatus.CONFLICT).build();
         }
+    }
+
+    /** payload 消去済みの再送は、FE が理由を出し分けられるようコード付きの 409 にする。 */
+    @ExceptionHandler(EmailOutboxValidationException.class)
+    public ResponseEntity<ErrorResponse> handleOutboxValidation(EmailOutboxValidationException e) {
+        return ResponseEntity.status(HttpStatus.CONFLICT)
+                .body(new ErrorResponse(new ErrorResponse.ErrorDetail(e.getErrorCode(), e.getMessage(), List.of())));
     }
 }

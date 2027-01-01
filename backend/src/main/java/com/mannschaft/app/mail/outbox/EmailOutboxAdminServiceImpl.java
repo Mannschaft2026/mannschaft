@@ -1,7 +1,5 @@
 package com.mannschaft.app.mail.outbox;
 
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.admin.dto.EmailOutboxDetailResponse;
 import com.mannschaft.app.admin.dto.EmailOutboxMetricsResponse;
 import com.mannschaft.app.admin.dto.EmailOutboxSummaryResponse;
@@ -19,14 +17,14 @@ import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.LocalDateTime;
-import java.util.Map;
 import java.util.NoSuchElementException;
 import java.util.UUID;
 
 /**
  * F09.18 Phase 18-d: SYSTEM_ADMIN 向け outbox 管理サービス実装。
  *
- * <p>PII（to_address / payload_json）はこのサービス内でのみ復号する。
+ * <p>payload_json は再設定 URL・OTP・ZIP パスワード等の秘密を含むため復号せず、有無だけを返す。
+ * 宛先は復号してもマスクした形だけを返す（CMP-261230-1648）。
  * 閲覧・操作のたびに監査ログを非同期記録する。</p>
  */
 @Slf4j
@@ -37,7 +35,6 @@ public class EmailOutboxAdminServiceImpl implements EmailOutboxAdminService {
     private final EmailOutboxRepository outboxRepository;
     private final EncryptionService encryptionService;
     private final AuditLogService auditLogService;
-    private final ObjectMapper objectMapper;
     /** CMP-261021-1341: 再キュー時の {@code next_attempt_at} に使う壁時計（従来の引数なし now() と同じ基準）。 */
     @Qualifier("wallClock")
     private final Clock clock;
@@ -58,8 +55,10 @@ public class EmailOutboxAdminServiceImpl implements EmailOutboxAdminService {
         EmailOutboxEntity entity = outboxRepository.findById(id)
                 .orElseThrow(() -> new NoSuchElementException("outbox エントリが存在しません: " + id));
 
-        String decryptedToAddress = decryptToAddress(entity);
-        Map<String, String> payloadVars = decryptPayloadVars(entity);
+        String maskedToAddress = EmailAddressMasker.mask(decryptToAddress(entity));
+        String payloadState = entity.getPayloadJson() == null
+                ? EmailOutboxDetailResponse.PAYLOAD_PURGED
+                : EmailOutboxDetailResponse.PAYLOAD_PRESENT;
 
         // 監査ログ: SYSTEM_ADMIN が閲覧した事実を記録（PII 自体はログに含めない）
         auditLogService.record(
@@ -75,8 +74,8 @@ public class EmailOutboxAdminServiceImpl implements EmailOutboxAdminService {
                 entity.getSourceDomain(),
                 entity.getSourceEventId(),
                 entity.getLocale(),
-                decryptedToAddress,
-                payloadVars,
+                maskedToAddress,
+                payloadState,
                 entity.getRetryCount(),
                 entity.getSesMessageId(),
                 entity.getCreatedAt(),
@@ -93,6 +92,11 @@ public class EmailOutboxAdminServiceImpl implements EmailOutboxAdminService {
 
         if (!EmailOutboxStatus.DEAD_LETTER.name().equals(entity.getStatus())) {
             throw new IllegalStateException("状態が DEAD_LETTER ではありません: " + entity.getStatus());
+        }
+        if (entity.getPayloadJson() == null) {
+            throw new EmailOutboxValidationException(
+                    EmailOutboxServiceImpl.PAYLOAD_PURGED_ERROR_CODE,
+                    "本文の変数が消去済みのため再送できません");
         }
 
         entity.markPendingForRetry(LocalDateTime.now(clock));
@@ -182,23 +186,5 @@ public class EmailOutboxAdminServiceImpl implements EmailOutboxAdminService {
         }
         byte[] plain = encryptionService.decryptBytes(entity.getToAddress());
         return new String(plain, StandardCharsets.UTF_8);
-    }
-
-    /**
-     * payload_json を復号して Map に変換する。
-     * null（30 日パージ済）の場合は null を返す。
-     */
-    private Map<String, String> decryptPayloadVars(EmailOutboxEntity entity) {
-        if (entity.getPayloadJson() == null) {
-            return null;
-        }
-        try {
-            byte[] plain = encryptionService.decryptBytes(entity.getPayloadJson());
-            String json = new String(plain, StandardCharsets.UTF_8);
-            return objectMapper.readValue(json, new TypeReference<Map<String, String>>() {});
-        } catch (Exception e) {
-            log.warn("payload_json の復号に失敗した: {}", e.getMessage());
-            return null;
-        }
     }
 }

@@ -203,7 +203,12 @@ class SystemAdminEmailOutboxSecretContractIT extends AbstractMySqlIntegrationTes
         jdbcTemplate.update("UPDATE email_outbox SET payload_json = NULL, status = 'DEAD_LETTER' WHERE id = ?",
                 uuidBytes(id));
 
-        mockMvc.perform(post(BASE + "/" + id + "/retry")).andExpect(status().isConflict());
+        String body = mockMvc.perform(post(BASE + "/" + id + "/retry"))
+                .andExpect(status().isConflict())
+                .andReturn().getResponse().getContentAsString();
+
+        assertThat(objectMapper.readTree(body).path("error").path("code").asText())
+                .as("AC-8 FE が理由を出し分ける error.code").isEqualTo("EMAIL_OUTBOX_PAYLOAD_PURGED");
 
         assertThat(statusOf(id)).as("AC-8 PENDING に戻さない（送れない行を再キューしない）").isEqualTo("DEAD_LETTER");
     }

@@ -40086,7 +40086,7 @@ export interface paths {
         };
         /**
          * メール outbox 詳細取得
-         * @description to_address / payload を復号して返す。閲覧ログを記録する。
+         * @description マスク済み宛先と payload の有無を返す（payload の中身は返さない）。閲覧ログを記録する。
          */
         get: operations["getDetail_6"];
         put?: never;
@@ -84042,11 +84042,10 @@ export interface components {
             id?: string;
             lastError?: string;
             locale?: string;
+            maskedToAddress?: string;
             /** Format: date-time */
             nextAttemptAt?: string;
-            payloadVars?: {
-                [key: string]: string;
-            };
+            payloadState?: string;
             /** Format: int32 */
             retryCount?: number;
             /** Format: date-time */
@@ -84056,7 +84055,6 @@ export interface components {
             sourceEventId?: string;
             status?: string;
             templateKind?: string;
-            toAddress?: string;
         };
         ApiResponseEmailOutboxMetricsResponse: {
             data?: components["schemas"]["EmailOutboxMetricsResponse"];

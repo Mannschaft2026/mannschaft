@@ -34,6 +34,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -112,10 +113,9 @@ class EmailOutboxAdminServiceTest {
     // -----------------------------------------------------------------------
 
     @Test
-    @DisplayName("getDetail_exists_returnsDecryptedPayload: to_address と payloadVars が復号されて返る")
-    void getDetail_exists_returnsDecryptedPayload() throws Exception {
+    @DisplayName("getDetail_exists_returnsMaskedAddress: 宛先はマスクし、payload は復号せず PRESENT を返す")
+    void getDetail_exists_returnsMaskedAddress() {
         String expectedEmail = "user@example.com";
-        String expectedJson = "{\"name\":\"Alice\"}";
         byte[] encryptedAddress = "enc_addr".getBytes(StandardCharsets.UTF_8);
         byte[] encryptedPayload = "enc_payload".getBytes(StandardCharsets.UTF_8);
 
@@ -126,19 +126,18 @@ class EmailOutboxAdminServiceTest {
         when(outboxRepository.findById(TEST_ID)).thenReturn(Optional.of(entity));
         when(encryptionService.decryptBytes(encryptedAddress))
                 .thenReturn(expectedEmail.getBytes(StandardCharsets.UTF_8));
-        when(encryptionService.decryptBytes(encryptedPayload))
-                .thenReturn(expectedJson.getBytes(StandardCharsets.UTF_8));
 
         EmailOutboxDetailResponse response =
                 service.getOutboxDetail(TEST_ID, OPERATOR_ID, IP, UA);
 
-        assertThat(response.toAddress()).isEqualTo(expectedEmail);
-        assertThat(response.payloadVars()).containsEntry("name", "Alice");
+        assertThat(response.maskedToAddress()).isEqualTo("us***@example.com");
+        assertThat(response.payloadState()).isEqualTo("PRESENT");
+        verify(encryptionService, never()).decryptBytes(encryptedPayload);
     }
 
     @Test
-    @DisplayName("getDetail_payloadNull_returnsNullPayloadVars: payload_json が null の場合 payloadVars も null")
-    void getDetail_payloadNull_returnsNullPayloadVars() {
+    @DisplayName("getDetail_payloadNull_returnsPurged: payload_json が null の場合 PURGED を返す")
+    void getDetail_payloadNull_returnsPurged() {
         byte[] encryptedAddress = "enc_addr".getBytes(StandardCharsets.UTF_8);
         EmailOutboxEntity entity = buildEntity(EmailOutboxStatus.SENT.name());
         entity.setToAddress(encryptedAddress);
@@ -151,7 +150,7 @@ class EmailOutboxAdminServiceTest {
         EmailOutboxDetailResponse response =
                 service.getOutboxDetail(TEST_ID, OPERATOR_ID, IP, UA);
 
-        assertThat(response.payloadVars()).isNull();
+        assertThat(response.payloadState()).isEqualTo("PURGED");
     }
 
     @Test
@@ -189,6 +188,7 @@ class EmailOutboxAdminServiceTest {
     @DisplayName("retryDeadLetter_deadLetterState_changesPending: DEAD_LETTER → PENDING に遷移し save が呼ばれる")
     void retryDeadLetter_deadLetterState_changesPending() {
         EmailOutboxEntity entity = buildEntity(EmailOutboxStatus.DEAD_LETTER.name());
+        entity.setPayloadJson("enc_payload".getBytes(StandardCharsets.UTF_8));
         when(outboxRepository.findById(TEST_ID)).thenReturn(Optional.of(entity));
 
         service.retryDeadLetter(TEST_ID, OPERATOR_ID, IP, UA);
@@ -212,6 +212,19 @@ class EmailOutboxAdminServiceTest {
         assertThatThrownBy(() -> service.retryDeadLetter(TEST_ID, OPERATOR_ID, IP, UA))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessageContaining("DEAD_LETTER ではありません");
+    }
+
+    @Test
+    @DisplayName("retryDeadLetter_payloadPurged_throws: payload 消去済みは再送できず DEAD_LETTER のまま")
+    void retryDeadLetter_payloadPurged_throws() {
+        EmailOutboxEntity entity = buildEntity(EmailOutboxStatus.DEAD_LETTER.name());
+        entity.setPayloadJson(null);
+        when(outboxRepository.findById(TEST_ID)).thenReturn(Optional.of(entity));
+
+        assertThatThrownBy(() -> service.retryDeadLetter(TEST_ID, OPERATOR_ID, IP, UA))
+                .isInstanceOf(EmailOutboxValidationException.class)
+                .extracting("errorCode").isEqualTo("EMAIL_OUTBOX_PAYLOAD_PURGED");
+        assertThat(entity.getStatus()).isEqualTo(EmailOutboxStatus.DEAD_LETTER.name());
     }
 
     // -----------------------------------------------------------------------
