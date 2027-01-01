@@ -18,6 +18,8 @@ import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.PaymentItemType;
 import com.mannschaft.app.payment.entity.ContentPaymentGateEntity;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
+import com.mannschaft.app.payment.service.PaymentGateService;
+import com.mannschaft.app.role.service.DefaultAccessControlService;
 import com.mannschaft.app.social.announcement.AnnouncementSourceReadability.SourceState;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
@@ -31,7 +33,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.mockito.stubbing.Answer;
+import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -42,6 +46,8 @@ import java.util.Arrays;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -58,6 +64,12 @@ import static org.mockito.Mockito.doAnswer;
  *       管理者判定（{@link AccessControlService#isSystemAdmin}・{@code getRoleName}）、F00 の snapshot
  *       （{@link MembershipBatchQueryService#snapshotForUser}）の呼び出しを、呼び出し時のスタックで<b>部品の経路</b>
  *       （スタックに {@link AnnouncementSourceReadability} がある）とそれ以外に分ける。</li>
+ *   <li>役割の解決は RoleResolver の spy で数える。管理者判定と F00 の snapshot は spy にしない（下記）。それぞれが 1 回の呼び出しに
+ *       つき必ず 1 本だけ発行する入口の SQL（isSystemAdmin と snapshot は {@code existsSystemAdminByUserId}、getRoleName は
+ *       {@code countActiveUserById}）を、発行時のスタックに実装のメソッドのフレームがあることで呼び出しとして数える。
+ *       「1 回の呼び出しにつき入口の SQL が 1 本」は各試験の冒頭で較正する（同じ入口を 2 回呼んで 2 回と数えること）。
+ *       0 回の主張（部品の経路・filterAnnouncementGated の下）は入口の SQL に限らず、そのメソッドのフレームの下の SQL が 1 本も
+ *       無いことで確かめる。</li>
  *   <li>SYSTEM_ADMIN の照会（{@code existsSystemAdminByUserId} の SQL）は、SQL の発行時のスタックで、<b>F00 の内部</b>
  *       （スタックに {@code MembershipBatchQueryService#snapshotForUser} がある）とそれ以外に分ける。</li>
  * </ul>
@@ -71,7 +83,13 @@ import static org.mockito.Mockito.doAnswer;
  * 新旧どちらの経路でも getRoleName・isSystemAdmin・役割の解決・F00 の snapshot の外の SYSTEM_ADMIN の照会が絶対に 0 回
  * （新旧の比較だけでは両方に同じだけ増える追加を見逃すため。空振りしないよう、その下で課金の一括判定と SQL が記録されたことも確かめる）。(3) 部品の経路の外の呼び出し回数は、部品を判定なしに差し替えた旧経路と
  * 新経路で同じ（DashboardService 側に新しい課金の管理者判定・余分な役割の解決を足していない）。</p>
+ *
+ * <p>上書きの組は {@code OrgAnnouncementReadBatchIT} と同じ（RoleResolver・PaymentGateService の spy と
+ * {@code @AutoConfigureMockMvc(addFilters = false)}）にして TestContext を共有する（構成キーを増やさない）。
+ * {@link AccessControlService} は認可型なので spy にしない（ContextOverrideCensusGuardTest。上書きすると認可を検査しなくなる）。
+ * {@link MembershipBatchQueryService} も、spy にすると別の構成キーになるため SQL で数える。</p>
  */
+@AutoConfigureMockMvc(addFilters = false)
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("CMP-261231-1620 S 元の判定の経路の役割解決・管理者判定の呼び出し回数")
@@ -82,16 +100,24 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
     /** 告知自身の課金と元の判定を合成する DashboardService の私的メソッド（スタックの 1 フレーム）。 */
     private static final String FILTER_GATED = DashboardService.class.getName() + "#filterAnnouncementGated";
 
-    @MockitoSpyBean private RoleResolver roleResolver;
-    @MockitoSpyBean private AccessControlService accessControlService;
-    @MockitoSpyBean private MembershipBatchQueryService membershipBatchQueryService;
-    @MockitoSpyBean private com.mannschaft.app.payment.service.PaymentGateService paymentGateService;
+    /** 管理者判定の実装クラス（呼び出しはこのクラスのメソッドのフレームで見分ける）。 */
+    private static final String ACCESS_CONTROL = DefaultAccessControlService.class.getName();
+    private static final String IS_SYSTEM_ADMIN = ACCESS_CONTROL + "#isSystemAdmin";
+    private static final String GET_ROLE_NAME = ACCESS_CONTROL + "#getRoleName";
+    private static final String SNAPSHOT_FOR_USER = SNAPSHOT_OWNER + "#snapshotForUser";
 
+    // OrgAnnouncementReadBatchIT と同じ上書き構成（フィールド名も同じ）にして TestContext を共有する
+    @MockitoSpyBean private PaymentGateService paymentGateService;
+    @MockitoSpyBean private RoleResolver roleResolver;
+
+    @Autowired private AccessControlService accessControlService;
+    @Autowired private MembershipBatchQueryService membershipBatchQueryService;
     @Autowired private DashboardService dashboardService;
     @Autowired private AnnouncementSourceReadability readability;
     @PersistenceContext private EntityManager em;
 
     private final List<Call> calls = java.util.Collections.synchronizedList(new ArrayList<>());
+    private Thread testThread;
     private String key;
     private Long orgX;
     private Long t1;
@@ -124,6 +150,8 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
 
     private Answer<Object> record(String method) {
         return invocation -> {
+            // SQL は呼び出したスレッドでだけ記録するので、spy の呼び出しも同じスレッドであることを確かめる（別スレッドなら数え落とす）
+            assertThat(Thread.currentThread()).as("%s の呼び出しはテストのスレッドで", method).isSameAs(testThread);
             calls.add(new Call(method, currentStack(), Arrays.asList(invocation.getArguments())));
             return invocation.callRealMethod();
         };
@@ -131,11 +159,9 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
 
     @BeforeEach
     void setUp() {
+        testThread = Thread.currentThread();
         doAnswer(record("resolveViewerRolesFresh")).when(roleResolver).resolveViewerRolesFresh(any(), any());
         doAnswer(record("resolveViewerRoleForPreview")).when(roleResolver).resolveViewerRoleForPreview(any(), any(), any());
-        doAnswer(record("isSystemAdmin")).when(accessControlService).isSystemAdmin(any());
-        doAnswer(record("getRoleName")).when(accessControlService).getRoleName(any(), any(), any());
-        doAnswer(record("snapshotForUser")).when(membershipBatchQueryService).snapshotForUser(any(), any(), any(), any());
         doAnswer(record("checkAccessBatch")).when(paymentGateService).checkAccessBatch(
                 any(), org.mockito.ArgumentMatchers.anyCollection(), any(), org.mockito.ArgumentMatchers.anyMap());
 
@@ -169,7 +195,7 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
         teamFeed(blog(t1, null, Visibility.MEMBERS_AND_ABOVE));
         flushAndClear();
 
-        verifyCalls(() -> dashboardService.getTeamDashboard(osm, t1, "WEEK"), 5);
+        verifyCalls(osm, () -> dashboardService.getTeamDashboard(osm, t1, "WEEK"), 5);
     }
 
     @Test
@@ -183,10 +209,11 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
         orgThreadFeed();
         flushAndClear();
 
-        verifyCalls(() -> dashboardService.getOrgDashboard(oa, orgX, "WEEK"), 3);
+        verifyCalls(oa, () -> dashboardService.getOrgDashboard(oa, orgX, "WEEK"), 3);
     }
 
-    private void verifyCalls(Runnable page, int expectedFeeds) {
+    private void verifyCalls(Long viewer, Runnable page, int expectedFeeds) {
+        calibrate(viewer);
         // 旧経路（部品を判定なしに差し替え）
         LegacyReadability legacy = new LegacyReadability();
         dashboardService.setAnnouncementSourceReadability(legacy);
@@ -202,6 +229,11 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
         assertThat(componentCalls.stream().filter(c -> c.through(AnnouncementPreviewSourceService.class.getName()))
                 .map(Call::method).filter(m -> !m.equals("snapshotForUser")).toList())
                 .as("元の F00・課金の判定からの役割の解決・isSystemAdmin・getRoleName").isEmpty();
+        // (2a') 部品の経路（元の F00・課金の判定を含む）の下では isSystemAdmin・getRoleName が SQL を 1 本も発行しない
+        //       （入口の SQL に限らない。呼べば必ず SQL が出るので、0 本は呼び出し 0 回を意味する）
+        assertThat(after.sqls().stream().filter(q -> q.through(COMPONENT)).filter(SqlAt::underAdminCheck)
+                .map(SqlAt::sql).toList())
+                .as("部品の経路の isSystemAdmin・getRoleName の下の SQL").isEmpty();
         // (2b) 部品の経路の役割の解決は、宛先チームの委任資格 Qa のためのチームの役割の一括の 1 回だけ（プレビューの委任と同じ）。
         //      組織の役割は解かない（DashboardService の 1 回を受け取る）。管理者判定は 0 回
         List<Call> componentRoleCalls = componentCalls.stream()
@@ -271,6 +303,8 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
                 .toList();
         assertThat(roleOrAdmin.stream().map(Call::method).toList())
                 .as("%s: filterAnnouncementGated の下の getRoleName・isSystemAdmin・役割の解決", label).isEmpty();
+        assertThat(gatedSqls.stream().filter(SqlAt::underAdminCheck).map(SqlAt::sql).toList())
+                .as("%s: filterAnnouncementGated の下の isSystemAdmin・getRoleName の SQL", label).isEmpty();
         List<SqlAt> directSysAdmin = gatedSqls.stream().filter(SqlAt::systemAdmin)
                 .filter(q -> !q.stack().contains(SNAPSHOT_OWNER + "#snapshotForUser")).toList();
         assertThat(directSysAdmin.stream().map(SqlAt::sql).toList())
@@ -299,6 +333,66 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
         boolean systemAdmin() {
             return sql.toUpperCase().contains("SYSTEM_ADMIN");
         }
+
+        /** getRoleName の入口（UserRoleRepository#countActiveUserById: 利用者が有効かの照会）か。 */
+        boolean activeUserCount() {
+            String upper = sql.toUpperCase().replaceAll("\\s+", " ");
+            return upper.contains("FROM USERS U") && upper.contains("U.STATUS = 'ACTIVE'")
+                    && !upper.contains("USER_ROLES");
+        }
+
+        boolean through(String className) {
+            return stack.stream().anyMatch(frame -> frame.startsWith(className + "#"));
+        }
+
+        /** 管理者判定（isSystemAdmin・getRoleName）の実装のフレームの下で発行された SQL か。 */
+        boolean underAdminCheck() {
+            return stack.contains(IS_SYSTEM_ADMIN) || stack.contains(GET_ROLE_NAME);
+        }
+
+        /**
+         * 入口の SQL を呼び出し 1 回として {@link Call} にする（入口でない SQL は null）。isSystemAdmin と F00 の snapshot は
+         * {@code existsSystemAdminByUserId}、getRoleName は {@code countActiveUserById} を 1 回につき 1 本だけ発行する（較正で確かめる）。
+         */
+        Call asCall() {
+            String method = null;
+            if (stack.contains(IS_SYSTEM_ADMIN) && systemAdmin()) {
+                method = "isSystemAdmin";
+            } else if (stack.contains(GET_ROLE_NAME) && activeUserCount()) {
+                method = "getRoleName";
+            } else if (stack.contains(SNAPSHOT_FOR_USER) && systemAdmin() && !underAdminCheck()) {
+                method = "snapshotForUser";
+            }
+            return method == null ? null : new Call(method, stack, List.of());
+        }
+    }
+
+    /**
+     * 較正: 入口の SQL で呼び出しを数える前提（isSystemAdmin・getRoleName・F00 の snapshot は 1 回の呼び出しにつき入口の SQL を
+     * 1 本だけ出す）と、AccessControlService の実体が {@link DefaultAccessControlService} であること（フレームの名前）を確かめる。
+     * 前提が崩れたら数え方が狂うので、ここで red にする。
+     */
+    private void calibrate(Long viewer) {
+        assertThat(AopUtils.getTargetClass(accessControlService).getName()).as("AccessControlService の実体")
+                .isEqualTo(ACCESS_CONTROL);
+        flushAndClear();
+        List<SqlAt> sqls = new ArrayList<>();
+        try (var capture = SqlIntentCounter.captureCurrentThread(sql -> sqls.add(new SqlAt(sql, currentStack())))) {
+            for (int i = 0; i < 2; i++) {
+                accessControlService.isSystemAdmin(viewer);
+                accessControlService.getRoleName(viewer, orgX, "ORGANIZATION");
+                accessControlService.getRoleName(viewer, t1, "TEAM");
+                membershipBatchQueryService.snapshotForUser(viewer, Set.of(new ScopeKey("ORGANIZATION", orgX)),
+                        Set.of(new ScopeKey("TEAM", t1)), Set.of());
+            }
+        }
+        Map<String, Long> counted = sqls.stream().map(SqlAt::asCall).filter(Objects::nonNull)
+                .collect(Collectors.groupingBy(Call::method, java.util.TreeMap::new, Collectors.counting()));
+        assertThat(counted).as("較正: 入口の SQL で数えた呼び出し回数（実際の呼び出し回数と同じ）")
+                .isEqualTo(Map.of("getRoleName", 4L, "isSystemAdmin", 2L, "snapshotForUser", 2L));
+        assertThat(sqls.stream().filter(SqlAt::underAdminCheck).count()).as("較正: 管理者判定の下の SQL が記録される")
+                .isGreaterThanOrEqualTo(6L);
+        flushAndClear();
     }
 
     private record Observed(List<Call> calls, List<List<String>> sysAdminSqlStacks, long cachedRoleCalls,
@@ -322,7 +416,10 @@ class DashboardAnnouncementSourceCallCountIT extends AbstractMySqlIntegrationTes
             page.run();
         }
         List<List<String>> sysAdmin = sqls.stream().filter(SqlAt::systemAdmin).map(SqlAt::stack).toList();
-        return new Observed(List.copyOf(calls), sysAdmin, cachedRoleInvocations() - cachedBefore, List.copyOf(sqls));
+        List<Call> observedCalls = new ArrayList<>(calls);
+        sqls.stream().map(SqlAt::asCall).filter(Objects::nonNull).forEach(observedCalls::add);
+        return new Observed(List.copyOf(observedCalls), sysAdmin, cachedRoleInvocations() - cachedBefore,
+                List.copyOf(sqls));
     }
 
     private long cachedRoleInvocations() {

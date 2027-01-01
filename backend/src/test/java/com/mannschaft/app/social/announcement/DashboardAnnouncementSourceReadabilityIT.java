@@ -39,9 +39,7 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.Clock;
-import java.time.Instant;
 import java.time.LocalDateTime;
-import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -97,12 +95,11 @@ class DashboardAnnouncementSourceReadabilityIT extends AbstractMySqlIntegrationT
     @org.springframework.test.context.bean.override.mockito.MockitoSpyBean
     private com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate paywallEligibilityGate;
 
-    @TestBean(name = "wallClock", methodName = "fixedWallClock")
+    // 固定時計の工場メソッドも同じもの（OrgAnnouncementDelegatedPreviewIT#fixedWallClock）を指す。@TestBean の構成キーは工場メソッド
+    // （宣言クラスを含む）で決まるため、同じ時刻を返す同名のメソッドを自クラスに置くと別の構成キーになり、TestContext を共有できない
+    @TestBean(name = "wallClock",
+            methodName = "com.mannschaft.app.social.announcement.OrgAnnouncementDelegatedPreviewIT#fixedWallClock")
     private Clock wallClock;
-
-    static Clock fixedWallClock() {
-        return Clock.fixed(Instant.parse("2026-10-04T03:00:00Z"), ZoneId.of("Asia/Tokyo"));
-    }
 
     @Autowired private MockMvc mockMvc;
     @Autowired private DashboardService dashboardService;
