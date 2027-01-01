@@ -2,7 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
-import { RECRUITMENT_MANAGE_PERSONAS, type RecruitmentManagePersona } from '../../../tests/fixtures/recruitmentManagePersonas'
+import { RECRUITMENT_MANAGE_PERSONAS, RECRUITMENT_STALE_ADMIN, type RecruitmentManagePersona } from '../../../tests/fixtures/recruitmentManagePersonas'
 import TeamListingsPage from '~/pages/teams/[slug]/recruitment-listings/index.vue'
 import OrgListingsPage from '~/pages/organizations/[slug]/recruitment-listings/index.vue'
 import ScopeMarketHub from '~/components/market/ScopeMarketHub.vue'
@@ -61,7 +61,8 @@ beforeEach(() => {
   listOrganizationListings.mockReset().mockResolvedValue({ data: [openListing] })
 })
 
-describe.each(RECRUITMENT_MANAGE_PERSONAS)('募集の管理操作の出し分け: $label', (persona) => {
+// 在籍を失ってロールだけ残る ADMIN: 権限の一覧に MANAGE_RECRUITMENTS があっても門は通さない
+describe.each([...RECRUITMENT_MANAGE_PERSONAS, RECRUITMENT_STALE_ADMIN])('募集の管理操作の出し分け: $label', (persona) => {
   it.each([
     ['team', TeamListingsPage],
     ['organization', OrgListingsPage],
