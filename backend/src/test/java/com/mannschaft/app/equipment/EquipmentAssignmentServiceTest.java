@@ -17,6 +17,7 @@ import com.mannschaft.app.equipment.repository.EquipmentItemRepository;
 import com.mannschaft.app.equipment.service.EquipmentAssignmentService;
 import com.mannschaft.app.equipment.service.EquipmentAssignmentWriter;
 import com.mannschaft.app.equipment.service.EquipmentItemService;
+import com.mannschaft.app.equipment.service.EquipmentItemWriteAccessGuard;
 import com.mannschaft.app.equipment.service.EquipmentWriteLifecycle;
 import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
 import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
@@ -70,7 +71,8 @@ class EquipmentAssignmentServiceTest {
         lenient().when(teams.readCommittedState(TEAM_ID)).thenReturn(Optional.of(new ScopeClosureState(false, 0)));
         itemService = new EquipmentItemService(
                 itemRepository, assignmentRepository, equipmentMapper,
-                qrCodeGenerator, storageService, eventPublisher, accessControlService, scopeContentAccessGate, lifecycle);
+                qrCodeGenerator, storageService, eventPublisher, accessControlService, scopeContentAccessGate, lifecycle,
+                new EquipmentItemWriteAccessGuard(itemRepository, accessControlService));
         EquipmentAssignmentWriter writer = new EquipmentAssignmentWriter(
                 itemService, assignmentRepository, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC));
         service = new EquipmentAssignmentService(

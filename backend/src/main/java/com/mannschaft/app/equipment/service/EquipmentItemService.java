@@ -55,6 +55,7 @@ public class EquipmentItemService {
     /** 中身を返す読み取りの在籍確認は共通の門を通す（チーム公開範囲を閲覧上限にする。CMP-261124-0159 PR-W2）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final EquipmentWriteLifecycle lifecycle;
+    private final EquipmentItemWriteAccessGuard itemAccessGuard;
 
     @Value("${app.domain-base:https://app.mannschaft.example}")
     private String domainBase;
@@ -256,12 +257,7 @@ public class EquipmentItemService {
     private EquipmentWriteLifecycle.Snapshot authorizeExistingItemWrite(
             EquipmentScopeType type, Long scopeId, Long id, Long actorUserId) {
         var snapshot = lifecycle.capture(type, scopeId);
-        // 指定スコープ内に存在しない備品は従来どおり認可の前に404とする。
-        switch (type) {
-            case TEAM -> findTeamItemOrThrow(scopeId, id);
-            case ORGANIZATION -> findOrgItemOrThrow(scopeId, id);
-        }
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, type.name());
+        itemAccessGuard.requireItemAdmin(type, scopeId, id, actorUserId);
         lifecycle.requireLiveParent(snapshot);
         return snapshot;
     }
@@ -345,16 +341,14 @@ public class EquipmentItemService {
      * チームスコープの備品を取得する。見つからない場合は例外をスローする。
      */
     EquipmentItemEntity findTeamItemOrThrow(Long teamId, Long id) {
-        return itemRepository.findByIdAndTeamId(id, teamId)
-                .orElseThrow(() -> new BusinessException(EquipmentErrorCode.ITEM_NOT_FOUND));
+        return itemAccessGuard.findTeamItemOrThrow(teamId, id);
     }
 
     /**
      * 組織スコープの備品を取得する。見つからない場合は例外をスローする。
      */
     EquipmentItemEntity findOrgItemOrThrow(Long orgId, Long id) {
-        return itemRepository.findByIdAndOrganizationId(id, orgId)
-                .orElseThrow(() -> new BusinessException(EquipmentErrorCode.ITEM_NOT_FOUND));
+        return itemAccessGuard.findOrgItemOrThrow(orgId, id);
     }
 
     /** 備品を更新する取引では、在庫・貸出履歴を読む前に備品行をロックする。 */
