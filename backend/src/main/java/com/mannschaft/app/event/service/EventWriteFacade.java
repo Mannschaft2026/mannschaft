@@ -70,12 +70,12 @@ public class EventWriteFacade {
         return scope;
     }
 
-    private ExpectedGeneration capture(EventScopeType type, Long scopeId) {
+    ExpectedGeneration capture(EventScopeType type, Long scopeId) {
         ScopeLifecycleKind kind = ScopeLifecycleKind.valueOf(type.name());
         return new ExpectedGeneration(kind, scopeId, locks.readGeneration(kind, scopeId), EventErrorCode.EVENT_NOT_FOUND);
     }
 
-    private void requireLiveParent(ExpectedGeneration scope) {
+    void requireLiveParent(ExpectedGeneration scope) {
         var parent = switch (scope.kind()) {
             case TEAM -> teams.readCommittedState(scope.id());
             case ORGANIZATION -> organizations.readCommittedState(scope.id());

@@ -11,6 +11,7 @@ import com.mannschaft.app.event.dto.EventRsvpResponseDto;
 import com.mannschaft.app.event.dto.EventRsvpSummaryResponse;
 import com.mannschaft.app.event.dto.LateNoticeRequest;
 import com.mannschaft.app.event.EventScopeType;
+import com.mannschaft.app.event.service.EventAdvanceNoticeFacade;
 import com.mannschaft.app.event.service.EventRsvpService;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import io.swagger.v3.oas.annotations.Operation;
@@ -51,6 +52,7 @@ public class EventRsvpController {
     private final EventScopeAccessGuard eventScopeAccessGuard;
     /** 管理者向けの閲覧に親チーム上限を AND する共通の門（CMP-261124-0159 PR-W9）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final EventAdvanceNoticeFacade advanceNotices;
 
     // ================================================================
     // 組織スコープ
@@ -202,8 +204,7 @@ public class EventRsvpController {
             @PathVariable Long eventId,
             @Valid @RequestBody LateNoticeRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireScopeMember(userId, EventScopeType.TEAM, teamId, eventId);
-        AdvanceNoticeResponse response = rsvpService.submitLateNotice(eventId, teamId, userId, request);
+        AdvanceNoticeResponse response = advanceNotices.submitLateNotice(teamId, eventId, userId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -220,8 +221,7 @@ public class EventRsvpController {
             @PathVariable Long eventId,
             @Valid @RequestBody AbsenceNoticeRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireScopeMember(userId, EventScopeType.TEAM, teamId, eventId);
-        AdvanceNoticeResponse response = rsvpService.submitAbsenceNotice(eventId, teamId, userId, request);
+        AdvanceNoticeResponse response = advanceNotices.submitAbsenceNotice(teamId, eventId, userId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
