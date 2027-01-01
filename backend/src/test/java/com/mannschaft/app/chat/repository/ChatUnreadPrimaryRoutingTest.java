@@ -16,6 +16,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
 import java.util.Collection;
 import java.util.List;
 import java.util.Map;
@@ -40,11 +41,16 @@ class ChatUnreadPrimaryRoutingTest {
             routing.afterPropertiesSet();
             JdbcTemplate jdbc = new JdbcTemplate(routing);
             var manager = new DataSourceTransactionManager(routing);
+            Method hubRead = com.mannschaft.app.dashboard.service.ChatHubService.class
+                    .getDeclaredMethod("getChatHub", Long.class);
+            assertThat(hubRead.getModifiers() & (Modifier.PUBLIC | Modifier.PROTECTED | Modifier.PRIVATE))
+                    .as("連絡先を絞る ChatHubFacade のみを公開入口にする")
+                    .isZero();
             List<Method> roots = List.of(
                     com.mannschaft.app.chat.service.ChatChannelService.class.getMethod("listMyChannels", Long.class),
                     com.mannschaft.app.chat.service.ChatChannelService.class.getMethod("getChannel", Long.class, Long.class),
                     com.mannschaft.app.chat.service.ChatMemberService.class.getMethod("listMembers", Long.class),
-                    com.mannschaft.app.dashboard.service.ChatHubService.class.getMethod("getChatHub", Long.class),
+                    hubRead,
                     com.mannschaft.app.admin.service.AdminBusinessAlertService.class.getMethod("getSummary", Long.class),
                     com.mannschaft.app.chat.service.ChatMemberBatchQueryService.class.getMethod(
                             "findUnreadCountByChannelForMember", Long.class, Collection.class),
