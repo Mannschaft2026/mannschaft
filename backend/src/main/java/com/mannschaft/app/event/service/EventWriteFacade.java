@@ -7,6 +7,7 @@ import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.Expect
 import com.mannschaft.app.event.EventErrorCode;
 import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.dto.CreateEventRequest;
+import com.mannschaft.app.event.dto.DismissalRequest;
 import com.mannschaft.app.event.dto.CreateRegistrationRequest;
 import com.mannschaft.app.event.dto.EventDetailResponse;
 import com.mannschaft.app.event.dto.EventRsvpRequest;
@@ -42,6 +43,7 @@ public class EventWriteFacade {
     private final EventTicketService tickets;
     private final EventWriteTransaction writeTransaction;
     private final EventRollCallService rollCalls;
+    private final EventDismissalService dismissals;
     private final EventService events;
     private final EventRegistrationService registrations;
     private final EventRsvpService rsvp;
@@ -68,6 +70,14 @@ public class EventWriteFacade {
         var scope = authorizeWrite(EventScopeType.TEAM, teamId, eventId, operatorUserId);
         writeTransaction.execute(scope, () -> {
             rollCalls.patchRollCallEntry(eventId, userId, entry, operatorUserId);
+            return null;
+        });
+    }
+
+    public void sendDismissal(Long teamId, Long eventId, Long operatorUserId, DismissalRequest request) {
+        var scope = authorizeWrite(EventScopeType.TEAM, teamId, eventId, operatorUserId);
+        writeTransaction.execute(scope, () -> {
+            dismissals.sendDismissalNotification(eventId, teamId, operatorUserId, request);
             return null;
         });
     }
