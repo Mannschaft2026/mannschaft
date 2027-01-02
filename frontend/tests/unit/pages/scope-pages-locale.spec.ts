@@ -46,6 +46,8 @@ mockNuxtImport('useRoleAccess', () => () => ({ isAdmin: ref(true), isAdminOrDepu
 mockNuxtImport('useScopeNotFound', () => () => ({ markIfDenied: () => false }))
 mockNuxtImport('useDatetime', () => () => ({ userTimezone: ref('Asia/Tokyo') }))
 mockNuxtImport('useAuthStore', () => () => ({ isAuthenticated: true }))
+mockNuxtImport('useScopeStore', () => () => ({ current: { type: 'organization', id: '1' } }))
+mockNuxtImport('useOrganizationStore', () => () => ({ myOrganizations: [] }))
 mockNuxtImport('useTeamAccessGate', () => () => ({ state: ref('ok'), error: ref(null), load: vi.fn(), onOk: (fn: () => unknown) => { void fn() } }))
 mockNuxtImport('useOrgShellContext', () => () => ({ org: ref({ id: 's', numericId: 1 }) }))
 mockNuxtImport('useTeamShellContext', () => () => ({ team: ref({ numericId: 1, slug: 's' }) }))

@@ -59,10 +59,13 @@ export default defineNuxtRouteMiddleware(async (to) => {
   //  - requiresOrgScopeAdmin: 対象組織の ADMIN 割当（SYSTEM_ADMIN 単独は不可）
   //  - orgRoleGuardAllowsScopeDeputy: 対象組織の ADMIN・DEPUTY_ADMIN 割当（BE の scopeAdminOrDeputy。SYSTEM_ADMIN 単独・MEMBER は不可）。
   //    権限グループ一覧のように副管理者も閲覧できるページ用（CMP-261211-1354）
+  // 組織予算だけは ADMIN または BUDGET_VIEW を持つ副管理者を通す。強い ADMIN 指定を優先する。
   const hasRequiredRole = to.meta.requiresOrgScopeAdmin === true
     ? access.isScopeAdmin.value
-    : to.meta.orgRoleGuardAllowsScopeDeputy === true
-      ? access.canManageScope.value
-      : access.isAdmin.value
+    : to.meta.orgBudgetView === true
+      ? access.isAdmin.value || (access.roleName.value === 'DEPUTY_ADMIN' && access.can('BUDGET_VIEW'))
+      : to.meta.orgRoleGuardAllowsScopeDeputy === true
+        ? access.canManageScope.value
+        : access.isAdmin.value
   setRouteDenied(to.path, !hasRequiredRole)
 })
