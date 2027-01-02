@@ -15,9 +15,11 @@ const emit = defineEmits<{
 
 const localForm = ref<UpdateProjectRequest>({ ...props.form })
 
-watch(() => props.form, (val) => {
-  localForm.value = { ...val }
-}, { deep: true })
+// 開くたびに保存済みの値（親が props.form に入れた値）から始める。キャンセルした書きかけを持ち越さない。
+// 保存に失敗して開いたままのときは、入力を残す。
+watch(visible, (open) => {
+  if (open) localForm.value = { ...props.form }
+})
 </script>
 
 <template>
@@ -47,7 +49,7 @@ watch(() => props.form, (val) => {
     </div>
     <template #footer>
       <Button :label="t('project.dialog.cancel')" text @click="visible = false" />
-      <Button :label="t('project.dialog.update')" @click="emit('save', localForm)" />
+      <Button :label="t('project.dialog.update')" @click="emit('save', { ...localForm })" />
     </template>
   </Dialog>
 </template>

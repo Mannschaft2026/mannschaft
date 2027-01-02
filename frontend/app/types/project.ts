@@ -42,6 +42,11 @@ export interface ProjectResponse {
   createdAt: string
 }
 
+/** 詳細画面が持つプロジェクト。説明を返すのは詳細 API だけなので、一覧用の ProjectResponse には無い。 */
+export interface ProjectDetailView extends ProjectResponse {
+  description: string | null
+}
+
 /**
  * マイページ チームプロジェクト集約レスポンス（GET /api/v1/me/team-projects）。
  * ProjectResponse の各項目に所属チームの識別情報（teamId / teamName / teamSlug）を付与する。
