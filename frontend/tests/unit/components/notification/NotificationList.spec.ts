@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
     markAsRead: vi.fn(),
     markAsUnread: vi.fn(),
     markAllAsRead: vi.fn(),
+    getUnreadCount: vi.fn().mockResolvedValue({ data: { unreadCount: 0 } }),
   },
   confirmableApi: {
     confirmNotification: vi.fn(),
@@ -56,6 +57,9 @@ vi.mock('~/composables/useRelativeTime', () => ({
 }))
 vi.mock('~/stores/useAuthStore', () => ({
   useAuthStore: () => mocks.authStore,
+}))
+vi.mock('~/stores/useInboxStore', () => ({
+  useInboxStore: () => ({ fetchSummary: vi.fn() }),
 }))
 vi.mock('~/stores/useNotificationStore', () => ({
   useNotificationStore: () => mocks.notificationStore,

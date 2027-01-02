@@ -74,6 +74,34 @@ describe('useBellBadge', () => {
     expect(badge().value).toBe(5)
   })
 
+  it('0 にしたあと、先に出した要求の応答が届いても戻さない（別の画面が出した要求も含む）', async () => {
+    const first = useBellBadge()
+    const resolve = deferredCount()
+    const pending = first.syncBellBadge(first.captureSession())
+    const { captureSession, resetBellBadge } = useBellBadge()
+    resetBellBadge(captureSession())
+    expect(badge().value).toBe(0)
+    resolve(4)
+    await pending
+    expect(badge().value).toBe(0)
+  })
+
+  it('0 にしたあとに出した要求の応答は反映する', async () => {
+    const { captureSession, resetBellBadge, syncBellBadge } = useBellBadge()
+    resetBellBadge(captureSession())
+    mocks.getUnreadCount.mockResolvedValueOnce({ data: { unreadCount: 2 } })
+    await syncBellBadge(captureSession())
+    expect(badge().value).toBe(2)
+  })
+
+  it('操作中にアカウントが替わっていたら、0 にしない', () => {
+    const { captureSession, resetBellBadge } = useBellBadge()
+    const snapshot = captureSession()
+    mocks.auth.user = { id: 2 }
+    resetBellBadge(snapshot)
+    expect(badge().value).toBe(3)
+  })
+
   it('取得に失敗したら件数を保ち、記録する', async () => {
     const { captureSession, syncBellBadge } = useBellBadge()
     mocks.getUnreadCount.mockRejectedValueOnce(new Error('fixture count failure'))

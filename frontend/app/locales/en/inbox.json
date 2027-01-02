@@ -99,7 +99,7 @@
       "title": "How to Use the Inbox",
       "tabs": {
         "title": "Organize notifications with tabs",
-        "body": "Manage the state of your notifications with three tabs: Inbox, Snoozed, and Archive. Each tab shows a count badge.",
+        "body": "Manage the state of your notifications with three tabs: Inbox, Snoozed, and Archive. Tabs with items show a count badge; the Inbox badge counts unread notifications only.",
         "step1": "Click the tab you want from the three tabs at the top of the page",
         "step2": "\"Inbox\" shows unread and unhandled notifications, \"Snoozed\" shows notifications to check later, and \"Archive\" shows processed notifications",
         "step3": "Simply click a tab to switch the view"

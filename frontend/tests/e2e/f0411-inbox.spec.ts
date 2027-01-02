@@ -52,15 +52,20 @@ const ARCHIVED_ITEM = {
   state: 'ARCHIVED',
 }
 
-/** 件数サマリ */
-function makeSummary(overrides: Partial<{ inbox: number; snoozed: number; archived: number }> = {}) {
+/**
+ * 件数サマリ。BE と同じく、byState のキーはカードの状態（UNREAD / READ / SNOOZED / ARCHIVED）で、0 件のキーは入れない。
+ * 受信箱のバッジは未読だけを数えるので、既読は常に 7 件入れておく。
+ */
+function makeSummary(overrides: Partial<{ unread: number; snoozed: number; archived: number }> = {}) {
+  const counts = {
+    UNREAD: overrides.unread ?? 1,
+    READ: 7,
+    SNOOZED: overrides.snoozed ?? 0,
+    ARCHIVED: overrides.archived ?? 0,
+  }
   return {
     data: {
-      byState: {
-        INBOX: overrides.inbox ?? 1,
-        SNOOZED: overrides.snoozed ?? 0,
-        ARCHIVED: overrides.archived ?? 0,
-      },
+      byState: Object.fromEntries(Object.entries(counts).filter(([, count]) => count > 0)),
       byPriority: { NORMAL: 1 },
       bySourceType: { NOTIFICATION: 1 },
       truncated: false,
@@ -109,6 +114,17 @@ async function injectAuth(page: Page) {
   })
 }
 
+/** 受信箱タブとヘッダーの受信箱アイコンのバッジに、同じ件数が出る（null なら、どちらも出ない）。 */
+async function expectInboxBadges(page: Page, text: string | null) {
+  for (const badge of [
+    page.getByTestId('inbox-tab-inbox').locator('.p-badge'),
+    page.locator('header a[href="/inbox"] .p-badge'),
+  ]) {
+    if (text === null) await expect(badge).toHaveCount(0)
+    else await expect(badge).toHaveText(text)
+  }
+}
+
 /**
  * 初期状態（受信箱に 1 件 UNREAD）の API ルートを設定する。
  * 各テストで必要に応じて個別ルートで上書きする。
@@ -116,7 +132,7 @@ async function injectAuth(page: Page) {
 async function setupBaseRoutes(page: Page) {
   // サマリ（初期: 受信箱1件）
   await page.route('**/api/v1/inbox/summary', (route) =>
-    route.fulfill({ json: makeSummary({ inbox: 1 }) }),
+    route.fulfill({ json: makeSummary({ unread: 1 }) }),
   )
 
   // 受信箱一覧（INBOX）
@@ -180,6 +196,8 @@ test.describe('F04.11 統合通知インボックス', () => {
 
     // 通知タイトルが見える
     await expect(page.getByText('E2Eテスト通知')).toBeVisible()
+    // 未読 1 件・既読 7 件のとき、バッジは未読だけを数える（CMP-270101-0902）
+    await expectInboxBadges(page, '1')
   })
 
   // ──────────────────────────────────────────────────────────────────────
@@ -190,9 +208,14 @@ test.describe('F04.11 統合通知インボックス', () => {
     const itemId = `${SOURCE_TYPE}:${SOURCE_ID}`
 
     // snooze 後のサマリ・スヌーズ一覧を準備
+    let snoozed = false
     await page.route('**/api/v1/inbox/summary', (route) =>
-      route.fulfill({ json: makeSummary({ inbox: 0, snoozed: 1 }) }),
+      route.fulfill({ json: makeSummary(snoozed ? { unread: 0, snoozed: 1 } : { unread: 1 }) }),
     )
+    await page.route('**/api/v1/inbox/snooze', (route) => {
+      snoozed = true
+      return route.fulfill({ json: makeTriageResponse(SNOOZED_ITEM) })
+    })
     // スヌーズ中一覧
     let snoozedCallCount = 0
     await page.route('**/api/v1/inbox?**', (route) => {
@@ -208,12 +231,15 @@ test.describe('F04.11 統合通知インボックス', () => {
     await page.goto('/inbox')
     await expect(page.getByText('E2Eテスト通知')).toBeVisible()
 
+    await expectInboxBadges(page, '1')
+
     // snooze ボタンをクリックしてプリセットパネルを開く
     const snoozeBtn = page.getByTestId(`inbox-snooze-btn-${itemId}`)
     await snoozeBtn.click()
 
     // 「3時間後」プリセットを選択
     await page.getByText('3時間後').click()
+    await expectInboxBadges(page, null)
 
     // スヌーズ中タブに切替
     await page.getByTestId('inbox-tab-snoozed').click()
@@ -232,9 +258,14 @@ test.describe('F04.11 統合通知インボックス', () => {
     const itemId = `${SOURCE_TYPE}:${SOURCE_ID}`
 
     // archive 後のサマリ・保管庫一覧を準備
+    let archived = false
     await page.route('**/api/v1/inbox/summary', (route) =>
-      route.fulfill({ json: makeSummary({ inbox: 0, archived: 1 }) }),
+      route.fulfill({ json: makeSummary(archived ? { unread: 0, archived: 1 } : { unread: 1 }) }),
     )
+    await page.route('**/api/v1/inbox/archive', (route) => {
+      archived = true
+      return route.fulfill({ json: makeTriageResponse(ARCHIVED_ITEM) })
+    })
     await page.route('**/api/v1/inbox?**', (route) => {
       const url = new URL(route.request().url())
       const state = url.searchParams.get('state')
@@ -247,9 +278,12 @@ test.describe('F04.11 統合通知インボックス', () => {
     await page.goto('/inbox')
     await expect(page.getByText('E2Eテスト通知')).toBeVisible()
 
+    await expectInboxBadges(page, '1')
+
     // archive ボタンをクリック
     const archiveBtn = page.getByTestId(`inbox-archive-btn-${itemId}`)
     await archiveBtn.click()
+    await expectInboxBadges(page, null)
 
     // 保管庫タブへ移動
     await page.getByTestId('inbox-tab-archived').click()
@@ -269,7 +303,7 @@ test.describe('F04.11 統合通知インボックス', () => {
       }),
     )
     await page.route('**/api/v1/inbox/summary', (route) =>
-      route.fulfill({ json: makeSummary({ inbox: 0 }) }),
+      route.fulfill({ json: makeSummary({ unread: 0 }) }),
     )
 
     await page.goto('/inbox')
@@ -289,7 +323,7 @@ test.describe('F04.11 統合通知インボックス', () => {
     // スヌーズ中の状態から開始（解除のあとは件数が変わる）
     let unsnoozed = false
     await page.route('**/api/v1/inbox/summary', (route) =>
-      route.fulfill({ json: makeSummary(unsnoozed ? { inbox: 1, snoozed: 0 } : { inbox: 0, snoozed: 1 }) }),
+      route.fulfill({ json: makeSummary(unsnoozed ? { unread: 1, snoozed: 0 } : { unread: 0, snoozed: 1 }) }),
     )
     // BE の応答は状態だけの軽量 DTO（題名などは null）
     await page.route('**/api/v1/inbox/unsnooze', (route) => {
@@ -321,6 +355,7 @@ test.describe('F04.11 統合通知インボックス', () => {
     await expect(unsnoozeBtn).toHaveCount(0)
     await expect(page.getByTestId('inbox-empty-state')).toBeVisible()
     await expect(page.getByTestId('inbox-tab-snoozed')).not.toContainText('1')
+    await expectInboxBadges(page, '1')
 
     // 受信箱タブへ移動して確認
     await page.getByTestId('inbox-tab-inbox').click()
@@ -337,7 +372,7 @@ for (const width of [360, 390, 312, 1024, 1280]) {
     await setupBaseRoutes(page)
     await page.route('**/api/v1/inbox?**', route => route.fulfill({ json: { data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false } } }))
     await page.route('**/api/v1/inbox/labels', route => route.fulfill({ json: { data: [] } }))
-    await page.route('**/api/v1/inbox/summary', route => route.fulfill({ json: makeSummary({ inbox: 12345, snoozed: 999, archived: 0 }) }))
+    await page.route('**/api/v1/inbox/summary', route => route.fulfill({ json: makeSummary({ unread: 12345, snoozed: 999, archived: 0 }) }))
     await page.goto('/inbox', { waitUntil: 'domcontentloaded' })
     await waitForHydratedShell(page)
     const tabs = page.getByRole('tablist').filter({ has: page.getByTestId('inbox-tab-inbox') })
@@ -374,7 +409,7 @@ test('INSIGHT-I7-DE: 360pxのドイツ語と多桁バッジを200%文字で読�
   await setupBaseRoutes(page)
     await page.route('**/api/v1/inbox?**', route => route.fulfill({ json: { data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false } } }))
   await page.route('**/api/v1/inbox/labels', route => route.fulfill({ json: { data: [] } }))
-  await page.route('**/api/v1/inbox/summary', route => route.fulfill({ json: makeSummary({ inbox: 12345, snoozed: 999, archived: 0 }) }))
+  await page.route('**/api/v1/inbox/summary', route => route.fulfill({ json: makeSummary({ unread: 12345, snoozed: 999, archived: 0 }) }))
   await page.goto('/inbox', { waitUntil: 'domcontentloaded' })
     await waitForHydratedShell(page)
   const tabs = page.getByRole('tablist').filter({ has: page.getByTestId('inbox-tab-inbox') })
