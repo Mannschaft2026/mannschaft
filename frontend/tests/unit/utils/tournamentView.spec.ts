@@ -1,13 +1,20 @@
 import { describe, expect, it } from 'vitest'
-import { bracketRoundsFromPublic, hasLinkedFixtures, matchdayViewsFromPublic } from '~/utils/tournamentView'
-import type { PublicMatchday } from '~/types/tournament'
+import {
+  bracketRoundsFromPublic,
+  hasLinkedFixtures,
+  matchdayViewsFromPublic,
+  matrixSourceFromPublic,
+  publicSlotName,
+  standingRowsFromPublic,
+} from '~/utils/tournamentView'
+import type { PublicMatchday, PublicMatrix, PublicStanding } from '~/types/tournament'
 
 /**
  * CMP-261216-1827 公開ページの表示モデル（vitest）。
  *   AC-17 トーナメント表は部門の全節・全試合を出す。GROUP_KNOCKOUT は行き先で結ばれた試合がある部門だけトーナメント表
  *   AC-19 公開 DTO の日時（UTC の瞬間）は表示のタイムゾーンの日付でまとめる
  */
-const labels = { tbd: 'TBD', round: (n: number) => `R${n}` }
+const labels = { tbd: 'TBD', noOpponent: 'No opponent', hiddenTeam: 'Hidden team', round: (n: number) => `R${n}` }
 const team = (id: number) => ({ participantId: id, displayName: `T${id}` })
 
 describe('bracketRoundsFromPublic / hasLinkedFixtures', () => {
@@ -84,5 +91,85 @@ describe('bracketRoundsFromPublic の勝者の強調（CMP-261216-1827 アリシ
     ]), labels)
     expect(r!.matches[0]).toMatchObject({ homeWon: true, awayWon: false })
     expect(r!.matches[1]).toMatchObject({ homeWon: false, awayWon: true })
+  })
+})
+
+/**
+ * CMP-261216-1827 確認アリシゼーション
+ *   A 不戦勝（result=BYE）を「未定との予定試合」に見せない。相手の枠は「相手なし」、勝ち上がる側に不戦勝の印を付ける。
+ *     勝者の太字は付けない（試合をしていない。hasDecidedResult の方針のまま）。印は勝者 ID の有無に依らず、チームのいる側に付ける
+ *   B 名前を解決できないチーム（BE が displayName を null にする: 主催組織に ACTIVE 加盟していない・アーカイブ済み・削除済み・
+ *     参加行が無い）は「—」ではなく中立な語（非表示のチーム）で出す。名前・ID は出さない
+ */
+describe('A 不戦勝（BYE）の表示モデル', () => {
+  const byeRound = (m: PublicMatchday['matches']): PublicMatchday[] => [{ id: 1, name: 'SF', matchdayNumber: 1, matches: m }]
+
+  it('節ごとの結果: BYE の試合は不戦勝と分かる印を持ち、空の枠は「未定」ではなく「相手なし」', () => {
+    const [md] = matchdayViewsFromPublic(byeRound([
+      { id: 1, matchNumber: 1, home: team(9), away: undefined, result: 'BYE', status: 'SCHEDULED' },
+      { id: 2, matchNumber: 2, home: undefined, away: undefined, result: 'PENDING', status: 'SCHEDULED' },
+    ]), labels)
+    const [bye, tbd] = md!.groups[0]!.fixtures
+    expect(bye).toMatchObject({ homeName: 'T9', awayName: 'No opponent', bye: true })
+    // BYE でない空の枠（勝ち上がり待ち）は従来どおり未定
+    expect(tbd).toMatchObject({ homeName: 'TBD', awayName: 'TBD', bye: false })
+  })
+
+  it('トーナメント表: 勝ち上がる側（チームのいる側）に不戦勝の印を付け、空の枠は「相手なし」。勝者の太字は付けない（BE の形・seed の形とも）', () => {
+    for (const winnerParticipantId of [undefined, 9]) {
+      const [r] = bracketRoundsFromPublic(byeRound([
+        { id: 1, matchNumber: 1, home: undefined, away: team(9), winnerParticipantId, result: 'BYE', status: 'SCHEDULED' },
+      ]), labels)
+      expect(r!.matches[0]).toMatchObject({
+        homeName: 'No opponent', awayName: 'T9', byeSide: 'away', homeWon: false, awayWon: false,
+      })
+    }
+  })
+
+  it('トーナメント表: BYE でない試合に不戦勝の印は無い', () => {
+    const [r] = bracketRoundsFromPublic(byeRound([
+      { id: 1, matchNumber: 1, home: team(1), away: undefined, result: 'PENDING', status: 'SCHEDULED' },
+    ]), labels)
+    expect(r!.matches[0]).toMatchObject({ homeName: 'T1', awayName: 'TBD', byeSide: null })
+  })
+})
+
+describe('B 名前を解決できないチームの表示', () => {
+  const hidden = { participantId: 17, displayName: null }
+
+  it('試合の枠: チームはいるが名前が null なら「—」ではなく「非表示のチーム」（枠が空なら未定のまま）', () => {
+    expect(publicSlotName(hidden, labels)).toBe('Hidden team')
+    expect(publicSlotName({ participantId: 17, displayName: '  ' }, labels)).toBe('Hidden team')
+    expect(publicSlotName(undefined, labels)).toBe('TBD')
+    expect(publicSlotName(team(1), labels)).toBe('T1')
+  })
+
+  it('節ごとの結果・トーナメント表の枠も「非表示のチーム」で、参加 ID を名前に出さない', () => {
+    const mds: PublicMatchday[] = [{ id: 1, name: 'SF', matchdayNumber: 1, matches: [
+      { id: 1, matchNumber: 1, home: team(1), away: hidden, nextMatchId: 2 },
+    ] }]
+    const fx = matchdayViewsFromPublic(mds, labels)[0]!.groups[0]!.fixtures[0]!
+    expect(fx.awayName).toBe('Hidden team')
+    const bm = bracketRoundsFromPublic(mds, labels)[0]!.matches[0]!
+    expect(bm.awayName).toBe('Hidden team')
+    expect(`${fx.awayName}${bm.awayName}`).not.toContain('17')
+  })
+
+  it('順位表: 名前が null の行は「非表示のチーム」（リンクは出さない）', () => {
+    const rows: PublicStanding[] = [
+      { rank: 1, team: { participantId: 1, displayName: 'T1', teamSlug: 't1' } },
+      { rank: 2, team: { participantId: 17, displayName: null, teamSlug: null } },
+    ]
+    const view = standingRowsFromPublic(rows, labels.hiddenTeam)
+    expect(view.map(r => r.teamName)).toEqual(['T1', 'Hidden team'])
+    expect(view[1]!.teamHref).toBeNull()
+  })
+
+  it('対戦表: 名前が null の参加枠は「非表示のチーム」', () => {
+    const matrix: PublicMatrix = {
+      participants: [{ participantId: 1, displayName: 'T1' }, { participantId: 17, displayName: null }],
+      cells: {},
+    }
+    expect(matrixSourceFromPublic(matrix, labels.hiddenTeam).participants.map(p => p.teamName)).toEqual(['T1', 'Hidden team'])
   })
 })

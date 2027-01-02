@@ -121,3 +121,66 @@ describe('③ トーナメント表（TournamentBracket）', () => {
     }
   })
 })
+
+/**
+ * CMP-261216-1827 確認アリシゼーション（テスト環境の UI 言語は en）
+ *   A 不戦勝（BYE）を「未定との予定試合」に見せない（試合の札の状態は Bye、トーナメント表は勝ち上がる側に Bye の印）
+ *   B 対戦表の列は名前の無い枠でも潰れない（「未対戦」を1文字ずつ縦に並べない）
+ *   F 390px 幅で状態の札が名前の横に並んで名前を3行に割らない（スマホ幅では札を名前の下の行へ回す）
+ */
+describe('A 不戦勝（TournamentMatchdayResults・TournamentBracket）', () => {
+  const byeDays: MatchdayView[] = [{
+    key: 1,
+    title: 'Semi-final',
+    groups: [{ key: 'g1', venue: null, date: null, fixtures: [
+      { id: 1, homeName: LONG_B, awayName: 'No opponent', homeScore: null, awayScore: null, status: 'SCHEDULED', bye: true },
+    ] }],
+  }]
+
+  it('試合の札: BYE の試合の状態は「予定」ではなく不戦勝（Bye）と出す', async () => {
+    const w = await mountSuspended(TournamentMatchdayResults, { props: { matchdays: byeDays } })
+    const row = w.find('li')
+    expect(row.find('[data-testid="fixture-status"]').text()).toBe('Bye')
+    expect(row.text()).not.toContain('Scheduled')
+    expect(row.text()).not.toContain('TBD')
+  })
+
+  it('トーナメント表: 勝ち上がる側の点数の位置に Bye の印を出し、太字（勝ち）にはしない', async () => {
+    const byeRounds: BracketRoundView[] = [{ key: 1, title: 'Semi-final', matches: [
+      { id: 1, homeName: LONG_B, awayName: 'No opponent', homeScore: null, awayScore: null, homeWon: false, awayWon: false, status: 'SCHEDULED', byeSide: 'home' },
+    ] }]
+    const w = await mountSuspended(TournamentBracket, { props: { rounds: byeRounds } })
+    const marks = w.findAll('[data-testid="bracket-bye"]')
+    expect(marks).toHaveLength(1)
+    expect(marks[0]!.text()).toBe('Bye')
+    const names = w.findAll('[data-testid="bracket-team-name"]')
+    expect(names[0]!.classes()).not.toContain('font-semibold')
+    // 印は勝ち上がる側（ホーム）の行にある
+    expect(names[0]!.element.parentElement?.contains(marks[0]!.element)).toBe(true)
+  })
+})
+
+describe('B 対戦表（TournamentMatrixTable）の列の最小幅', () => {
+  it('セルの文言（未対戦）は折り返さず、チーム名の列見出しに最小幅がある', async () => {
+    const TournamentMatrixTable = (await import('~/components/tournament/TournamentMatrixTable.vue')).default
+    const grid = {
+      columns: [{ participantId: 1, teamName: 'Hidden team' }, { participantId: 2, teamName: 'T2' }],
+      rows: [
+        { participantId: 1, teamName: 'Hidden team', cells: [{ isDiagonal: true, cell: null }, { isDiagonal: false, cell: null }] },
+        { participantId: 2, teamName: 'T2', cells: [{ isDiagonal: false, cell: null }, { isDiagonal: true, cell: null }] },
+      ],
+    }
+    const w = await mountSuspended(TournamentMatrixTable, { props: { grid } })
+    for (const td of w.findAll('tbody td')) expect(td.classes()).toContain('whitespace-nowrap')
+    for (const th of w.findAll('thead th').slice(1)) expect(th.classes()).toContain('min-w-24')
+  })
+})
+
+describe('F 試合の札の状態の位置（TournamentMatchdayResults）', () => {
+  it('スマホ幅では名前の行を全幅にし（状態の札は次の行）、md 以上で横に並べる', async () => {
+    const w = await mountSuspended(TournamentMatchdayResults, { props: { matchdays } })
+    const grid = w.find('[data-testid="fixture-teams"]')
+    expect(grid.classes()).toContain('basis-full')
+    expect(grid.classes()).toContain('md:basis-64')
+  })
+})
