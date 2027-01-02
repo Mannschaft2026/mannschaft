@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261217-1436",
+  "scope": "app",
+  "implementation": {
+    "pr": 7152,
+    "sha": "26c6e509e50c05128c0041523438da91a656980a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "募集を管理できるのは、在籍中の ADMIN と、MANAGE_RECRUITMENTS を持つ在籍中の DEPUTY_ADMIN だけ（編集・公開・取り下げ・アーカイブ・配信対象・参加者一覧・出席・申込確定・作成）。権限なし DEPUTY・MEMBER・SUPPORTER・権限を失った作成者・在籍していない ADMIN・他チームは拒否し、DB を変えない",
+      "tests": [
+        {
+          "name": "RecruitmentManagePermissionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentManagePermissionContractIT.java"
+        },
+        {
+          "name": "RecruitmentManageAccessGateTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/service/RecruitmentManageAccessGateTest.java"
+        },
+        {
+          "name": "ManageRecruitmentsPermissionFlywayIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/payment/ManageRecruitmentsPermissionFlywayIT.java"
+        },
+        {
+          "name": "立場横断の実機確認",
+          "evidence": "docs/evidence/CMP-261217-1436.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "テンプレートの作成・編集・アーカイブも同じ権限に揃える",
+      "tests": [
+        {
+          "name": "RecruitmentManagePermissionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentManagePermissionContractIT.java"
+        },
+        {
+          "name": "RecruitmentListingTemplateScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentListingTemplateScopeContractIT.java"
+        },
+        {
+          "name": "立場横断の実機確認",
+          "evidence": "docs/evidence/CMP-261217-1436.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "SYSTEM_ADMIN は部外者と同じ応答（素通しなし）",
+      "tests": [
+        {
+          "name": "RecruitmentManagePermissionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentManagePermissionContractIT.java"
+        },
+        {
+          "name": "RecruitmentListingTemplateScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentListingTemplateScopeContractIT.java"
+        },
+        {
+          "name": "立場横断の実機確認",
+          "evidence": "docs/evidence/CMP-261217-1436.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "画面の入口（作成・テンプレート・取り下げ・参加者管理、URL 直打ち）も同じ権限で出し分ける",
+      "tests": [
+        {
+          "name": "RecruitmentManageAccess.persona.spec.ts",
+          "evidence": "frontend/app/components/recruitment/RecruitmentManageAccess.persona.spec.ts"
+        },
+        {
+          "name": "[id].manageAccess.spec.ts",
+          "evidence": "frontend/app/pages/recruitment-listings/[id].manageAccess.spec.ts"
+        },
+        {
+          "name": "useRecruitmentCreateAccess.spec.ts",
+          "evidence": "frontend/app/composables/useRecruitmentCreateAccess.spec.ts"
+        },
+        {
+          "name": "立場横断の実機確認",
+          "evidence": "docs/evidence/CMP-261217-1436.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53128489550
+    },
+    {
+      "runId": 53128489552
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7152"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-1436.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-1436.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "V12: 市の管理の権限なし文言が旧ロール判定の「管理者権限」のままだった",
+      "test": "market-recruitment-permission-locale-parity.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/7195",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/blob/4e87771d953a22be0d50fabeecd4be80cac6a0ae/frontend/tests/unit/i18n/market-recruitment-permission-locale-parity.spec.ts"
+    }
+  ]
+}
