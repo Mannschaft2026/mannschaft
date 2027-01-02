@@ -522,7 +522,7 @@ jobs:
 
       - name: Set up Docker Buildx
         if: steps.aws-check.outputs.skip != 'true'
-        uses: docker/setup-buildx-action@v3
+        uses: docker/setup-buildx-action@v4
 
       - name: Build, tag, and push Docker image to ECR (linux/arm64, runtime-only)
         if: steps.aws-check.outputs.skip != 'true'
