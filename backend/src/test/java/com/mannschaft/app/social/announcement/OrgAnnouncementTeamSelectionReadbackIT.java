@@ -1271,6 +1271,11 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
      * チームのダッシュボードの応答（お知らせの全項目）に、指定した告知の痕跡が1つも無いことを主張する（T1・T3 共通。
      * AC-B2d・AC-B8d）。痕跡 = 告知の ID、題名（title_cache）、抜粋（excerpt_cache）、元の（source_type, source_id）の組。
      * 告知の ID で項目を探すだけでは、別の項目に題名・抜粋・元の情報が残った場合を検出できないため、全項目を走査する。
+     *
+     * <p>元の ID は、(source_type, source_id) の組の不在に加えて、<b>source_id の値そのものがどの項目にも無い</b>ことも主張する
+     * （種別を問わない。旧版の AC-B8d の T3 の検証と同じ強さを保つ）。各試験は setUp で組織・チームを新しく作り、応答に出うる
+     * 告知はその試験で作ったものだけなので、種別の違う別の元（ブログと掲示板の ID の採番は別）と値が偶然に重なる無関係な項目は
+     * 応答に入らない。</p>
      */
     private void assertNoTraceInTeamNotices(String who, Long teamId, String label, AnnouncementFeedEntity... feeds) {
         List<Map<String, Object>> items = teamNotices(people.get(who), teamId);
@@ -1281,6 +1286,9 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
                             || feed.getExcerptCache().equals(i.get("excerpt_cache"))
                             || (feed.getSourceId().equals(asLong(i.get("source_id")))
                                 && feed.getSourceType().name().equals(i.get("source_type"))));
+            assertThat(items).as(label + "（" + who + " の応答のどの項目にも元の ID " + feed.getSourceId()
+                            + " の値が無い。種別を問わない）")
+                    .noneMatch(i -> feed.getSourceId().equals(asLong(i.get("source_id"))));
         }
     }
 
