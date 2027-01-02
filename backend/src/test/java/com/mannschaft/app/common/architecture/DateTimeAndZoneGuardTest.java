@@ -397,8 +397,9 @@ class DateTimeAndZoneGuardTest {
     // CMP-261225-1649: WebhookEndpointEntity の最終失敗時刻を Instant にして返済（2→1、1620→1619）。
     // CMP-261225-1346: ApiKeyEntity の期限切れの判定を、日本時間の日付の比較にして返済（3→2、1619→1618）。
     // CMP-261231-2120: 通知の旧スヌーズ API を廃止し、NotificationService の無引数nowを返済（1→0、1618→1617）。
-    // CMP-261215-0852: PaymentPurgeEventListener は注入Clockを使うため、無引数nowを返済（1→0、1617→1616）。
-    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1616;
+    // CMP-261004-1821: チェックイン拠点の当日判定を共通の業務時計に揃えて返済（1617→1615）。
+    // CMP-261215-0852: PaymentPurgeEventListener は注入Clockを使うため、無引数nowを返済（1→0、1615→1614）。
+    private static final int EXPECTED_FROZEN_NO_ARG_NOW = 1614;
     // 2026-10-12 返済 -1件: CMP-260910-0043 で ChatMessageArchiveBatchService の退避閾値（LocalDateTime.now().minusMonths(6)）を
     // SQL 側の UTC_TIMESTAMP() 基準へ置き換えたため（1→0）。
     // 2026-10-01 返済 -1件: CMP-260930-1932 で RecruitmentAutoCancelBatch の通知期限計算（LocalDateTime.now().plusHours(72)）を

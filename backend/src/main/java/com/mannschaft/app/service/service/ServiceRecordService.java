@@ -694,7 +694,7 @@ public class ServiceRecordService {
 
     // ==================== プライベートメソッド ====================
 
-    private ServiceRecordEntity findRecordOrThrow(Long teamId, Long id) {
+    ServiceRecordEntity findRecordOrThrow(Long teamId, Long id) {
         return recordRepository.findByIdAndTeamId(id, teamId)
                 .orElseThrow(() -> new BusinessException(ServiceRecordErrorCode.RECORD_NOT_FOUND));
     }
@@ -1007,7 +1007,7 @@ public class ServiceRecordService {
      * 在籍を失ってロールだけ残った人は、非公開チームでは通さない（応答に中身を返す書き込みの漏えい防止）。
      * 拒否は管理者権限なしと同一の 403 COMMON_002。公開側のチーム・TEAM 以外では従来どおり。
      */
-    private void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
+    void requireAdminWithinCap(Long userId, Long scopeId, String scopeType) {
         // 管理者判定は共通の門（既存の認可境界）経由。@Transactional の入口から role の Repository へ直接届かせない（D-3T）。
         // 判定は AccessControlService#checkAdminOrAbove と同一（違反時は 403 COMMON_002）。
         // 非公開チームの上限（在籍の無いロールだけの管理者の拒否）は門の isScopeAdminOrAbove が AND する（CMP-261124-0159 PR-SA）。

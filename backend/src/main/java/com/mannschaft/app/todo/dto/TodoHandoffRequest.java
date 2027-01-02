@@ -1,14 +1,18 @@
 package com.mannschaft.app.todo.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.mannschaft.app.todo.service.TodoMutationScope;
+import io.swagger.v3.oas.annotations.media.Schema;
 import jakarta.validation.constraints.NotEmpty;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
-import lombok.AllArgsConstructor;
+import lombok.AccessLevel;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 import java.util.List;
+import java.util.Objects;
 
 /**
  * TODO キャッチボール（引き渡し）リクエスト DTO（F02.3.1 Phase 2）。
@@ -22,7 +26,6 @@ import java.util.List;
 @Getter
 @Setter
 @NoArgsConstructor
-@AllArgsConstructor
 public class TodoHandoffRequest {
 
     @NotEmpty(message = "宛先メンバーを1名以上指定してください")
@@ -34,4 +37,22 @@ public class TodoHandoffRequest {
 
     @Size(max = 500, message = "メッセージは500文字以内で入力してください")
     private String message;
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    @Setter(AccessLevel.NONE)
+    private TodoMutationScope mutationScope;
+
+    public TodoHandoffRequest(List<Long> toUserIds, Long statusLabelId, String message) {
+        this.toUserIds = toUserIds;
+        this.statusLabelId = statusLabelId;
+        this.message = message;
+    }
+
+    @JsonIgnore
+    @Schema(hidden = true)
+    public TodoHandoffRequest withMutationScope(TodoMutationScope scope) {
+        this.mutationScope = Objects.requireNonNull(scope);
+        return this;
+    }
 }

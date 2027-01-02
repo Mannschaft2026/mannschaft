@@ -3,6 +3,8 @@ package com.mannschaft.app.team.controller;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.config.TeamScopeId;
 import com.mannschaft.app.config.TeamScopeIdConverter;
 import com.mannschaft.app.team.dto.TeamShiftSettingsResponse;
@@ -52,6 +54,7 @@ class TeamShiftSettingsControllerTest {
 
     @Mock private TeamShiftSettingsService settingsService;
     @Mock private TeamService teamService;
+    @Mock private ScopeLifecycleLockService lifecycleLockService;
     @Mock private AccessControlService accessControlService;
     @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
@@ -97,7 +100,8 @@ class TeamShiftSettingsControllerTest {
     @DisplayName("updateSettings: 200 OK（ADMIN／MANAGE_SHIFTS 付き DEPUTY の判定 checkAdminOrHasPermissionInScope を必ず呼ぶ。CMP-261125-2114）")
     void updateSettings_200() {
         UpdateTeamShiftSettingsRequest req = new UpdateTeamShiftSettingsRequest();
-        given(settingsService.updateSettings(TEAM_ID, req)).willReturn(TeamShiftSettingsResponse.builder().build());
+        given(lifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, TEAM_ID)).willReturn(7L);
+        given(settingsService.updateSettings(TEAM_ID, 7L, req)).willReturn(TeamShiftSettingsResponse.builder().build());
         assertThat(controller.updateSettings(new TeamScopeId(TEAM_ID), req).getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(accessControlService).checkAdminOrHasPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_SHIFTS");
         verify(accessControlService, never()).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
@@ -111,7 +115,7 @@ class TeamShiftSettingsControllerTest {
                 .given(accessControlService).checkAdminOrHasPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_SHIFTS");
         assertThatThrownBy(() -> controller.updateSettings(new TeamScopeId(TEAM_ID), req))
                 .isInstanceOf(BusinessException.class);
-        verify(settingsService, Mockito.never()).updateSettings(TEAM_ID, req);
+        verify(settingsService, Mockito.never()).updateSettings(TEAM_ID, 0L, req);
     }
 
     @Test
@@ -122,7 +126,7 @@ class TeamShiftSettingsControllerTest {
         given(accessControlService.isAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
         assertThatThrownBy(() -> controller.updateSettings(new TeamScopeId(TEAM_ID), req))
                 .isInstanceOf(BusinessException.class);
-        verify(settingsService, never()).updateSettings(TEAM_ID, req);
+        verify(settingsService, never()).updateSettings(TEAM_ID, 0L, req);
     }
 
     @Test
@@ -131,7 +135,8 @@ class TeamShiftSettingsControllerTest {
         UpdateTeamShiftSettingsRequest req = new com.fasterxml.jackson.databind.ObjectMapper()
                 .readValue("{\"deputyHourlyRateViewEnabled\":true}", UpdateTeamShiftSettingsRequest.class);
         given(accessControlService.isAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
-        given(settingsService.updateSettings(TEAM_ID, req)).willReturn(TeamShiftSettingsResponse.builder().build());
+        given(lifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, TEAM_ID)).willReturn(7L);
+        given(settingsService.updateSettings(TEAM_ID, 7L, req)).willReturn(TeamShiftSettingsResponse.builder().build());
         assertThat(controller.updateSettings(new TeamScopeId(TEAM_ID), req).getStatusCode()).isEqualTo(HttpStatus.OK);
     }
 
@@ -143,7 +148,7 @@ class TeamShiftSettingsControllerTest {
                 .given(scopeContentAccessGate).checkMembershipForWrite(USER_ID, TEAM_ID, "TEAM");
         assertThatThrownBy(() -> controller.updateSettings(new TeamScopeId(TEAM_ID), req))
                 .isInstanceOf(BusinessException.class);
-        verify(settingsService, never()).updateSettings(TEAM_ID, req);
+        verify(settingsService, never()).updateSettings(TEAM_ID, 0L, req);
     }
 
     @Test

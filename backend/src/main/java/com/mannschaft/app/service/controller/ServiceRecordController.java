@@ -24,6 +24,7 @@ import com.mannschaft.app.service.service.MyServiceRecordQueryService;
 import com.mannschaft.app.service.service.ServiceRecordExportService;
 import com.mannschaft.app.service.service.ServiceRecordMemberNameResolver;
 import com.mannschaft.app.service.service.ServiceRecordService;
+import com.mannschaft.app.service.service.ServiceRecordWriteAccessGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
@@ -65,6 +66,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class ServiceRecordController {
 
     private final ServiceRecordService recordService;
+    private final ServiceRecordWriteAccessGuard recordWrites;
     private final ServiceRecordExportService exportService;
     private final ServiceRecordMemberNameResolver memberNameResolver;
     private final MyServiceRecordQueryService myRecordQueryService;
@@ -128,7 +130,7 @@ public class ServiceRecordController {
             @PathVariable Long teamId,
             @Valid @RequestBody CreateServiceRecordRequest request) {
         ServiceRecordResponse response = memberNameResolver.withMemberName(
-                recordService.createRecord(teamId, SecurityUtils.getCurrentUserId(), request));
+                recordWrites.createRecord(teamId, SecurityUtils.getCurrentUserId(), request));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -143,7 +145,7 @@ public class ServiceRecordController {
     public ResponseEntity<ApiResponse<BulkCreateResponse>> bulkCreate(
             @PathVariable Long teamId,
             @Valid @RequestBody BulkCreateServiceRecordRequest request) {
-        BulkCreateResponse response = recordService.bulkCreate(teamId, SecurityUtils.getCurrentUserId(), request);
+        BulkCreateResponse response = recordWrites.bulkCreate(teamId, SecurityUtils.getCurrentUserId(), request);
         HttpStatus httpStatus = response.getFailedCount() != null && response.getFailedCount() > 0
                 ? HttpStatus.MULTI_STATUS : HttpStatus.CREATED;
         return ResponseEntity.status(httpStatus).body(ApiResponse.of(response));
@@ -177,7 +179,7 @@ public class ServiceRecordController {
             @PathVariable Long teamId,
             @PathVariable Long id,
             @Valid @RequestBody UpdateServiceRecordRequest request) {
-        ServiceRecordResponse response = memberNameResolver.withMemberName(recordService.updateRecord(
+        ServiceRecordResponse response = memberNameResolver.withMemberName(recordWrites.updateRecord(
                 teamId, id, SecurityUtils.getCurrentUserId(), request));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -193,7 +195,7 @@ public class ServiceRecordController {
     public ResponseEntity<ApiResponse<ConfirmResponse>> confirmRecord(
             @PathVariable Long teamId,
             @PathVariable Long id) {
-        ConfirmResponse response = recordService.confirmRecord(teamId, id, SecurityUtils.getCurrentUserId());
+        ConfirmResponse response = recordWrites.confirmRecord(teamId, id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -208,7 +210,7 @@ public class ServiceRecordController {
     public ResponseEntity<Void> deleteRecord(
             @PathVariable Long teamId,
             @PathVariable Long id) {
-        recordService.deleteRecord(teamId, id, SecurityUtils.getCurrentUserId());
+        recordWrites.deleteRecord(teamId, id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 
@@ -225,7 +227,7 @@ public class ServiceRecordController {
             @PathVariable Long id,
             @RequestBody(required = false) DuplicateServiceRecordRequest request) {
         ServiceRecordResponse response = memberNameResolver.withMemberName(
-                recordService.duplicateRecord(teamId, id, SecurityUtils.getCurrentUserId(), request));
+                recordWrites.duplicateRecord(teamId, id, SecurityUtils.getCurrentUserId(), request));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 

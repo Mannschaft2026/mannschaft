@@ -11,8 +11,10 @@ import com.mannschaft.app.service.repository.ServiceRecordRepository;
 import com.mannschaft.app.service.repository.ServiceRecordSettingsRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -28,11 +30,13 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Duration;
 import java.time.LocalDate;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -73,6 +77,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("service ドメイン（サービス履歴）認可契約テスト（試練）")
 class ServiceRecordScopeContractIT extends AbstractMySqlIntegrationTest {
+
+    @Autowired private PlatformTransactionManager transactionManager;
+    private final List<TeamOrgFixtureHelper.CommittedTeam> committedTeams = new ArrayList<>();
+
+    @AfterEach
+    void cleanCommittedTeams() {
+        SecurityContextHolder.clearContext();
+        committedTeams.forEach(team -> team.rollbackAndDelete(transactionManager, em));
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -894,15 +907,8 @@ class ServiceRecordScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        var team = TeamOrgFixtureHelper.commitTeam(transactionManager, em, name);
+        committedTeams.add(team);
+        return team.id();
     }
 }

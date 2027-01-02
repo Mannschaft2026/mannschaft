@@ -18,8 +18,10 @@ import com.mannschaft.app.schedule.service.GoogleCalendarWebhookService;
 import com.mannschaft.app.schedule.service.ScheduleDelegationNotifier;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -37,9 +39,11 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -91,6 +95,15 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("schedule ドメイン 自己スコープ・認可 API 契約テスト（認可根治 Wave4 ロットC）")
 class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
+
+    @Autowired private PlatformTransactionManager transactionManager;
+    private final List<TeamOrgFixtureHelper.CommittedScope> committedScopes = new ArrayList<>();
+
+    @AfterEach
+    void removeCommittedScopes() {
+        SecurityContextHolder.clearContext();
+        committedScopes.forEach(scope -> scope.rollbackAndDelete(transactionManager, em));
+    }
 
     @Autowired
     private MockMvc mockMvc;
@@ -358,6 +371,7 @@ class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
             assertSelectedDetail(organization, otherId, "別予定の説明", "#22c55e", List.of(delegateId));
         } finally {
             // Testcontainers専用DBで今回commitしたfixtureの既知IDだけを片付ける。
+            // 親スコープと共通ロック行は removeCommittedScopes が片付ける。
             TestTransaction.start();
             delegationRepository.deleteById(delegationId);
             em.flush();
@@ -368,8 +382,6 @@ class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                     .setParameter("ids", userIds).executeUpdate();
             em.createNativeQuery("DELETE FROM memberships WHERE user_id IN (:ids)")
                     .setParameter("ids", userIds).executeUpdate();
-            em.createNativeQuery("DELETE FROM teams WHERE id = :id").setParameter("id", teamId).executeUpdate();
-            em.createNativeQuery("DELETE FROM organizations WHERE id = :id").setParameter("id", orgId).executeUpdate();
             em.createNativeQuery("DELETE FROM users WHERE id IN (:ids)").setParameter("ids", userIds).executeUpdate();
             TestTransaction.flagForCommit();
             TestTransaction.end();
@@ -1377,28 +1389,14 @@ class ScheduleAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("slug", slug)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
-                .setParameter("slug", slug)
-                .getSingleResult()).longValue();
+        var scope = TeamOrgFixtureHelper.commitScope(transactionManager, em, ScopeType.TEAM, name, slug);
+        committedScopes.add(scope);
+        return scope.id();
     }
 
     private Long insertOrganization(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("slug", slug)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE slug = :slug")
-                .setParameter("slug", slug)
-                .getSingleResult()).longValue();
+        var scope = TeamOrgFixtureHelper.commitScope(transactionManager, em, ScopeType.ORGANIZATION, name, slug);
+        committedScopes.add(scope);
+        return scope.id();
     }
 }
