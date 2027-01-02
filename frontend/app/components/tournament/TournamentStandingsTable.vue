@@ -108,10 +108,10 @@ const FORM_LETTERS = ['W', 'D', 'L'] as const
             :to="data.teamHref"
             class="inline-flex items-center text-primary hover:underline max-md:min-h-11"
           >
-            {{ data.teamName }}
+            <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ data.teamName }}</span>
           </NuxtLink>
           <span v-else class="inline-flex items-center max-md:min-h-11">
-            {{ show(data.teamName) }}
+            <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ show(data.teamName) }}</span>
           </span>
         </template>
       </Column>

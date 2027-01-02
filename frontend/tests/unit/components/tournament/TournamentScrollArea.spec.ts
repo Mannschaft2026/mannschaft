@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { h } from 'vue'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
 import TournamentScrollArea from '~/components/tournament/TournamentScrollArea.vue'
@@ -63,5 +63,63 @@ describe('D 横に送れる手がかり（TournamentScrollArea）', () => {
     expect(w.find('[data-testid="scroll-hint"]').exists()).toBe(true)
     expect(inner.getAttribute('tabindex')).toBe('0')
     expect(inner.getAttribute('aria-label')).toBe('Standings')
+  })
+})
+
+describe('D 横に送れる手がかりの付け外しと後始末（TournamentScrollArea）', () => {
+  it('はみ出しが解けたら、region・tabindex・説明を外し、案内と影も消す', async () => {
+    const w = await mountArea()
+    const scroller = w.find('[data-testid="scroll-area"]').element as HTMLElement
+    setBox(scroller, { scrollWidth: 499, clientWidth: 328 })
+    await nextTick()
+    expect(scroller.getAttribute('tabindex')).toBe('0')
+    setBox(scroller, { scrollWidth: 328, clientWidth: 328 })
+    await nextTick()
+    for (const a of ['role', 'aria-label', 'tabindex', 'aria-describedby']) expect(scroller.hasAttribute(a)).toBe(false)
+    expect(w.find('[data-testid="scroll-hint"]').exists()).toBe(false)
+    expect(w.find('[data-testid="scroll-shadow"]').exists()).toBe(false)
+  })
+
+  it('unmount で scroll・resize の listener と ResizeObserver を外す', async () => {
+    const disconnect = vi.fn()
+    const observe = vi.fn()
+    vi.stubGlobal('ResizeObserver', class { observe = observe; disconnect = disconnect; unobserve = vi.fn() })
+    const removeWindow = vi.spyOn(window, 'removeEventListener')
+    try {
+      const w = await mountArea()
+      const scroller = w.find('[data-testid="scroll-area"]').element as HTMLElement
+      const removeScroller = vi.spyOn(scroller, 'removeEventListener')
+      expect(observe).toHaveBeenCalled()
+      w.unmount()
+      expect(disconnect).toHaveBeenCalled()
+      expect(removeScroller).toHaveBeenCalledWith('scroll', expect.any(Function))
+      expect(removeWindow).toHaveBeenCalledWith('resize', expect.any(Function))
+    }
+    finally {
+      removeWindow.mockRestore()
+      vi.unstubAllGlobals()
+    }
+  })
+
+  it('中の表の大きさが変わったら（ResizeObserver の通知）測り直す', async () => {
+    let notify: () => void = () => {}
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(cb: () => void) { notify = cb }
+      observe = vi.fn()
+      disconnect = vi.fn()
+      unobserve = vi.fn()
+    })
+    try {
+      const w = await mountArea()
+      const scroller = w.find('[data-testid="scroll-area"]').element as HTMLElement
+      Object.defineProperty(scroller, 'scrollWidth', { configurable: true, value: 499 })
+      Object.defineProperty(scroller, 'clientWidth', { configurable: true, value: 328 })
+      notify()
+      await nextTick()
+      expect(w.find('[data-testid="scroll-hint"]').exists()).toBe(true)
+    }
+    finally {
+      vi.unstubAllGlobals()
+    }
   })
 })

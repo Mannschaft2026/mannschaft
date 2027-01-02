@@ -184,3 +184,21 @@ describe('F 試合の札の状態の位置（TournamentMatchdayResults）', () =
     expect(grid.classes()).toContain('md:basis-64')
   })
 })
+
+describe('G タップ領域を広げたリンクでも長い英字名を折り返す', () => {
+  it('試合の札・順位表のリンクの中の名前は、折り返せる span に入っている（inline-flex の最小幅に数えられない折り返しを避ける）', async () => {
+    const LONG_EN = 'CMP1827PublicTeamAlphaBravoCharlieDelta'
+    const days: MatchdayView[] = [{ key: 1, title: 'R1', groups: [{ key: 'g', venue: null, date: null, fixtures: [
+      { id: 1, homeName: LONG_EN, homeHref: '/public/teams/a', awayName: 'B', awayHref: '/public/teams/b', homeScore: null, awayScore: null, status: 'SCHEDULED' },
+    ] }] }]
+    const w = await mountSuspended(TournamentMatchdayResults, { props: { matchdays: days } })
+    const inner = w.find('[data-testid="fixture-team-name"] span')
+    expect(inner.text()).toBe(LONG_EN)
+    expect(inner.classes()).toEqual(expect.arrayContaining(['min-w-0', '[overflow-wrap:anywhere]']))
+
+    const s = await mountSuspended(TournamentStandingsTable, { props: { rows: [{ ...standings[0]!, teamName: LONG_EN }] } })
+    const cellInner = s.findAll('tbody tr td')[1]!.find('a span')
+    expect(cellInner.text()).toBe(LONG_EN)
+    expect(cellInner.classes()).toContain('[overflow-wrap:anywhere]')
+  })
+})

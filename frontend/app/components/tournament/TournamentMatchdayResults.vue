@@ -114,10 +114,15 @@ const isEmpty = computed(() => props.matchdays.every(md => md.groups.length === 
             class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5"
           >
             <div class="grid min-w-0 flex-1 basis-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 md:basis-64" data-testid="fixture-teams">
-              <NuxtLink v-if="fx.homeHref" :to="fx.homeHref" class="inline-flex items-center justify-end break-words max-md:min-h-11 text-right font-medium text-primary hover:underline" data-testid="fixture-team-name">{{ fx.homeName }}</NuxtLink>
+              <NuxtLink v-if="fx.homeHref" :to="fx.homeHref" class="inline-flex items-center justify-end break-words max-md:min-h-11 text-right font-medium text-primary hover:underline" data-testid="fixture-team-name">
+                <!-- inline-flex の中の文字は折り返し位置が最小幅に数えられないので、span で包んで長い英字名もセル内で折り返す -->
+                <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ fx.homeName }}</span>
+              </NuxtLink>
               <span v-else class="break-words text-right font-medium" data-testid="fixture-team-name">{{ fx.homeName }}</span>
               <span class="whitespace-nowrap text-center text-sm tabular-nums text-surface-500" data-testid="fixture-score">{{ scoreText(fx) }}</span>
-              <NuxtLink v-if="fx.awayHref" :to="fx.awayHref" class="inline-flex items-center break-words max-md:min-h-11 font-medium text-primary hover:underline" data-testid="fixture-team-name">{{ fx.awayName }}</NuxtLink>
+              <NuxtLink v-if="fx.awayHref" :to="fx.awayHref" class="inline-flex items-center break-words max-md:min-h-11 font-medium text-primary hover:underline" data-testid="fixture-team-name">
+                <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ fx.awayName }}</span>
+              </NuxtLink>
               <span v-else class="break-words font-medium" data-testid="fixture-team-name">{{ fx.awayName }}</span>
             </div>
             <div class="ml-auto flex shrink-0 items-center gap-2">

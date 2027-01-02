@@ -53,6 +53,8 @@ function applyAttributes() {
 
 onMounted(() => {
   const found = props.target ? root.value?.querySelector<HTMLElement>(props.target) : null
+  // 中の部品の DOM が変わって送りの箱が見つからないときは、手がかりが黙って消えないよう開発時に知らせる
+  if (import.meta.dev && props.target && !found) console.warn(`[TournamentScrollArea] target "${props.target}" が見つからない`)
   scroller = found ?? own.value
   if (!scroller) return
   scroller.addEventListener('scroll', measure, { passive: true })
