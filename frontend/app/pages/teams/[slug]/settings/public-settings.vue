@@ -13,6 +13,8 @@ const { isAdminOrDeputy, loadPermissions } = useRoleAccess('team', teamSlug)
 const { handleApiError } = useErrorHandler()
 const { success } = useNotification()
 const { markIfDenied } = useScopeNotFound()
+// イベントは先行リリースの範囲外機能。閉鎖中・閉鎖状態が未取得のときは公開の切替を出さない（fail-closed）。
+const extendedScopeOpen = useExtendedScopeOpen()
 const settings = shallowRef<PublicSettingsResponse | null>(null)
 const timelinePostsPublic = ref(false)
 const publicEventsEnabled = ref(false)
@@ -58,7 +60,7 @@ async function save() {
   if (!settings.value || loading.value || loadError.value || saving.value) return
   saving.value = true
   try {
-    // チームでは非表示のイベント公開設定も、取得値を保持して両必須値を送る。
+    // 閉鎖中で切替を出していないイベント公開設定も、取得値を保持して両必須値を送る。
     const req: UpdatePublicSettingsRequest = {
       timelinePostsPublic: timelinePostsPublic.value,
       publicEventsEnabled: publicEventsEnabled.value,
@@ -122,6 +124,22 @@ onGateOk(loadSettings)
               id="timeline-posts-public"
               v-model="timelinePostsPublic"
               data-testid="toggle-timeline-posts-public"
+            />
+          </div>
+
+          <div v-if="extendedScopeOpen" class="flex items-start justify-between gap-4">
+            <div class="flex-1">
+              <label class="block text-sm font-medium" for="public-events-enabled">
+                {{ t('public.publicSettings.publicEventsEnabled') }}
+              </label>
+              <p class="mt-1 text-xs text-surface-500">
+                {{ t('public.publicSettings.publicEventsEnabledDescription') }}
+              </p>
+            </div>
+            <ToggleSwitch
+              id="public-events-enabled"
+              v-model="publicEventsEnabled"
+              data-testid="toggle-public-events-enabled"
             />
           </div>
 

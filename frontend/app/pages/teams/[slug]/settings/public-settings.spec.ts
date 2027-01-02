@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { defineComponent, ref } from 'vue'
+import { computed, defineComponent, ref } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { createI18n } from 'vue-i18n'
 import { createPinia } from 'pinia'
@@ -22,7 +22,9 @@ const state = vi.hoisted(() => ({
   updateTeamPublicSettings: vi.fn(),
   updateOrgPublicSettings: vi.fn(),
   handleApiError: vi.fn(),
+  extendedOpen: true,
 }))
+mockNuxtImport('useExtendedScopeOpen', () => () => computed(() => state.extendedOpen))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'private-scope' } }))
 // useTeamAccessGate が先にチーム詳細を引くため、200 を返して本文の処理へ進ませる（CMP-261124-0159 PR-F2d）。
 mockNuxtImport('useTeamApi', () => () => ({ getTeam: vi.fn().mockResolvedValue({ data: { id: 'team-one', numericId: 1 } }) }))
@@ -100,6 +102,7 @@ async function mountPage(scope: 'team' | 'organization') {
 
 beforeEach(() => {
   state.allowed = true
+  state.extendedOpen = true
   state.realRole = null
   state.roleName = 'ADMIN'
   vi.clearAllMocks()
@@ -156,6 +159,19 @@ for (const scope of ['team', 'organization'] as const) {
         publicEventsEnabled: true,
       })
     })
+    it('イベント公開の切替が取得値で初期化され、変更した値を送る', async () => {
+      const wrapper = await mountPage(scope)
+      const toggle = wrapper.get('[data-testid="toggle-public-events-enabled"]')
+      expect((toggle.element as HTMLInputElement).checked).toBe(true)
+      expect(wrapper.text()).toContain('Make events public')
+      await toggle.setValue(false)
+      await wrapper.get('form').trigger('submit')
+      await flushPromises()
+      expect(write()).toHaveBeenCalledWith(1217, {
+        timelinePostsPublic: true,
+        publicEventsEnabled: false,
+      })
+    })
     it('取得失敗では初期falseのフォームを出さず同じ管理GETで再試行する', async () => {
       read().mockRejectedValueOnce({ statusCode: 503 })
       const wrapper = await mountPage(scope)
@@ -185,3 +201,18 @@ for (const scope of ['team', 'organization'] as const) {
     })
   })
 }
+
+describe('先行リリースの閉鎖中のチームの公開設定（CMP-270102-2127）', () => {
+  it('範囲外のイベント公開の切替を出さず、取得値を保持して送る', async () => {
+    state.extendedOpen = false
+    const wrapper = await mountPage('team')
+    expect(wrapper.find('[data-testid="toggle-public-events-enabled"]').exists()).toBe(false)
+    await wrapper.get('[data-testid="toggle-timeline-posts-public"]').setValue(false)
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(state.updateTeamPublicSettings).toHaveBeenCalledWith(1217, {
+      timelinePostsPublic: false,
+      publicEventsEnabled: true,
+    })
+  })
+})

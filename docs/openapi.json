@@ -259161,7 +259161,14 @@
       "PublicEventResponse": {
         "type": "object",
         "properties": {
+          "allDay": {
+            "type": "boolean"
+          },
           "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endAt": {
             "type": "string",
             "format": "date-time"
           },
@@ -259183,6 +259190,10 @@
           "slug": {
             "type": "string"
           },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
           "status": {
             "type": "string"
           },
@@ -259190,6 +259201,9 @@
             "type": "string"
           },
           "summary": {
+            "type": "string"
+          },
+          "title": {
             "type": "string"
           },
           "venueAddress": {
@@ -259339,8 +259353,14 @@
           "prefectureCode": {
             "type": "string"
           },
+          "publicEventsEnabled": {
+            "type": "boolean"
+          },
           "template": {
             "type": "string"
+          },
+          "timelinePostsPublic": {
+            "type": "boolean"
           }
         }
       },

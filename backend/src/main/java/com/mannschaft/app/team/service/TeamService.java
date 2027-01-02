@@ -332,6 +332,19 @@ public class TeamService {
     }
 
     /**
+     * イベントを公開ページに出してよいチームなら、その表示名を返す（F19.1。publicview が TeamRepository・Entity を
+     * 直接触らないための窓口）。公開チームでない場合と、イベント公開の設定が無効な場合は、区別せず空を返す。
+     *
+     * @param teamId チームの内部 ID
+     * @return チームの表示名。公開してはならない場合は空
+     */
+    public Optional<String> findNameIfPublicEventsEnabled(Long teamId) {
+        return teamRepository.findPublicTeamById(teamId)
+                .filter(team -> Boolean.TRUE.equals(team.getPublicEventsEnabled()))
+                .map(TeamEntity::getName);
+    }
+
+    /**
      * F22.1 市 Phase 2 足場C: チームの構造化地域コード（都道府県・市区町村）を取得する。
      *
      * <p>他ドメイン（recruitment）が札立て地域の既定補完に使う read-only な横断クエリ。

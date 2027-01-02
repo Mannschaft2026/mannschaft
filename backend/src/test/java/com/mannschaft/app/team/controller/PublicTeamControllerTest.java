@@ -133,7 +133,9 @@ class PublicTeamControllerTest {
                 .andExpect(jsonPath("$.philosophy").value("理念テキスト"))
                 .andExpect(jsonPath("$.memberCount").value(42))
                 .andExpect(jsonPath("$.mapEmbedUrl")
-                        .value("https://www.google.com/maps/embed?pb=xxx"));
+                        .value("https://www.google.com/maps/embed?pb=xxx"))
+                .andExpect(jsonPath("$.timelinePostsPublic").value(true))
+                .andExpect(jsonPath("$.publicEventsEnabled").value(false));
     }
 
     // ════════════════════════════════════════════════════════════
@@ -249,7 +251,9 @@ class PublicTeamControllerTest {
                 "DAY",
                 "理念テキスト",
                 42,
-                "https://www.google.com/maps/embed?pb=xxx"
+                "https://www.google.com/maps/embed?pb=xxx",
+                true,
+                false
         );
     }
 }

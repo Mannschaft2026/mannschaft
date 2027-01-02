@@ -60,7 +60,7 @@ class PublicEventControllerTest {
     private static final String[] FORBIDDEN_FIELDS = {
             "createdBy", "userId", "authorId",
             "preSurveyId", "postSurveyId", "workflowRequestId",
-            "deletedAt", "version",
+            "deletedAt", "version", "scheduleId",
             "authorRealNameSnapshot"
     };
 
@@ -123,6 +123,10 @@ class PublicEventControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(EVENT_ID))
                 .andExpect(jsonPath("$.content[0].slug").value("autumn-festival-2026"))
+                .andExpect(jsonPath("$.content[0].title").value("秋の文化祭 2026"))
+                .andExpect(jsonPath("$.content[0].startAt").isNotEmpty())
+                .andExpect(jsonPath("$.content[0].endAt").isNotEmpty())
+                .andExpect(jsonPath("$.content[0].allDay").value(false))
                 .andExpect(jsonPath("$.content[0].status").value("REGISTRATION_OPEN"))
                 .andExpect(jsonPath("$.content[0].scopeRef.scopeType").value("TEAM"))
                 .andExpect(jsonPath("$.content[0].scopeRef.scopeId").value(TEAM_ID))
@@ -159,6 +163,10 @@ class PublicEventControllerTest {
         mockMvc.perform(get("/api/v1/public/organizations/{slug}/events", ORG_SLUG))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.content[0].id").value(EVENT_ID))
+                .andExpect(jsonPath("$.content[0].title").value("年次総会 2026"))
+                .andExpect(jsonPath("$.content[0].startAt").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.content[0].endAt").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.content[0].allDay").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.content[0].scopeRef.scopeType").value("ORGANIZATION"))
                 .andExpect(jsonPath("$.content[0].scopeRef.scopeId").value(ORG_ID));
     }
@@ -233,8 +241,12 @@ class PublicEventControllerTest {
                 EVENT_ID,
                 "autumn-festival-2026",
                 "秋の文化祭 2026",
+                "秋の文化祭 2026",
                 "毎年恒例の秋の文化祭を開催します。今年も盛りだくさんの内容でお届けします...",
                 "REGISTRATION_OPEN",
+                OffsetDateTime.of(2026, 10, 3, 10, 0, 0, 0, ZoneOffset.ofHours(9)),
+                OffsetDateTime.of(2026, 10, 3, 16, 0, 0, 0, ZoneOffset.ofHours(9)),
+                false,
                 "市民ホール",
                 "東京都渋谷区1-1-1",
                 200,
@@ -248,8 +260,12 @@ class PublicEventControllerTest {
                 EVENT_ID,
                 "org-conference-2026",
                 "年次総会 2026",
+                "年次総会 2026",
                 "組織の年次総会を開催します...",
                 "PUBLISHED",
+                null,
+                null,
+                null,
                 "組織本部",
                 "東京都千代田区1-1-1",
                 null,

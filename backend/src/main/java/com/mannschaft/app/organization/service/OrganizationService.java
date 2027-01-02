@@ -412,6 +412,19 @@ public class OrganizationService {
     }
 
     /**
+     * イベントを公開ページに出してよい組織なら、その表示名を返す（F19.1。publicview が OrganizationRepository・Entity を
+     * 直接触らないための窓口）。公開組織でない場合と、イベント公開の設定が無効な場合は、区別せず空を返す。
+     *
+     * @param orgId 組織の内部 ID
+     * @return 組織の表示名。公開してはならない場合は空
+     */
+    public Optional<String> findNameIfPublicEventsEnabled(Long orgId) {
+        return organizationRepository.findPublicOrganizationById(orgId)
+                .filter(OrganizationEntity::isPublicEventsEnabled)
+                .map(OrganizationEntity::getName);
+    }
+
+    /**
      * 公開組織ページ用: タイムライン投稿を未ログインに公開する設定かを返す横断 SPI。
      *
      * <p>公開ページ（publicview）が {@link OrganizationEntity} の設定を直接読まずに済むよう、真偽値だけを返す

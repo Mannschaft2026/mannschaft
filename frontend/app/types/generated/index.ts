@@ -86164,8 +86164,11 @@ export interface components {
             totalPages?: number;
         };
         PublicEventResponse: {
+            allDay?: boolean;
             /** Format: date-time */
             createdAt?: string;
+            /** Format: date-time */
+            endAt?: string;
             /** Format: int64 */
             id?: number;
             /** Format: int32 */
@@ -86174,9 +86177,12 @@ export interface components {
             registrationCount?: number;
             scopeRef?: components["schemas"]["PublicScopeRef"];
             slug?: string;
+            /** Format: date-time */
+            startAt?: string;
             status?: string;
             subtitle?: string;
             summary?: string;
+            title?: string;
             venueAddress?: string;
             venueName?: string;
         };
@@ -86232,7 +86238,9 @@ export interface components {
             philosophy?: string;
             prefecture?: string;
             prefectureCode?: string;
+            publicEventsEnabled?: boolean;
             template?: string;
+            timelinePostsPublic?: boolean;
         };
         SlugResolveResponse: {
             canonicalSlug?: string;
