@@ -2,7 +2,7 @@ package com.mannschaft.app.social.announcement.adapter;
 
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
-import com.mannschaft.app.cms.service.BlogPostService;
+import com.mannschaft.app.cms.service.BlogPostDirectWriteFacade;
 import com.mannschaft.app.social.announcement.AnnouncementContentRequest;
 import com.mannschaft.app.social.announcement.AnnouncementSourceType;
 import lombok.RequiredArgsConstructor;
@@ -12,7 +12,7 @@ import org.springframework.stereotype.Component;
 /**
  * F02.8 ブログ記事チャネルアダプター。
  *
- * <p>{@link BlogPostService} を呼び出してブログ記事を作成し、
+ * <p>{@link BlogPostDirectWriteFacade} を呼び出してブログ記事を作成し、
  * 作成された記事の ID を返す。</p>
  */
 @Slf4j
@@ -20,7 +20,7 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class BlogPostAnnouncementAdapter implements AnnouncementChannelAdapter {
 
-    private final BlogPostService blogPostService;
+    private final BlogPostDirectWriteFacade blogPostWrites;
 
     @Override
     public AnnouncementSourceType getSourceType() {
@@ -54,7 +54,7 @@ public class BlogPostAnnouncementAdapter implements AnnouncementChannelAdapter {
                 null             // seriesOrder
         );
 
-        BlogPostResponse response = blogPostService.createPost(userId, request);
+        BlogPostResponse response = blogPostWrites.createPost(userId, request);
 
         log.info("ブログ記事作成完了 postId={}, scopeType={}, scopeId={}",
                 response.getId(), scopeType, scopeId);
