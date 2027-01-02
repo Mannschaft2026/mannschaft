@@ -13,8 +13,10 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.survey.SurveyStatus;
 import com.mannschaft.app.survey.entity.SurveyEntity;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -29,6 +31,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -100,6 +103,22 @@ class AnnouncementSurveyCirculationSourcePublicationIT extends AbstractMySqlInte
 
     /** AC6 の 4 区分。 */
     enum Actor { ADMIN, AUTHOR, NON_AUTHOR, OTHER_TENANT }
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    private final List<TeamOrgFixtureHelper.CommittedScope> committedParents = new ArrayList<>();
+
+    private Long commitParent(ScopeType scope, String name, String slug) {
+        var parent = TeamOrgFixtureHelper.commitScope(transactionManager, em, scope, name, slug);
+        committedParents.add(parent);
+        return parent.id();
+    }
+
+    @AfterEach
+    void removeCommittedParents() {
+        committedParents.forEach(parent -> parent.rollbackAndDelete(transactionManager, em));
+    }
 
     @BeforeEach
     void setUp() {
@@ -661,22 +680,11 @@ class AnnouncementSurveyCirculationSourcePublicationIT extends AbstractMySqlInte
     }
 
     private Long insertTeam(String label) {
-        String name = "CMP1300 チーム" + label + " " + key;
-        em.createNativeQuery("INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                        + "created_at, updated_at) VALUES (:n, 'PUBLIC', 1, 0, 0, :s, NOW(), NOW())")
-                .setParameter("n", name).setParameter("s", "c1300" + label + "-" + key).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :n")
-                .setParameter("n", name).getSingleResult()).longValue();
+        return commitParent(ScopeType.TEAM, "CMP1300 チーム" + label + " " + key, "c1300" + label + "-" + key);
     }
 
     private Long insertOrganization(String label) {
-        String name = "CMP1300 組織" + label + " " + key;
-        em.createNativeQuery("INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                        + "supporter_enabled, version, slug, created_at, updated_at) "
-                        + "VALUES (:n, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :s, NOW(), NOW())")
-                .setParameter("n", name).setParameter("s", "c1300o" + label + "-" + key).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :n")
-                .setParameter("n", name).getSingleResult()).longValue();
+        return commitParent(ScopeType.ORGANIZATION, "CMP1300 組織" + label + " " + key, "c1300o" + label + "-" + key);
     }
 
     private Long insertUser(String label) {

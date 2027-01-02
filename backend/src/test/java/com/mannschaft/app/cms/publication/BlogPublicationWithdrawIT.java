@@ -29,6 +29,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @DisplayName("CMP-261207-0834 掲載の取り下げ（試練）")
 class BlogPublicationWithdrawIT extends BlogPublicationItSupport {
 
+    @Override
+    protected boolean requiresCommittedSoccerTeam() {
+        return true;
+    }
+
+
     private String slugOf(long postId) {
         return String.valueOf(postRow(postId).get("slug"));
     }

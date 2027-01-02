@@ -15,6 +15,7 @@ import com.mannschaft.app.survey.SurveyStatus;
 import com.mannschaft.app.survey.entity.SurveyEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -25,6 +26,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -78,13 +80,29 @@ class AnnouncementBulletinSurveyThreadSourcePublicationIT extends AbstractMySqlI
     /** teamId・orgId の一般メンバー。 */
     private Long memberId;
 
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    private final List<TeamOrgFixtureHelper.CommittedScope> committedParents = new ArrayList<>();
+
+    private Long commitParent(com.mannschaft.app.membership.domain.ScopeType scope, String name, String slug) {
+        var parent = TeamOrgFixtureHelper.commitScope(transactionManager, em, scope, name, slug);
+        committedParents.add(parent);
+        return parent.id();
+    }
+
+    @AfterEach
+    void removeCommittedParents() {
+        committedParents.forEach(parent -> parent.rollbackAndDelete(transactionManager, em));
+    }
+
     @BeforeEach
     void setUp() {
         key = UUID.randomUUID().toString().substring(0, 8);
         teamSlug = "alic1-team-" + key;
         orgSlug = "alic1-org-" + key;
-        teamId = TeamOrgFixtureHelper.insertTeam(em, "ALIC1 チーム " + key, teamSlug);
-        orgId = TeamOrgFixtureHelper.insertOrganization(em, "ALIC1 組織 " + key, orgSlug);
+        teamId = commitParent(com.mannschaft.app.membership.domain.ScopeType.TEAM, "ALIC1 チーム " + key, teamSlug);
+        orgId = commitParent(com.mannschaft.app.membership.domain.ScopeType.ORGANIZATION, "ALIC1 組織 " + key, orgSlug);
         adminId = insertUser("admin");
         deputyId = insertUser("deputy");
         memberId = insertUser("member");

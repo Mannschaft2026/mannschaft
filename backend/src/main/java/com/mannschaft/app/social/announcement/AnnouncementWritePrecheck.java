@@ -1,11 +1,18 @@
 package com.mannschaft.app.social.announcement;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
+import java.util.function.Supplier;
+
 /**
- * お知らせの書き込み（ピン留め・お知らせ化）の拒否判定を、書き込み取引の<b>前</b>に行う読み取り専用の事前判定（CMP-261218-1643）。
+ * チーム・組織のお知らせの拒否判定を保存取引の前に行い、親の共通ロックを使う保存取引へ渡す。
  *
  * <p>応答の作者照会は取引の外で書き込みより前に行う（照会が失敗したら何も書かない）。拒否される要求は照会せず従来の応答を
  * 返すため、拒否判定をここで先に済ませる。書き込み取引の中の判定・重複確認はそのまま残す（二重に守る）。
@@ -25,6 +32,38 @@ public class AnnouncementWritePrecheck {
     private final AnnouncementFeedQueryRepository feedQueryRepository;
     private final AnnouncementSourceResolver sourceResolver;
     private final AnnouncementManageAuthority manageAuthority;
+    private final ScopeLifecycleLockService locks;
+    private final TeamWaiverScopeLifecycleQuery teams;
+    private final OrganizationWaiverScopeLifecycleQuery organizations;
+    private final AnnouncementScopedWriteTransaction writeTransaction;
+
+    /** 認可前の親世代を保持する。拒否される要求ではロック行を作成しない。 */
+    public ExpectedGeneration captureScope(AnnouncementScopeType type, Long scopeId, AnnouncementErrorCode rejection) {
+        var kind = ScopeLifecycleKind.valueOf(type.name());
+        return new ExpectedGeneration(kind, scopeId, locks.readGeneration(kind, scopeId), rejection);
+    }
+
+    /** 認可・応答用作者照会の後、業務取引と同じ行ロックで親削除と直列化する。 */
+    public <T> T writeInLiveScope(ExpectedGeneration scope, Supplier<T> write) {
+        var parent = switch (scope.kind()) {
+            case TEAM -> teams.readCommittedState(scope.id());
+            case ORGANIZATION -> organizations.readCommittedState(scope.id());
+        };
+        if (parent.isEmpty() || parent.get().deleted()) {
+            throw new BusinessException(scope.rejectionCode());
+        }
+        return writeTransaction.execute(scope, write);
+    }
+
+    /** 解除の著者・管理者判定をロック前にも行う。呼び出し元で可視性を確認済み。 */
+    public void assertDeletable(Long announcementId, Long userId) {
+        var entity = feedRepository.findById(announcementId)
+                .orElseThrow(() -> new BusinessException(AnnouncementErrorCode.ANNOUNCE_001));
+        if (!userId.equals(entity.getAuthorId())
+                && !manageAuthority.canManage(userId, entity.getScopeType(), entity.getScopeId())) {
+            throw new BusinessException(AnnouncementErrorCode.ANNOUNCE_002);
+        }
+    }
 
     /**
      * ピン留めトグルできることを確かめ、応答に載る作者 ID を返す（可視性は呼び出し元の Guard が判定済みであること）。

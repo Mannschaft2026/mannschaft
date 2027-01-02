@@ -17,6 +17,7 @@ import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -103,6 +104,18 @@ public abstract class BlogPublicationItSupport extends AbstractMySqlIntegrationT
     protected EntityManager em;
 
     protected Cast c;
+    private TeamOrgFixtureHelper.CommittedScope committedSoccerTeam;
+
+    protected boolean requiresCommittedSoccerTeam() {
+        return false;
+    }
+
+    @AfterEach
+    void removeCommittedSoccerTeam() {
+        if (committedSoccerTeam != null) {
+            committedSoccerTeam.rollbackAndDelete(transactionTemplate.getTransactionManager(), em);
+        }
+    }
 
     /** 登場人物と場所。 */
     protected static final class Cast {
@@ -141,7 +154,14 @@ public abstract class BlogPublicationItSupport extends AbstractMySqlIntegrationT
     private Cast buildCast() {
         Cast x = new Cast();
         x.key = UUID.randomUUID().toString().substring(0, 8);
-        x.soccer = TeamOrgFixtureHelper.insertTeam(em, "サッカー部", "pr-soc-" + x.key);
+        String soccerSlug = "pr-soc-" + x.key;
+        if (requiresCommittedSoccerTeam()) {
+            committedSoccerTeam = TeamOrgFixtureHelper.commitScope(
+                    transactionTemplate.getTransactionManager(), em, ScopeType.TEAM, "サッカー部", soccerSlug);
+            x.soccer = committedSoccerTeam.id();
+        } else {
+            x.soccer = TeamOrgFixtureHelper.insertTeam(em, "サッカー部", soccerSlug);
+        }
         x.futsal = TeamOrgFixtureHelper.insertTeam(em, "フットサル部", "pr-fut-" + x.key);
         x.baseball = TeamOrgFixtureHelper.insertTeam(em, "野球部", "pr-bas-" + x.key);
         x.association = TeamOrgFixtureHelper.insertOrganization(em, "市サッカー協会", "pr-asc-" + x.key);

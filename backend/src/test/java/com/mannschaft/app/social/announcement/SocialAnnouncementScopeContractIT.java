@@ -8,9 +8,11 @@ import com.mannschaft.app.social.entity.TeamFriendFolderEntity;
 import com.mannschaft.app.social.repository.TeamFriendFolderRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.NoResultException;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -22,11 +24,14 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
+import java.util.ArrayList;
 import java.util.List;
+import java.util.UUID;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -145,6 +150,22 @@ class SocialAnnouncementScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long folderAId;
     /** teamB のフレンドフォルダ（越境 folderId として teamA の URL に差し込む主役）。 */
     private Long folderBId;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    private final List<TeamOrgFixtureHelper.CommittedScope> committedParents = new ArrayList<>();
+
+    private Long commitParent(ScopeType scope, String name, String slug) {
+        var parent = TeamOrgFixtureHelper.commitScope(transactionManager, em, scope, name, slug);
+        committedParents.add(parent);
+        return parent.id();
+    }
+
+    @AfterEach
+    void removeCommittedParents() {
+        committedParents.forEach(parent -> parent.rollbackAndDelete(transactionManager, em));
+    }
 
     @BeforeEach
     void setUp() {
@@ -955,29 +976,11 @@ class SocialAnnouncementScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('ann-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return commitParent(ScopeType.TEAM, name, "ann-" + UUID.randomUUID().toString().substring(0, 8));
     }
 
     private Long insertOrganization(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
-                                + "CONCAT('anno-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        return commitParent(ScopeType.ORGANIZATION, name, "anno-" + UUID.randomUUID().toString().substring(0, 8));
     }
 
     /** チームを組織の配下（ACTIVE）として連結する。 */
