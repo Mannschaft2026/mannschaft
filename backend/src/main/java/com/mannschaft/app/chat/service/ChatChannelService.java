@@ -89,6 +89,14 @@ public class ChatChannelService {
     private final ChatAttachmentService chatAttachmentService;
     private final MembershipService membershipService;
 
+    /** 参加・既読の境界はチャンネル現在行のロック下で確定する。 */
+    public Long initialUnreadBoundary(Long channelId) {
+        if (!memberRepository.isUnreadCutoverActive()) return null;
+        Long sequence = channelRepository.lockUnreadSequence(channelId);
+        if (sequence == null) throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
+        return sequence;
+    }
+
     /**
      * ユーザーが参加しているチャンネル一覧を取得する。
      *
@@ -102,6 +110,8 @@ public class ChatChannelService {
      * @param userId ユーザーID
      * @return チャンネルレスポンスリスト
      */
+    @com.mannschaft.app.config.ReadFromPrimary
+    @Transactional(readOnly = true)
     public List<ChannelResponse> listMyChannels(Long userId) {
         List<ChatChannelEntity> channels = channelAccessGuard.filterContentReadable(
                 channelRepository.findByMemberUserId(userId), userId);
@@ -114,6 +124,9 @@ public class ChatChannelService {
         Map<Long, ChatChannelMemberEntity> myMemberByChannel = memberRepository.findByUserId(userId).stream()
                 .filter(m -> m.getChannelId() != null)
                 .collect(Collectors.toMap(ChatChannelMemberEntity::getChannelId, m -> m, (a, b) -> a));
+
+        Map<Long, Integer> unreadCounts = memberRepository.effectiveUnreadCounts(
+                myMemberByChannel.values().stream().filter(m -> channelIds.contains(m.getChannelId())).toList());
 
         // memberCount: 一括集計（1 クエリ）
         Map<Long, Integer> memberCountByChannel = new HashMap<>();
@@ -129,7 +142,9 @@ public class ChatChannelService {
                 .map(ch -> enrichChannel(ch,
                         myMemberByChannel.get(ch.getId()),
                         memberCountByChannel.get(ch.getId()),
-                        dmPartnerByChannel.get(ch.getId())))
+                        dmPartnerByChannel.get(ch.getId()),
+                        myMemberByChannel.containsKey(ch.getId())
+                                ? unreadCounts.getOrDefault(myMemberByChannel.get(ch.getId()).getId(), 0) : null))
                 .toList();
     }
 
@@ -144,6 +159,8 @@ public class ChatChannelService {
      * @param userId    呼出ユーザーID
      * @return チャンネルレスポンス
      */
+    @com.mannschaft.app.config.ReadFromPrimary
+    @Transactional(readOnly = true)
     public ChannelResponse getChannel(Long channelId, Long userId) {
         ChatChannelEntity entity = findChannelOrThrow(channelId);
 
@@ -159,7 +176,7 @@ public class ChatChannelService {
                     .orElse(null);
         }
 
-        return enrichChannel(entity, myMember, memberCount, dmPartner);
+        return enrichChannel(entity, myMember, memberCount, dmPartner, effectiveUnreadCount(myMember));
     }
 
     /**
@@ -199,14 +216,14 @@ public class ChatChannelService {
     private ChannelResponse enrichChannel(ChatChannelEntity entity,
                                           ChatChannelMemberEntity myMember,
                                           Integer memberCount,
-                                          ChannelResponse.DmPartnerDto dmPartner) {
+                                          ChannelResponse.DmPartnerDto dmPartner, Integer unreadCount) {
         ChannelResponse base = chatMapper.toChannelResponse(entity);
         if (base == null) {
             return null;
         }
         return base.toBuilder()
                 .memberCount(memberCount)
-                .viewer(buildViewer(myMember))
+                .viewer(buildViewer(myMember, unreadCount))
                 .dmPartner(dmPartner)
                 .build();
     }
@@ -221,18 +238,23 @@ public class ChatChannelService {
         ChatChannelMemberEntity myMember =
                 memberRepository.findByChannelIdAndUserId(channelId, callerId).orElse(null);
         int memberCount = (int) memberRepository.countByChannelId(channelId);
-        return enrichChannel(entity, myMember, memberCount, null);
+        return enrichChannel(entity, myMember, memberCount, null, effectiveUnreadCount(myMember));
     }
 
     /**
      * 呼出ユーザーのメンバー行から viewer 状態を構築する。非メンバー（null）の場合は null。
      */
-    private ChannelResponse.ViewerStateDto buildViewer(ChatChannelMemberEntity member) {
+    private Integer effectiveUnreadCount(ChatChannelMemberEntity member) {
+        return member == null ? null : memberRepository.effectiveUnreadCounts(List.of(member))
+                .getOrDefault(member.getId(), 0);
+    }
+
+    private ChannelResponse.ViewerStateDto buildViewer(ChatChannelMemberEntity member, Integer unreadCount) {
         if (member == null) {
             return null;
         }
         return new ChannelResponse.ViewerStateDto(
-                member.getUnreadCount(),
+                unreadCount,
                 member.getIsMuted(),
                 member.getIsPinned(),
                 member.getCategory(),
@@ -296,10 +318,12 @@ public class ChatChannelService {
                 .build();
 
         ChatChannelEntity saved = channelRepository.save(channel);
+        Long savedUnreadBoundary = memberRepository.isUnreadCutoverActive() ? 0L : null;
 
         // 作成者をOWNERとして追加
         ChatChannelMemberEntity ownerMember = ChatChannelMemberEntity.builder()
                 .channelId(saved.getId())
+                .lastReadSequence(savedUnreadBoundary)
                 .userId(createdBy)
                 .role(ChannelMemberRole.OWNER)
                 .build();
@@ -311,6 +335,7 @@ public class ChatChannelService {
                 if (!userId.equals(createdBy)) {
                     ChatChannelMemberEntity member = ChatChannelMemberEntity.builder()
                             .channelId(saved.getId())
+                .lastReadSequence(savedUnreadBoundary)
                             .userId(userId)
                             .role(ChannelMemberRole.MEMBER)
                             .build();
@@ -320,7 +345,7 @@ public class ChatChannelService {
         }
 
         log.info("チャンネル作成完了: channelId={}, type={}, createdBy={}", saved.getId(), channelType, createdBy);
-        return chatMapper.toChannelResponse(saved);
+        return enrichCreated(saved, createdBy);
     }
 
     /**
@@ -535,10 +560,11 @@ public class ChatChannelService {
                             .createdBy(callerId)
                             .build();
                     ChatChannelEntity saved = channelRepository.save(channel);
+                    Long savedUnreadBoundary = memberRepository.isUnreadCutoverActive() ? 0L : null;
                     memberRepository.save(ChatChannelMemberEntity.builder()
-                            .channelId(saved.getId()).userId(callerId).role(ChannelMemberRole.OWNER).build());
+                            .channelId(saved.getId()).lastReadSequence(savedUnreadBoundary).userId(callerId).role(ChannelMemberRole.OWNER).build());
                     memberRepository.save(ChatChannelMemberEntity.builder()
-                            .channelId(saved.getId()).userId(partnerId).role(ChannelMemberRole.MEMBER).build());
+                            .channelId(saved.getId()).lastReadSequence(savedUnreadBoundary).userId(partnerId).role(ChannelMemberRole.MEMBER).build());
                     log.info("Kabine作成: channelId={}, callerId={}, partnerId={}", saved.getId(), callerId, partnerId);
                     return new ConversationResult(enrichCreated(saved, callerId), true);
                 });
@@ -555,15 +581,16 @@ public class ChatChannelService {
                 .createdBy(callerId)
                 .build();
         ChatChannelEntity saved = channelRepository.save(channel);
+        Long savedUnreadBoundary = memberRepository.isUnreadCutoverActive() ? 0L : null;
 
         // 作成者をOWNERとして追加
         memberRepository.save(ChatChannelMemberEntity.builder()
-                .channelId(saved.getId()).userId(callerId).role(ChannelMemberRole.OWNER).build());
+                .channelId(saved.getId()).lastReadSequence(savedUnreadBoundary).userId(callerId).role(ChannelMemberRole.OWNER).build());
 
         // 参加者をMEMBERとして追加
         for (Long partnerId : partnerIds) {
             memberRepository.save(ChatChannelMemberEntity.builder()
-                    .channelId(saved.getId()).userId(partnerId).role(ChannelMemberRole.MEMBER).build());
+                    .channelId(saved.getId()).lastReadSequence(savedUnreadBoundary).userId(partnerId).role(ChannelMemberRole.MEMBER).build());
         }
 
         log.info("Zimmer作成: channelId={}, callerId={}, members={}", saved.getId(), callerId, partnerIds.size() + 1);
@@ -606,6 +633,7 @@ public class ChatChannelService {
                 .createdBy(callerId)
                 .build();
         ChatChannelEntity savedZimmer = channelRepository.save(zimmer);
+        Long savedZimmerUnreadBoundary = memberRepository.isUnreadCutoverActive() ? 0L : null;
 
         // Kabineの既存メンバーを移行（callerIdはOWNER、他はMEMBER）
         List<ChatChannelMemberEntity> kabineMembers =
@@ -615,6 +643,7 @@ public class ChatChannelService {
                     ? ChannelMemberRole.OWNER : ChannelMemberRole.MEMBER;
             memberRepository.save(ChatChannelMemberEntity.builder()
                     .channelId(savedZimmer.getId())
+                    .lastReadSequence(savedZimmerUnreadBoundary)
                     .userId(m.getUserId())
                     .role(role)
                     .build());
@@ -627,6 +656,7 @@ public class ChatChannelService {
             if (!memberRepository.existsByChannelIdAndUserId(savedZimmer.getId(), inviteeId)) {
                 memberRepository.save(ChatChannelMemberEntity.builder()
                         .channelId(savedZimmer.getId())
+                        .lastReadSequence(savedZimmerUnreadBoundary)
                         .userId(inviteeId)
                         .role(ChannelMemberRole.MEMBER)
                         .build());
@@ -766,8 +796,8 @@ public class ChatChannelService {
      * </ul>
      *
      * <p><b>認可の真の強制点</b>: コントローラーの {@code @PreAuthorize("hasRole('ADMIN')")} は
-     * per-scope 判定にならないため、per-scope 認可（当該チャンネルが属するチームの ADMIN/DEPUTY_ADMIN、
-     * または SYSTEM_ADMIN）を {@link ChatChannelFacade#updateInquiryChannel}
+     * per-scope 判定にならないため、per-scope 認可（当該チャンネルが属するチームの ADMIN、
+     * または MANAGE_CHAT を持つ DEPUTY_ADMIN）を {@link ChatChannelFacade#updateInquiryChannel}
      * （{@link ChatChannelAccessGuard#requireInquiryChannelAdmin}）が強制する。本メソッドは認可を持たない tx 本体である。</p>
      *
      * @param channelId チャンネルID
@@ -777,7 +807,7 @@ public class ChatChannelService {
      */
     @Transactional
     public ChannelResponse updateInquiryChannel(Long channelId, UpdateInquiryChannelRequest request, Long userId) {
-        // per-scope 認可（SYSTEM_ADMIN またはそのチャンネルのチーム ADMIN/DEPUTY_ADMIN）は
+        // per-scope 認可（そのチャンネルのチーム ADMIN、または MANAGE_CHAT を持つ DEPUTY_ADMIN）は
         // ChatChannelFacade#updateInquiryChannel がトランザクションの外で済ませる（CMP-261105-1507）。
         ChatChannelEntity channel = findChannelOrThrow(channelId);
 

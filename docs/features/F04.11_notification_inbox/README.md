@@ -6,7 +6,7 @@
 > **モジュール種別**: デフォルト機能（個人ダッシュボードの通知集約 UX）
 > **関連ドキュメント**:
 > - [F02.2_dashboard.md](../F02.2_dashboard.md) — マイダッシュボード（通知系ウィジェットの母体・本機能はその受け皿）
-> - [F04.3_push_notification.md](../F04.3_push_notification.md) — 通知基盤（`notifications` テーブル・`snoozed_until`・既読追跡を流用）
+> - [F04.3_push_notification.md](../F04.3_push_notification.md) — 通知基盤（`notifications` テーブル・既読追跡を流用）
 > - [F04.9_confirmable_notification.md](../F04.9_confirmable_notification.md) — 確認通知（per-user 受信者ステート機。インボックスのソースの一つ）
 > - [F15.2_team_folder.md](../F15.2_team_folder.md) / [F15.3_scope_folder_integration.md](../F15.3_scope_folder_integration.md) — スコープフォルダ（ラベル/色/アイコン/未分類フォルダの設計手本）
 > - [F02.9_favorites_widget.md](../F02.9_favorites_widget.md) — お気に入り（ポリモーフィック per-user 表 `UserFavoriteEntity` の手本）
@@ -26,7 +26,7 @@
 ### 1.1 背景
 
 - 現状、通知系ウィジェット（`WidgetNotices` / `WidgetPersonalTodo` / `WidgetTodoCountdown` / `WidgetUnreadThreads` / `WidgetTeamAnnouncements` / `WidgetOrgAnnouncements`）はダッシュボード上に並列配置され、横断的な「未対応の山」を一覧・退避する手段がない。
-- `notifications` テーブルには `snoozed_until` カラムが既に存在するが、**フロントに UI が露出しておらず、かつフロント/バックエンドの DTO が不整合で現状疎通していない**（§後述・[03_business_logic.md](./03_business_logic.md) §6）。スヌーズ機能の「正しい開通」も本機能のスコープに含む。
+- 通知一覧のスヌーズも本機能の `inbox_item_states` に一本化した（CMP-261231-2120・[03_business_logic.md](./03_business_logic.md) §6）。`notifications.snoozed_until` は使わない旧列。
 - 「フォルダで仕分けたい」要望は F15.2/F15.3 のスコープフォルダ（チーム/組織の分類）と概念が近いが、対象が異なる（あちらは所属スコープの分類、本機能は通知 1 件単位の仕分け）。
 
 ### 1.2 目的 / コンセプト
@@ -97,7 +97,7 @@
 | 機能 | 関係 |
 |------|------|
 | F02.2 マイダッシュボード | **母体**。インボックスは通知系ウィジェットの「受け皿」。`WidgetInbox` を新設し既存通知ウィジェットの遷移先を `/inbox` に集約（[F02.2 追記](../F02.2_dashboard.md)） |
-| F04.3 プッシュ通知 | `notifications` テーブル・`snoozed_until`・既読 API を**読み取り/流用**。スヌーズ DTO 不整合の是正も本機能で実施 |
+| F04.3 プッシュ通知 | `notifications` テーブル・既読 API を**読み取り/流用**。スヌーズは本機能に一本化（通知一覧・件数からも隠れる） |
 | F04.9 確認通知 | `confirmable_notification_recipients` をソースとして集約。確認操作自体は F04.9 の API へ誘導（§後述・二重持ち回避） |
 | F15.2/F15.3 スコープフォルダ | ラベルの設計手本（color/icon/sort_order/上限/未分類）。テーブルは別（通知用ラベルを新設） |
 | F02.9 お気に入り / F02.5 アクションメモ | オーバーレイ表・ラベル表の**実装手本**（ポリモーフィック per-user 表・タグ多対多） |
@@ -139,11 +139,11 @@
 | cleanup バッチ衝突 | ✗ `NotificationCleanupBatchService`（既読90日物理削除）が**アーカイブを誤削除**するリスク | ◎ notifications 行を触らないため衝突しない |
 | 実装着手コスト | △ 発生源配線が前提 | ◎ `DashboardService` の集約パターン拡張＋オーバーレイ表の写経 |
 | 読み取り性能 | ◎ 単一表クエリで高速 | △ 複数ソース集約で N+1/ページングに配慮要（§後述で対策） |
-| ページング | ◎ 単一表で容易 | △ 複数ソースマージで真のカーソル不可（ハードリミット運用） |
+| ページング | ◎ 単一表で容易 | △ 複数ソースマージで真のカーソル不可（全項目を判定してからオフセットで切り出す） |
 
 ### 4.3 採用判断
 
-**B 案を採用する。** 決め手は ①発生源不可侵による回帰リスク最小、②お知らせ fan-out の行爆発と cleanup バッチ誤削除という A 案固有の重大リスクの回避、③スヌーズ自動復帰のバッチ不要、④「整理不要なものは行を作らない」遅延生成が ADHD 要件と合致、の 4 点。B 案の弱点（読み取り集約の N+1・ページング難）は、(a) オーバーレイ/ラベルを `IN` 句 1 クエリでまとめ取り、(b) ソース毎ハードリミット、(c)「インボックス＝直近の仕分け場」と割り切るオフセットページング、で許容範囲に抑える（[03_business_logic.md](./03_business_logic.md) §4・[04_security_operations.md](./04_security_operations.md) §5）。
+**B 案を採用する。** 決め手は ①発生源不可侵による回帰リスク最小、②お知らせ fan-out の行爆発と cleanup バッチ誤削除という A 案固有の重大リスクの回避、③スヌーズ自動復帰のバッチ不要、④「整理不要なものは行を作らない」遅延生成が ADHD 要件と合致、の 4 点。B 案の弱点（読み取り集約の N+1・ページング難）は、(a) オーバーレイ/ラベルを `IN` 句でまとめ取り、(b) 全項目の判定と 1 ページ分の中身の取得を分ける 2 段の読み取り、(c) ソース種別ごとの上限（20,000 件・超過は画面に表示）、で許容範囲に抑える（[03_business_logic.md](./03_business_logic.md) §4・[04_security_operations.md](./04_security_operations.md) §5）。
 
 > **A 案を将来採る余地**: 通知量が極端に増えマテリアライズドビューが必要になった場合、オーバーレイ表（B 案）をそのまま「実体化インボックス」のキャッシュ表に昇格させる移行が可能（オーバーレイ表に title/excerpt 等のスナップショット列を足すだけ）。B 案は A 案への上位互換的な移行パスを持つ。
 
@@ -169,7 +169,7 @@
 |-------|------|
 | **MVP** | オーバーレイ 3 表 ＋ `GET /api/v1/inbox`（**まず通知＋TODO 期限の 2 ソース**、続けて残 3 ソースをアダプタ追加で順次）＋ snooze/archive ＋ `/inbox` ページ ＋ `WidgetInbox` ＋ i18n 6 言語 ＋ 既存スヌーズ DTO 不整合の是正 |
 | **Phase 2** | 軽量ラベル CRUD ＋ 付与/解除 ＋ 一括操作（bulk） |
-| **Phase 3** | ✅ ① 重複名寄せ（正規化辞書）／✅ ③ 真ページング（**境界付きウィンドウページング**＝全ソース `Pageable`・完全全順序タイブレークで**決定的**。NOTIFICATION/MENTION/TODO_DUE は取りこぼしなし、ANNOUNCEMENT/CONFIRMABLE は priority 独立取得ゆえ稀に後ページ送り＝限界明記。[03_business_logic.md](./03_business_logic.md) §4.1）／✅ ② スヌーズ復帰時の push 再通知バッチ |
+| **Phase 3** | ✅ ① 重複名寄せ（正規化辞書）／✅ ③ 真ページング（境界付きウィンドウで実装し、CMP-270101-0901 で**2 段の読み取り**＝全項目を判定してからページを切り出す方式に置換。[03_business_logic.md](./03_business_logic.md) §4.1）／✅ ② スヌーズ復帰時の push 再通知バッチ |
 | **Phase 4** | ✅ 自動ラベリング提案（案C「提案＋1タップ付与」・priority×sourceType 静的ルール・**非永続/導出のみ**・BE 実装済み＝`suggestedLabels[]` + `POST /inbox/labels/suggest-apply`。ルール表 [03](./03_business_logic.md) §10・API [02](./02_api_design.md) §3.5a。FE 提案チップは別タスク）／✅ GDPR エクスポート連携（3 表フルダンプ・#1294） |
 
 > MVP の各ソースは「アダプタ 1 つ追加」で増分実装できる（[03_business_logic.md](./03_business_logic.md) §2 のアダプタ・インターフェース）。2 ソース先行リリース→残 3 ソース追加が可能。

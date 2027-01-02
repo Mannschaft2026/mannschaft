@@ -14,6 +14,7 @@ import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -101,13 +103,24 @@ class EquipmentScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long itemTeamAOtherId;
     private Long assignmentTeamAOtherId;
 
+    @Autowired private PlatformTransactionManager transactionManager;
+    private EquipmentCommittedTestScopes committedScopes;
+
+    @AfterEach
+    void 親の試験データを片付ける() {
+        if (committedScopes != null) {
+            committedScopes.rollbackChildrenAndDelete();
+        }
+    }
+
     @BeforeEach
     void setUp() {
+        committedScopes = new EquipmentCommittedTestScopes(transactionManager, em);
+        teamAId = committedScopes.commit(EquipmentScopeType.TEAM, () -> insertTeam("EQAUTHZ チームA"));
+        teamBId = committedScopes.commit(EquipmentScopeType.TEAM, () -> insertTeam("EQAUTHZ チームB"));
+        orgAId = committedScopes.commit(EquipmentScopeType.ORGANIZATION, () -> insertOrganization("EQAUTHZ 組織A"));
+        orgBId = committedScopes.commit(EquipmentScopeType.ORGANIZATION, () -> insertOrganization("EQAUTHZ 組織B"));
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_FACILITY_ENABLED");
-        teamAId = insertTeam("EQAUTHZ チームA");
-        teamBId = insertTeam("EQAUTHZ チームB");
-        orgAId = insertOrganization("EQAUTHZ 組織A");
-        orgBId = insertOrganization("EQAUTHZ 組織B");
 
         adminTeamAId = insertUser("eqauthz-admin-team-a@example.com");
         adminTeamBId = insertUser("eqauthz-admin-team-b@example.com");

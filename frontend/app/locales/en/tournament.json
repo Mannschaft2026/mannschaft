@@ -310,12 +310,6 @@
       "back": "Back to tournament",
       "rank": "Rank",
       "team": "Team",
-      "played": "Played",
-      "winDrawLoss": "W/D/L",
-      "goalDiff": "GD",
-      "setsWonLost": "Sets W/L",
-      "points": "Pts",
-      "form": "Recent form",
       "recalculate": "Recalculate",
       "recalculated": "Standings recalculated",
       "recalculateFailed": "Failed to recalculate standings",
@@ -323,7 +317,28 @@
       "pdfFailed": "Failed to export PDF",
       "empty": "No standings data",
       "noDivisions": "No divisions registered",
-      "loadFailed": "Failed to load standings"
+      "loadFailed": "Failed to load standings",
+      "short": {
+        "played": "P",
+        "winDrawLoss": "W/D/L",
+        "goalDiff": "GD",
+        "setsWonLost": "SW/SL",
+        "points": "Pts",
+        "form": "Form"
+      },
+      "full": {
+        "played": "Played",
+        "winDrawLoss": "Won/Drawn/Lost",
+        "goalDiff": "Goal difference",
+        "setsWonLost": "Sets won/lost",
+        "points": "Points",
+        "form": "Recent form"
+      },
+      "formLetter": {
+        "W": "Win",
+        "D": "Draw",
+        "L": "Loss"
+      }
     },
     "rankings": {
       "title": "Rankings",
@@ -522,6 +537,31 @@
       "ranking_score": "Points scored",
       "ranking_empty": "Select a tournament from the history to see the top scorers",
       "record_points": "{count} pts"
+    },
+    "publicPage": {
+      "listTitle": "Tournaments and leagues of {name}",
+      "listDescription": "Public tournaments and leagues of {name}, with standings and match results.",
+      "listHeading": "Tournaments and leagues",
+      "empty": "There are no public tournaments",
+      "loadFailedTitle": "Could not load the tournament information",
+      "backToOrganization": "Back to {name}",
+      "backToList": "All tournaments",
+      "detailTitle": "{name} | {org}",
+      "detailDescription": "Standings and match results of {name}, a tournament by {org}.",
+      "season": "Season",
+      "period": "Period",
+      "format": "Format",
+      "divisionTabs": "Divisions",
+      "noDivisions": "No divisions yet",
+      "standingsHeading": "Standings",
+      "resultsHeading": "Results",
+      "matrixHeading": "Results grid",
+      "bracketHeading": "Bracket",
+      "bracketEmpty": "No bracket yet",
+      "divisionLoadFailedTitle": "Could not load this division",
+      "prev": "Previous",
+      "next": "Next",
+      "page": "{page} / {total}"
     }
   },
   "dashboard_widgets": {

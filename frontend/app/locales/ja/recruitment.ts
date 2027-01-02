@@ -261,6 +261,10 @@ export default {
         "title": "参加状況を読み込めませんでした",
         "message": "申込済みかどうか確認できないため、申込と取消の操作を止めています。再読み込みしてください。"
       },
+      "manageAccessError": {
+        "message": "管理メニューを読み込めませんでした。",
+        "retry": "再読み込み"
+      },
       "backToList": "募集一覧へ戻る",
       "notFound": {
         "title": "募集が見つかりません",

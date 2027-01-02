@@ -28,8 +28,8 @@ public final class AlbumVisibilityMapper {
             // 挙動不変・名称正準化（W3）: SCOPE_AFFILIATED = isMemberOf = 旧 MEMBERS_ONLY と同一判定。
             case ALL_MEMBERS -> StandardVisibility.SCOPE_AFFILIATED;
             case SUPPORTERS_AND_ABOVE -> StandardVisibility.SUPPORTERS_AND_ABOVE;
-            // 挙動不変・名称正準化（W4）: ADMINS_AND_ABOVE = hasRoleOrAbove("ADMIN") = 旧 ADMINS_ONLY と同一判定。
-            case ADMIN_ONLY -> StandardVisibility.ADMINS_AND_ABOVE;
+            // F06.2 の「管理者のみ」は ADMIN と DEPUTY_ADMIN（CMP-261230-0622）。
+            case ADMIN_ONLY -> StandardVisibility.DEPUTY_ADMINS_AND_ABOVE;
         };
     }
 
@@ -40,7 +40,7 @@ public final class AlbumVisibilityMapper {
      *
      * <p><strong>単射性の確認</strong>: {@code ALL_MEMBERS → SCOPE_AFFILIATED}・
      * {@code SUPPORTERS_AND_ABOVE → SUPPORTERS_AND_ABOVE}・{@code ADMIN_ONLY →
-     * ADMINS_AND_ABOVE} は 3 対 3 の一対一写像であり、{@link #toStandard(AlbumVisibility)}
+     * DEPUTY_ADMINS_AND_ABOVE} は 3 対 3 の一対一写像であり、{@link #toStandard(AlbumVisibility)}
      * は単射（injective）である。よって逆写像は曖昧さなく安全に定義できる。</p>
      *
      * <p><strong>注意</strong>: {@link AlbumVisibility} には {@code PUBLIC} に対応する値が
@@ -62,7 +62,7 @@ public final class AlbumVisibilityMapper {
         if (standardLevels.contains(StandardVisibility.SUPPORTERS_AND_ABOVE)) {
             result.add(AlbumVisibility.SUPPORTERS_AND_ABOVE);
         }
-        if (standardLevels.contains(StandardVisibility.ADMINS_AND_ABOVE)) {
+        if (standardLevels.contains(StandardVisibility.DEPUTY_ADMINS_AND_ABOVE)) {
             result.add(AlbumVisibility.ADMIN_ONLY);
         }
         return Set.copyOf(result);

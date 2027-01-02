@@ -160,6 +160,9 @@ class ContactScopeContractIT extends AbstractMySqlIntegrationTest {
 
         folderItemRepository.save(ChatContactFolderItemEntity.builder()
                 .folderId(ownerFolderId).itemType(FolderItemType.CONTACT).itemId(friendId).build());
+        // 一覧に出るのは関係のある相手だけなので、承認済みの連絡先にする（CMP-261231-2005）
+        contactRequestRepository.save(ContactRequestEntity.builder()
+                .requesterId(friendId).targetId(ownerId).status("ACCEPTED").build());
 
         ContactInviteTokenEntity token = contactInviteTokenRepository.save(ContactInviteTokenEntity.builder()
                 .userId(ownerId)

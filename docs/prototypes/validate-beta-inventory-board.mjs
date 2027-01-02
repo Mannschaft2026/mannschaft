@@ -1,7 +1,7 @@
 import fs from 'node:fs';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
-import { fsLedgerReader, ledgerText, readLedger } from '../../scripts/task-list-ledger.mjs';
+import { extractRows, fsLedgerReader, ledgerText, readLedger, splitTableRow } from '../../scripts/task-list-ledger.mjs';
 
 const prototypeDirectory = new URL('./', import.meta.url);
 
@@ -77,7 +77,22 @@ for (const line of taskList.split(/\r?\n/)) {
   sourceRefs.set(match[1], [...new Set([...referenceLine.matchAll(/(?<![A-Za-z0-9])#(\d+)/g)].map((item) => Number(item[1])).filter((number) => number >= 100))].sort((a, b) => a - b));
 }
 if (sourceRefs.size !== data.campaigns.length) throw new Error('CMP正本行数と参照抽出数が一致しません');
+// 参照番号が同じでも、更新された状態やセル内のエスケープによる列ずれを検出する。
+const sourceRows = new Map(extractRows(taskList, 'docs/task-list.md').map(({ id, line }) =>
+  [id, splitTableRow(line).slice(1, -1).map(cell => cell.trim())]));
 for (const campaign of data.campaigns) {
+  const cells = sourceRows.get(campaign.id);
+  if (cells?.length !== 7) throw new Error(`CMP正本の7列を取得できません: ${campaign.id}`);
+  const [, title, status, prerequisite, acceptance, evidence, refs] = cells;
+  const fields = {
+    title, statusLabel: status || '未設定', blocker: prerequisite || '未設定',
+    acceptance: acceptance ? [acceptance] : [], prs: [evidence || '未設定'], refs: refs ? [refs] : [],
+  };
+  for (const [field, value] of Object.entries(fields)) {
+    if (JSON.stringify(campaign[field]) !== JSON.stringify(value)) {
+      throw new Error(`CMP正本と表示内容が不一致です: ${campaign.id} / ${field}`);
+    }
+  }
   const expected = sourceRefs.get(campaign.id);
   if (!expected || JSON.stringify(expected) !== JSON.stringify(campaign.githubRefs || [])) throw new Error(`CMPのGitHub参照が不一致です: ${campaign.id}`);
 }

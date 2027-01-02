@@ -1333,8 +1333,9 @@
         "body": "If you cannot deal with a notification right now, postpone it with the clock icon. It shows up again at the time you choose.",
         "steps": {
           "step1": "Press the clock icon on the right of the notification",
-          "step2": "Choose when it should reappear: in 3 hours, tonight, tomorrow morning or next week",
-          "step3": "At the time you chose, the notification appears in the list again"
+          "step2": "Choose when it should reappear: “In 3 hours”, “Tonight (21:00)”, “Tomorrow morning (09:00)” or “Next Monday (09:00)”",
+          "step3": "At the time you chose, the notification appears in the list again",
+          "step4": "Find snoozed notifications under “Snoozed” in “Inbox”, and press “Unsnooze” there to bring one back right away"
         }
       },
       "confirm": {
@@ -1377,6 +1378,8 @@
     "related_todo_open": "Open TODO details",
     "milestones": "Milestones",
     "no_milestones": "No milestones",
+    "milestone_complete_aria": "Completion of “{title}”",
+    "milestone_complete_notice": "Only administrators and deputy administrators can mark milestones as complete.",
     "due_date": "Due date",
     "gate_progress": "Gate progress",
     "next_gate": "Next gate",
@@ -1481,7 +1484,7 @@
         "personal_title": "Personal project",
         "personal_desc": "Only you can view and manage it. Access via 'My page' → 'Projects'.",
         "team_title": "Team project",
-        "team_desc": "Share and co-manage with team members. Access via the 'Projects' tab on the team page."
+        "team_desc": "All team members can view it. Only team administrators and deputy administrators can create, edit, delete, or complete projects and milestones. Access via the 'Projects' tab on the team page."
       },
       "back_to_projects": "Back to project list"
     },
@@ -4353,6 +4356,43 @@
     },
     "toast": {
       "read_only": "Could not save"
+    }
+  },
+  "moduleEvents": {
+    "title": "Quarantined events",
+    "description": "Review events with automatic replay stopped and resume one event at a time with a recorded reason.",
+    "safety": "Before resuming, verify that the cause is fixed and the business operation is safe to repeat. Do not resume only to clear an alert.",
+    "privateReason": "Describe the fix verification. Do not include personal data, secrets, event payloads, or full exception text.",
+    "reason": "Reason for resuming",
+    "reasonHint": "1–500 characters after trimming leading and trailing whitespace.",
+    "reasonRequired": "Enter a reason for resuming.",
+    "reasonMax": "Use no more than 500 characters.",
+    "resumeTitle": "Resume this event",
+    "resume": "Record reason and resume",
+    "cancel": "Cancel",
+    "recheck": "Check the list again",
+    "noLongerListed": "This event is no longer on the current quarantine list. Check the business state and close this dialog.",
+    "accepted": "Resume request accepted.",
+    "acceptedHint": "This does not confirm business recovery. After normal replay, check monitoring, notifications, and the actual business outcome.",
+    "reload": "Reload list",
+    "empty": "There are no quarantined events.",
+    "total": "Quarantined events: {count}",
+    "unavailable": "Not recorded",
+    "publicationId": "Publication ID",
+    "eventType": "Event type",
+    "listenerId": "Listener ID",
+    "failureCode": "Failure code",
+    "publicationDate": "Published at",
+    "lastAttemptAt": "Last attempt",
+    "quarantinedAt": "Quarantined at",
+    "retryCount": "Retry count",
+    "failures": {
+      "400": "Check the reason and other input. Check the list again before resubmitting.",
+      "401": "Authentication could not be confirmed. Check your login and the list before trying again.",
+      "403": "You do not have permission to resume. Check your access and the list.",
+      "404": "The event was not found. Check the list and business state again.",
+      "409": "The event state changed or another operation conflicted. Check the list and business state again.",
+      "unknown": "Acceptance could not be confirmed. Avoid repeated submissions; check the list and business state before trying again."
     }
   }
 }

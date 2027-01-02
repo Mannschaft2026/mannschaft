@@ -39,6 +39,7 @@
       "nextWeek": "Nächsten Montag (09:00)"
     },
     "empty": "Keine Nachrichten",
+    "truncated": "Es gibt zu viele Nachrichten; einige werden nicht angezeigt.",
     "loadMore": "Mehr laden",
     "filter": {
       "priority": "Priorität",
@@ -98,7 +99,7 @@
       "title": "So nutzen Sie den Posteingang",
       "tabs": {
         "title": "Benachrichtigungen mit Tabs ordnen",
-        "body": "Verwalten Sie den Status Ihrer Benachrichtigungen mit den drei Tabs Posteingang, Zurückgestellt und Archiv. Jeder Tab zeigt ein Zähler-Badge an.",
+        "body": "Verwalten Sie den Status Ihrer Benachrichtigungen mit den drei Tabs Posteingang, Zurückgestellt und Archiv. Tabs mit Einträgen zeigen ein Zähler-Badge an; beim Posteingang zählt es nur ungelesene Benachrichtigungen.",
         "step1": "Klicken Sie oben auf der Seite auf den gewünschten der drei Tabs",
         "step2": "\"Posteingang\" zeigt ungelesene und unbearbeitete Benachrichtigungen, \"Zurückgestellt\" Benachrichtigungen für später und \"Archiv\" bearbeitete Benachrichtigungen",
         "step3": "Ein Klick auf einen Tab genügt, um die Ansicht zu wechseln"

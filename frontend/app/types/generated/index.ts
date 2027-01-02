@@ -10193,7 +10193,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレート作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         post: operations["createForTeam_2"];
         delete?: never;
@@ -10247,7 +10247,10 @@ export interface paths {
         /** チーム募集枠一覧 */
         get: operations["list_19"];
         put?: never;
-        /** チーム募集枠作成 (DRAFT で作成) */
+        /**
+         * チーム募集枠作成 (DRAFT で作成)
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
+         */
         post: operations["create_16"];
         delete?: never;
         options?: never;
@@ -10266,7 +10269,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレートから募集枠作成
-         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForTeam"];
         delete?: never;
@@ -16477,7 +16480,7 @@ export interface paths {
         put?: never;
         /**
          * 募集テンプレート論理削除（アーカイブ）
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         post: operations["archiveTemplate"];
         delete?: never;
@@ -19653,7 +19656,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレート作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         post: operations["createForOrg_2"];
         delete?: never;
@@ -19672,7 +19675,10 @@ export interface paths {
         /** 組織募集枠一覧 */
         get: operations["list_60"];
         put?: never;
-        /** 組織募集枠作成 (DRAFT で作成) */
+        /**
+         * 組織募集枠作成 (DRAFT で作成)
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
+         */
         post: operations["create_59"];
         delete?: never;
         options?: never;
@@ -19691,7 +19697,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレートから募集枠作成
-         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForOrg"];
         delete?: never;
@@ -21478,23 +21484,6 @@ export interface paths {
         put?: never;
         /** 通知未読戻し */
         post: operations["markAsUnread"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/v1/notifications/{notificationId}/snooze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 通知スヌーズ */
-        post: operations["snoozeNotification"];
         delete?: never;
         options?: never;
         head?: never;
@@ -23470,7 +23459,7 @@ export interface paths {
         put?: never;
         /**
          * スヌーズ
-         * @description 通知を指定時刻まで受信箱から隠す（upsert）。時刻到来で自動復帰する。
+         * @description 通知を指定時刻まで受信箱と通知一覧から隠す（upsert）。1 枚に畳まれる相手も一緒に隠す。時刻到来で自動復帰する。
          */
         post: operations["snooze"];
         delete?: never;
@@ -30816,7 +30805,7 @@ export interface paths {
         head?: never;
         /**
          * 募集テンプレート編集
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         patch: operations["updateTemplate_15"];
         trace?: never;
@@ -40086,7 +40075,7 @@ export interface paths {
         };
         /**
          * メール outbox 詳細取得
-         * @description to_address / payload を復号して返す。閲覧ログを記録する。
+         * @description マスク済み宛先と payload の有無を返す（payload の中身は返さない）。閲覧ログを記録する。
          */
         get: operations["getDetail_6"];
         put?: never;
@@ -54563,6 +54552,8 @@ export interface components {
             includeDiffFromPrevious?: boolean;
             includePolls?: boolean;
             includeReactions?: boolean;
+            /** @description 自動生成の ON/OFF。省略・null は、更新では現状維持、新規作成では true */
+            isEnabled?: boolean | null;
             language?: string;
             /** Format: int32 */
             maxPostsPerDigest?: number;
@@ -72259,10 +72250,6 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
-        SnoozeRequest: {
-            /** Format: date-time */
-            snoozedUntil: string;
-        };
         ApiResponseRegenerateResponse: {
             data?: components["schemas"]["RegenerateResponse"];
         };
@@ -83170,6 +83157,7 @@ export interface components {
             canCreateVoteSession?: boolean;
             canGrantAdminOnlyPermissions?: boolean;
             canManageConfirmable?: boolean;
+            canManageRecruitments?: boolean;
             canManageReservations?: boolean;
             permissions?: string[];
             roleName?: string;
@@ -84074,6 +84062,7 @@ export interface components {
             locale?: string;
             /** Format: date-time */
             nextAttemptAt?: string;
+            payloadState?: string;
             /** Format: int32 */
             retryCount?: number;
             /** Format: date-time */
@@ -84111,11 +84100,10 @@ export interface components {
             id?: string;
             lastError?: string;
             locale?: string;
+            maskedToAddress?: string;
             /** Format: date-time */
             nextAttemptAt?: string;
-            payloadVars?: {
-                [key: string]: string;
-            };
+            payloadState?: string;
             /** Format: int32 */
             retryCount?: number;
             /** Format: date-time */
@@ -84125,7 +84113,6 @@ export interface components {
             sourceEventId?: string;
             status?: string;
             templateKind?: string;
-            toAddress?: string;
         };
         ApiResponseEmailOutboxMetricsResponse: {
             data?: components["schemas"]["EmailOutboxMetricsResponse"];
@@ -90093,6 +90080,7 @@ export interface components {
             size?: number;
             /** Format: int64 */
             totalEstimated?: number;
+            truncated: boolean;
         };
         ApiResponseInboxSummaryResponse: {
             data?: components["schemas"]["InboxSummaryResponse"];
@@ -90107,6 +90095,7 @@ export interface components {
             byState: {
                 [key: string]: number;
             };
+            truncated: boolean;
         };
         ApiResponseListLabelDto: {
             data?: components["schemas"]["LabelDto"][];
@@ -140205,32 +140194,6 @@ export interface operations {
             };
         };
     };
-    snoozeNotification: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                notificationId: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SnoozeRequest"];
-            };
-        };
-        responses: {
-            /** @description スヌーズ成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseNotificationResponse"];
-                };
-            };
-        };
-    };
     markAsRead_3: {
         parameters: {
             query?: never;
@@ -172773,6 +172736,7 @@ export interface operations {
                 sourceDomain?: string;
                 fromDate?: string;
                 toDate?: string;
+                toAddress?: string;
                 pageable: components["schemas"]["Pageable"];
             };
             header?: never;

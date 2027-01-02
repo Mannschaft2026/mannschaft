@@ -17,6 +17,7 @@ import com.mannschaft.app.team.entity.TeamEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -33,6 +34,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
@@ -100,17 +102,30 @@ class EquipmentReturnBodyParityContractIT extends AbstractMySqlIntegrationTest {
     private long otherItemAssignment;
     private long foreignAssignment;
 
+    @Autowired private PlatformTransactionManager transactionManager;
+    private EquipmentCommittedTestScopes committedScopes;
+
+    @AfterEach
+    void 親の試験データを片付ける() {
+        if (committedScopes != null) {
+            committedScopes.rollbackChildrenAndDelete();
+        }
+    }
+
     @BeforeEach
     @SuppressWarnings("unchecked")
     void fixtureを用意する() {
+        committedScopes = new EquipmentCommittedTestScopes(transactionManager, em);
         SecurityContextHolder.clearContext();
         ValueOperations<String, String> values = mock(ValueOperations.class);
         when(redisTemplate.opsForValue()).thenReturn(values);
         when(values.get(anyString())).thenReturn(null);
         when(redisTemplate.hasKey(anyString())).thenReturn(false);
+        teamA = committedScopes.commit(EquipmentScopeType.TEAM, this::team);
+        long teamB = committedScopes.commit(EquipmentScopeType.TEAM, this::team);
+        orgA = committedScopes.commit(EquipmentScopeType.ORGANIZATION, this::organization);
+        long orgB = committedScopes.commit(EquipmentScopeType.ORGANIZATION, this::organization);
         FeatureFlagTestSupport.enable(featureFlagRepository, cacheManager, "FEATURE_FACILITY_ENABLED");
-        teamA = team();
-        long teamB = team();
         admin = user();
         teamMember = user();
         supporter = user();
@@ -133,8 +148,6 @@ class EquipmentReturnBodyParityContractIT extends AbstractMySqlIntegrationTest {
         otherItemAssignment = assignment(otherItem, teamMember, admin);
         foreignAssignment = assignment(foreignItem, foreignAdmin, foreignAdmin);
         // 組織経路（閲覧ガード EquipmentAssignmentViewAccessGuard を通る HTTP 経路）の fixture。
-        orgA = organization();
-        long orgB = organization();
         orgAdmin = user();
         orgMember = user();
         MembershipTestHelper.insertMembership(em, supporter, ScopeType.ORGANIZATION, orgA, RoleKind.SUPPORTER);

@@ -51,6 +51,14 @@ public interface TeamRepository
             """)
     List<Long> findActiveIdsByIdIn(@Param("ids") Collection<Long> ids);
 
+    /** 指定 ID のうち ACTIVE（承諾済み）かつ未削除のチーム ID だけを返す。{@link #findActiveIdsByIdIn} と違い、アーカイブ済みも含む。 */
+    @Query("""
+            SELECT t.id FROM TeamEntity t WHERE t.id IN :ids
+              AND t.lifecycleStatus = com.mannschaft.app.team.entity.TeamEntity.LifecycleStatus.ACTIVE
+              AND t.deletedAt IS NULL
+            """)
+    List<Long> findOpenIdsByIdIn(@Param("ids") Collection<Long> ids);
+
     /**
      * 指定 ID のうち、未ログイン公開ページと同じ条件（visibility = PUBLIC・ACTIVE・未アーカイブ・未削除。
      * {@link #findPublicTeamById(Long)} と同一）を満たすチーム ID だけを返す

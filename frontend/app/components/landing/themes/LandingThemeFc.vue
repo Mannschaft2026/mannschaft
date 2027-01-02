@@ -49,7 +49,7 @@ useKonamiCommand(playKonamiSound)
       <div class="fc-separator" aria-hidden="true"/>
 
       <!-- ピクセルボックス：機能一覧 -->
-      <div class="pixel-box" role="list" :aria-label="t('landing.features.heading')">
+      <div class="pixel-box" role="list" :aria-label="`${t('landing.features.heading_main')}${t('landing.features.heading_kamo')}`">
         <div class="fc-feature-item" role="listitem">
           <span class="fc-star" aria-hidden="true">★</span>
           <span>{{ t('landing.features.items.0.title') }}</span>

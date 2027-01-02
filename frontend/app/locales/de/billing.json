@@ -501,6 +501,38 @@
       "generic": "Die Verarbeitung ist fehlgeschlagen. Bitte versuchen Sie es später erneut"
     },
     "priceRevisions": {
+      "labels": {
+        "productKind": {
+          "PLAN": "Tarif",
+          "ADDON": "Zusatzoption"
+        },
+        "productKey": {
+          "FREE": "Kostenlos",
+          "BASIC": "Basis",
+          "FULL": "Vollständig"
+        },
+        "scopeKind": {
+          "USER": "Einzelperson",
+          "TEAM": "Team",
+          "ORG": "Organisation"
+        },
+        "taxBehavior": {
+          "EXCLUSIVE": "Ohne Steuern",
+          "INCLUSIVE": "Mit Steuern"
+        },
+        "status": {
+          "DRAFT": "Entwurf",
+          "PROVISIONING": "Preise werden vorbereitet",
+          "PROVISION_FAILED": "Preisvorbereitung fehlgeschlagen",
+          "READY": "Bereit",
+          "SCHEDULED": "Geplant",
+          "ACTIVE": "Aktiv",
+          "RETIRED": "Außer Betrieb",
+          "CANCELLED": "Storniert"
+        }
+      },
+      "taxBehaviorHelp": "Geben Sie bei „Ohne Steuern“ den Nettobetrag und bei „Mit Steuern“ den Bruttobetrag ein.",
+      "productKeyFallback": "Produktschlüssel: {key}",
       "todoPriceNotFound": "Kein passender Stripe-Preis gefunden. Prüfen Sie Produkt und Preis und starten Sie die Vorbereitung hier erneut.",
       "todoAttributeMismatch": "Die Stripe-Preisangaben stimmen nicht überein. Prüfen Sie Betrag, Währung, Steuer und Abrechnungsintervall, stellen Sie den richtigen Preis bereit und versuchen Sie es erneut.",
       "createTitle": "Preisanpassung erstellen",
@@ -526,12 +558,12 @@
       "retryProvisionAction": "Provision erneut versuchen",
       "reconcileProvisionAction": "Provision abgleichen",
       "activateAction": "Aktivieren",
-      "createSuccess": "Preisanpassung erstellt (DRAFT)",
+      "createSuccess": "Entwurf der Preisanpassung erstellt",
       "provisionSuccess": "Provision ausgeführt",
       "retryProvisionSuccess": "Provision erneut versucht",
       "reconcileProvisionSuccess": "Provision abgeglichen",
       "activateSuccess": "Preisanpassung angewendet",
-      "confirmActivate": "Diese Preisanpassung anwenden? (Nur möglich, wenn alle Staffeln READY sind)",
+      "confirmActivate": "Diese Preisanpassung anwenden? (Nur wenn alle Staffeln bereit sind)",
       "cancelAction": "Revision stornieren",
       "confirmCancel": "Diese Preisrevision stornieren? Dies kann nicht rückgängig gemacht werden (bereits in Stripe erstellte Preise bleiben bestehen).",
       "cancelSuccess": "Die Preisrevision wurde storniert",
@@ -556,7 +588,7 @@
       "attemptCount": "Versuche",
       "provisionErrorLabel": "Fehlerdetails",
       "backToList": "Zurück zur Liste",
-      "activateDisabledReason": "Activate ist erst möglich, wenn alle Staffeln READY sind",
+      "activateDisabledReason": "Eine Anwendung ist erst möglich, wenn alle Staffeln bereit sind",
       "notice": {
         "nextCycle": "Bestehende Verträge behalten bis zum nächsten Abrechnungszyklus ihren aktuellen Preis (keine sofortige Änderung)",
         "noSaleOnPartialFailure": "Solange die Provisionierung einer Staffel fehlgeschlagen ist, kann zu diesem Preis weder neu verkauft noch der Tarif gewechselt werden"

@@ -65,6 +65,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 
 /**
@@ -1055,6 +1056,19 @@ public class OrganizationService {
             return Collections.emptyMap();
         }
         return organizationRepository.findSlugMapByIdIn(ids);
+    }
+
+    /**
+     * 指定 ID のうち、個別の入口（{@link #resolveOrgId}）から開ける組織だけを 1 SQL で返す（CMP-261230-1946）。
+     *
+     * <p>在籍の行は組織の削除後・承認前にも残るため、在籍から集めた ID を検索条件にする前に絞る。アーカイブ済みは
+     * 個別の入口と同じく含める。空の入力では SQL を発行しない。</p>
+     */
+    public Set<Long> filterOpenIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(organizationRepository.findOpenIdsByIdIn(ids));
     }
 
     /**

@@ -1,0 +1,48 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261209-1525",
+  "scope": "app",
+  "implementation": {
+    "pr": 7163,
+    "sha": "192a3cd008bbde017d4be1e5dd7dc855e02f4c42"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "機能の閉鎖中も、範囲外の項目を除いたあとで1ページの件数まで表示され、ページングが欠けない",
+      "tests": [
+        {
+          "name": "InboxFullReadIT: 閉鎖中に委員会の通知を除いても欠けない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "実機: 閉鎖中の1ページ目20件と全45件",
+          "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53153357571
+    },
+    {
+      "runId": 53153357621
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7163"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

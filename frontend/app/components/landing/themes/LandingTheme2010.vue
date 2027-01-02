@@ -50,7 +50,7 @@ const features = [
       <div class="binder-panel">
         <div class="stitched-border" aria-hidden="true" />
         <div class="panel-content">
-          <h2 id="features2010-heading" class="section-heading">{{ t('landing.features.heading') }}</h2>
+          <h2 id="features2010-heading" class="section-heading">{{ t('landing.features.heading_main') }}{{ t('landing.features.heading_kamo') }}</h2>
           <div class="features-list">
             <div
               v-for="f in features"

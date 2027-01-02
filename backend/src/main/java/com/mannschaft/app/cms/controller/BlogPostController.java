@@ -16,6 +16,7 @@ import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
 import com.mannschaft.app.cms.service.BlogFeedService;
 import com.mannschaft.app.cms.service.BlogPostDuplicateService;
 import com.mannschaft.app.cms.service.BlogPostService;
+import com.mannschaft.app.cms.service.BlogPostDirectWriteFacade;
 import com.mannschaft.app.cms.service.BlogPostScopeSlugResolver;
 import com.mannschaft.app.cms.service.BlogScopeAccessGuard;
 import com.mannschaft.app.cms.service.BlogReactionService;
@@ -57,6 +58,7 @@ import org.springframework.lang.Nullable;
 public class BlogPostController {
 
     private final BlogPostService postService;
+    private final BlogPostDirectWriteFacade postWrites;
     /** 複製の入口（名義の検証つき。CMP-261206-2114）。 */
     private final BlogPostDuplicateService duplicateService;
     private final com.mannschaft.app.cms.service.BlogPostEditSourceService editSourceService;
@@ -167,7 +169,7 @@ public class BlogPostController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
     public ResponseEntity<ApiResponse<BlogPostResponse>> createPost(
             @Valid @RequestBody CreateBlogPostRequest request) {
-        BlogPostResponse response = postService.createPost(SecurityUtils.getCurrentUserId(), request);
+        BlogPostResponse response = postWrites.createPost(SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 
@@ -180,7 +182,7 @@ public class BlogPostController {
     public ResponseEntity<ApiResponse<BlogPostResponse>> updatePost(
             @PathVariable Long id,
             @Valid @RequestBody UpdateBlogPostRequest request) {
-        BlogPostResponse response = postService.updatePost(id, SecurityUtils.getCurrentUserId(), request);
+        BlogPostResponse response = postWrites.updatePost(id, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 
@@ -191,7 +193,7 @@ public class BlogPostController {
     @Operation(summary = "記事削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deletePost(@PathVariable Long id) {
-        postService.deletePost(id, SecurityUtils.getCurrentUserId());
+        postWrites.deletePost(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 

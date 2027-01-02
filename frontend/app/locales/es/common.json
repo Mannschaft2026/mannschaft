@@ -1333,8 +1333,9 @@
         "body": "Si no puedes atender una notificación ahora, pospónla con el icono del reloj. Volverá a aparecer a la hora que elijas.",
         "steps": {
           "step1": "Pulsa el icono del reloj situado a la derecha de la notificación",
-          "step2": "Elige cuándo debe volver a mostrarse: en 3 horas, esta noche, mañana por la mañana o la próxima semana",
-          "step3": "A la hora elegida, la notificación vuelve a aparecer en la lista"
+          "step2": "Elige cuándo debe volver a mostrarse: «En 3 horas», «Esta noche (21:00)», «Mañana por la mañana (09:00)» o «El próximo lunes (09:00)»",
+          "step3": "A la hora elegida, la notificación vuelve a aparecer en la lista",
+          "step4": "Encontrarás las notificaciones pospuestas en «Pospuestos», dentro de «Bandeja de entrada»; pulsa «Cancelar posposición» para recuperarlas al momento"
         }
       },
       "confirm": {
@@ -1377,6 +1378,8 @@
     "related_todo_open": "Abrir detalle de la tarea",
     "milestones": "Hitos",
     "no_milestones": "No hay hitos",
+    "milestone_complete_aria": "Finalización de «{title}»",
+    "milestone_complete_notice": "Solo los administradores y subadministradores pueden marcar los hitos como completados.",
     "due_date": "Fecha límite",
     "gate_progress": "Progreso de la puerta",
     "next_gate": "Próxima puerta",
@@ -1481,7 +1484,7 @@
         "personal_title": "Proyecto personal",
         "personal_desc": "Solo usted puede verlo y gestionarlo. Acceso desde 'Mi página' → 'Proyectos'.",
         "team_title": "Proyecto de equipo",
-        "team_desc": "Comparta y co-gestione con los miembros del equipo. Acceso desde la pestaña 'Proyectos' en la página del equipo."
+        "team_desc": "Todos los miembros del equipo pueden verlo. Solo los administradores y subadministradores del equipo pueden crear, modificar, eliminar o completar proyectos e hitos. Acceso desde la pestaña 'Proyectos' en la página del equipo."
       },
       "back_to_projects": "Volver a la lista de proyectos"
     },
@@ -4353,6 +4356,43 @@
     },
     "toast": {
       "read_only": "No se pudo guardar"
+    }
+  },
+  "moduleEvents": {
+    "title": "Eventos en cuarentena",
+    "description": "Revise los eventos cuya repetición automática está detenida y reanúdelos de uno en uno registrando un motivo.",
+    "safety": "Antes de reanudar, compruebe que la causa se ha corregido y que es seguro repetir la operación. No reanude solo para eliminar una alerta.",
+    "privateReason": "Describa la verificación de la corrección. No incluya datos personales, secretos, cargas de eventos ni el texto completo de excepciones.",
+    "reason": "Motivo de reanudación",
+    "reasonHint": "De 1 a 500 caracteres sin espacios iniciales ni finales.",
+    "reasonRequired": "Introduzca un motivo de reanudación.",
+    "reasonMax": "No supere los 500 caracteres.",
+    "resumeTitle": "Reanudar este evento",
+    "resume": "Registrar motivo y reanudar",
+    "cancel": "Cancelar",
+    "recheck": "Volver a comprobar la lista",
+    "noLongerListed": "Este evento ya no está en la lista de cuarentena actual. Compruebe el estado de la operación y cierre este diálogo.",
+    "accepted": "Solicitud de reanudación aceptada.",
+    "acceptedHint": "Esto no confirma la recuperación de la operación. Tras la repetición normal, compruebe la supervisión, las notificaciones y el resultado real.",
+    "reload": "Recargar lista",
+    "empty": "No hay eventos en cuarentena.",
+    "total": "Eventos en cuarentena: {count}",
+    "unavailable": "Sin registrar",
+    "publicationId": "ID de publicación",
+    "eventType": "Tipo de evento",
+    "listenerId": "ID del receptor",
+    "failureCode": "Código de fallo",
+    "publicationDate": "Fecha de publicación",
+    "lastAttemptAt": "Último intento",
+    "quarantinedAt": "Fecha de cuarentena",
+    "retryCount": "Número de reintentos",
+    "failures": {
+      "400": "Compruebe el motivo y los datos introducidos. Revise la lista antes de volver a enviar.",
+      "401": "No se pudo confirmar la autenticación. Compruebe su sesión y la lista antes de reintentar.",
+      "403": "No tiene permiso para reanudar. Compruebe sus permisos y la lista.",
+      "404": "No se encontró el evento. Compruebe de nuevo la lista y el estado de la operación.",
+      "409": "El estado del evento cambió o hubo un conflicto. Compruebe de nuevo la lista y el estado de la operación.",
+      "unknown": "No se pudo confirmar la aceptación. Evite enviar repetidamente; compruebe la lista y el estado de la operación antes de reintentar."
     }
   }
 }

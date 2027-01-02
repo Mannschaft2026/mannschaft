@@ -14,7 +14,8 @@
       "to_date": "To Date",
       "all_statuses": "All Statuses",
       "apply": "Apply",
-      "clear": "Clear"
+      "clear": "Clear",
+      "to_address": "Recipient email address (exact match)"
     },
     "table": {
       "id": "ID",
@@ -28,9 +29,9 @@
     "detail": {
       "title": "Details",
       "to_address": "Recipient",
-      "payload_vars": "Template Variables",
+      "body_hidden_notice": "The message body is not shown because it may contain secrets such as verification codes or password reset URLs.",
+      "payload_state": "Body status",
       "ses_message_id": "SES Message ID",
-      "body_purged": "Body has been purged per GDPR policy",
       "next_attempt_at": "Next Attempt Scheduled",
       "sent_at": "Sent At",
       "last_error": "Last Error",
@@ -51,9 +52,21 @@
       "DEAD_LETTER": "Dead Letter",
       "CANCELLED": "Cancelled"
     },
+    "payload_state": {
+      "PRESENT": "Retained",
+      "PURGED": "Deleted"
+    },
     "retry_success": "Added to retry queue",
     "cancel_success": "Cancelled successfully",
     "retry_conflict": "Cannot retry in this state",
+    "retry_purged": "Cannot retry because the message body has been deleted",
+    "retry_unavailable_purged": "The message body has been erased, so it cannot be resent. Ask the user to start the procedure again.",
+    "cancel_confirm": {
+      "header": "Cancel delivery",
+      "message": "Cancel this delivery? Cancelling also erases the message body and cannot be undone.",
+      "accept": "Cancel delivery",
+      "reject": "Back"
+    },
     "cancel_conflict": "Cannot cancel in this state",
     "load_failed": "Failed to load data",
     "no_data": "No data available",

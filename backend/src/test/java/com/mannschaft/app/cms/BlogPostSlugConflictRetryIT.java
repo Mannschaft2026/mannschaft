@@ -8,6 +8,7 @@ import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
+import com.mannschaft.app.cms.service.BlogPostDirectWriteFacade;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogSlugConflictRetryAspect;
 import com.mannschaft.app.common.BusinessException;
@@ -15,6 +16,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -75,6 +77,9 @@ class BlogPostSlugConflictRetryIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private BlogPostService blogPostService;
+
+    @Autowired
+    private BlogPostDirectWriteFacade postWrites;
 
     @Autowired
     private BlogPostRepository blogPostRepository;
@@ -150,6 +155,37 @@ class BlogPostSlugConflictRetryIT extends AbstractMySqlIntegrationTest {
         assertThat(second.getContent().slug()).isEqualTo("teamreport-2");
         assertThat(liveSlugs("team_id", teamId)).containsExactly("teamreport", "teamreport-2");
         assertThat(retryLogCount()).isEqualTo(1);
+    }
+
+    @Test
+    @DisplayName("共通親行を取る通常の作成でも自動 slug の競合を取引の外から再試行する")
+    void 共通親行付きの作成を再試行する() throws Exception {
+        Long userId = persistUser("scope-lifecycle");
+        Long teamId = transactionTemplate.execute(status -> {
+            Long id = TeamOrgFixtureHelper.insertTeam(em, "通常作成の競合", "slug-race-shared-" + key);
+            MembershipTestHelper.insertMembership(em, userId, ScopeType.TEAM, id, RoleKind.MEMBER);
+            MembershipTestHelper.insertUserRole(em, userId, "ADMIN", id, null);
+            return id;
+        });
+        try {
+            BlogPostResponse result = raceAgainstCompetitor(
+                    post -> post.teamId(teamId).slug("sharedreport"),
+                    () -> postWrites.createPost(userId, scoped(teamId, null, "Shared Report")));
+
+            assertThat(result.getContent().slug()).isEqualTo("sharedreport-2");
+            assertThat(liveSlugs("team_id", teamId)).containsExactly("sharedreport", "sharedreport-2");
+            assertThat(retryLogCount()).isEqualTo(1);
+        } finally {
+            transactionTemplate.executeWithoutResult(status -> {
+                jdbcTemplate.update("DELETE FROM blog_posts WHERE team_id = ?", teamId);
+                jdbcTemplate.update("DELETE FROM memberships WHERE user_id = ? AND scope_type = 'TEAM' AND scope_id = ?",
+                        userId, teamId);
+                jdbcTemplate.update("DELETE FROM user_roles WHERE user_id = ? AND team_id = ?", userId, teamId);
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", teamId);
+                jdbcTemplate.update("DELETE FROM teams WHERE id = ?", teamId);
+                jdbcTemplate.update("DELETE FROM users WHERE id = ?", userId);
+            });
+        }
     }
 
     @Test

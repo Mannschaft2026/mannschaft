@@ -44666,7 +44666,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "チームの募集テンプレート作成",
-        "description": "ADMIN/DEPUTY_ADMIN 権限が必要",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能",
         "operationId": "createForTeam_2",
         "parameters": [
           {
@@ -44882,6 +44882,7 @@
           "F03.11 募集型予約 / 募集枠 (チーム)"
         ],
         "summary": "チーム募集枠作成 (DRAFT で作成)",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能",
         "operationId": "create_16",
         "parameters": [
           {
@@ -44924,7 +44925,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "チームの募集テンプレートから募集枠作成",
-        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
         "operationId": "createFromTemplateForTeam",
         "parameters": [
           {
@@ -65215,7 +65216,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "募集テンプレート論理削除（アーカイブ）",
-        "description": "ADMIN/DEPUTY_ADMIN 権限が必要",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能",
         "operationId": "archiveTemplate",
         "parameters": [
           {
@@ -76115,7 +76116,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "組織の募集テンプレート作成",
-        "description": "ADMIN/DEPUTY_ADMIN 権限が必要",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能",
         "operationId": "createForOrg_2",
         "parameters": [
           {
@@ -76216,6 +76217,7 @@
           "F03.11 募集型予約 / 募集枠 (組織)"
         ],
         "summary": "組織募集枠作成 (DRAFT で作成)",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能",
         "operationId": "create_59",
         "parameters": [
           {
@@ -76258,7 +76260,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "組織の募集テンプレートから募集枠作成",
-        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302",
         "operationId": "createFromTemplateForOrg",
         "parameters": [
           {
@@ -82201,48 +82203,6 @@
         }
       }
     },
-    "/api/v1/notifications/{notificationId}/snooze": {
-      "post": {
-        "tags": [
-          "通知"
-        ],
-        "summary": "通知スヌーズ",
-        "operationId": "snoozeNotification",
-        "parameters": [
-          {
-            "name": "notificationId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "integer",
-              "format": "int64"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SnoozeRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "スヌーズ成功",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiResponseNotificationResponse"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
     "/api/v1/notifications/{notificationId}/read": {
       "post": {
         "tags": [
@@ -87218,7 +87178,7 @@
           "通知インボックス"
         ],
         "summary": "スヌーズ",
-        "description": "通知を指定時刻まで受信箱から隠す（upsert）。時刻到来で自動復帰する。",
+        "description": "通知を指定時刻まで受信箱と通知一覧から隠す（upsert）。1 枚に畳まれる相手も一緒に隠す。時刻到来で自動復帰する。",
         "operationId": "snooze",
         "requestBody": {
           "content": {
@@ -109623,7 +109583,7 @@
           "F03.11 募集型予約 / テンプレート"
         ],
         "summary": "募集テンプレート編集",
-        "description": "ADMIN/DEPUTY_ADMIN 権限が必要",
+        "description": "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能",
         "operationId": "updateTemplate_15",
         "parameters": [
           {
@@ -136021,6 +135981,14 @@
             }
           },
           {
+            "name": "toAddress",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "pageable",
             "in": "query",
             "required": true,
@@ -136049,7 +136017,7 @@
           "システム管理 - メール outbox"
         ],
         "summary": "メール outbox 詳細取得",
-        "description": "to_address / payload を復号して返す。閲覧ログを記録する。",
+        "description": "マスク済み宛先と payload の有無を返す（payload の中身は返さない）。閲覧ログを記録する。",
         "operationId": "getDetail_6",
         "parameters": [
           {
@@ -170809,6 +170777,13 @@
           },
           "includeReactions": {
             "type": "boolean"
+          },
+          "isEnabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "自動生成の ON/OFF。省略・null は、更新では現状維持、新規作成では true"
           },
           "language": {
             "type": "string"
@@ -220391,18 +220366,6 @@
           }
         }
       },
-      "SnoozeRequest": {
-        "type": "object",
-        "properties": {
-          "snoozedUntil": {
-            "type": "string",
-            "format": "date-time"
-          }
-        },
-        "required": [
-          "snoozedUntil"
-        ]
-      },
       "ApiResponseRegenerateResponse": {
         "type": "object",
         "properties": {
@@ -251086,6 +251049,9 @@
           "canManageConfirmable": {
             "type": "boolean"
           },
+          "canManageRecruitments": {
+            "type": "boolean"
+          },
           "canManageReservations": {
             "type": "boolean"
           },
@@ -253607,6 +253573,9 @@
             "type": "string",
             "format": "date-time"
           },
+          "payloadState": {
+            "type": "string"
+          },
           "retryCount": {
             "type": "integer",
             "format": "int32"
@@ -253700,15 +253669,15 @@
           "locale": {
             "type": "string"
           },
+          "maskedToAddress": {
+            "type": "string"
+          },
           "nextAttemptAt": {
             "type": "string",
             "format": "date-time"
           },
-          "payloadVars": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
+          "payloadState": {
+            "type": "string"
           },
           "retryCount": {
             "type": "integer",
@@ -253731,9 +253700,6 @@
             "type": "string"
           },
           "templateKind": {
-            "type": "string"
-          },
-          "toAddress": {
             "type": "string"
           }
         }
@@ -269253,8 +269219,14 @@
           "totalEstimated": {
             "type": "integer",
             "format": "int64"
+          },
+          "truncated": {
+            "type": "boolean"
           }
-        }
+        },
+        "required": [
+          "truncated"
+        ]
       },
       "ApiResponseInboxSummaryResponse": {
         "type": "object",
@@ -269287,12 +269259,16 @@
               "type": "integer",
               "format": "int64"
             }
+          },
+          "truncated": {
+            "type": "boolean"
           }
         },
         "required": [
           "byPriority",
           "bySourceType",
-          "byState"
+          "byState",
+          "truncated"
         ]
       },
       "ApiResponseListLabelDto": {

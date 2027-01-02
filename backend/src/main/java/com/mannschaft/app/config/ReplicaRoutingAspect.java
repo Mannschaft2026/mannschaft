@@ -18,7 +18,8 @@ import java.lang.reflect.Method;
  *
  * <h2>ルーティング規則</h2>
  * <ul>
- *   <li>{@code readOnly = true} → {@link DataSourceType#REPLICA}（読み取りをレプリカへ逃がす）</li>
+ *   <li>{@code readOnly = true} + methodの {@link ReadFromPrimary} → PRIMARY（このTX開始前に選択）</li>
+ *   <li>それ以外の {@code readOnly = true} → {@link DataSourceType#REPLICA}（読み取りをレプリカへ逃がす）</li>
  *   <li>{@code readOnly = false}（書き込み）→ {@link DataSourceType#PRIMARY} を<b>明示的に</b>セットする</li>
  * </ul>
  *
@@ -63,7 +64,13 @@ public class ReplicaRoutingAspect {
         }
 
         DataSourceType previous = DataSourceContextHolder.getDataSourceType();
-        DataSourceType target = transactional.readOnly() ? DataSourceType.REPLICA : DataSourceType.PRIMARY;
+        MethodSignature signature = (MethodSignature) pjp.getSignature();
+        Method method = signature.getMethod();
+        if (pjp.getTarget() != null) {
+            method = org.springframework.aop.support.AopUtils.getMostSpecificMethod(method, pjp.getTarget().getClass());
+        }
+        boolean primaryRead = method.isAnnotationPresent(ReadFromPrimary.class);
+        DataSourceType target = transactional.readOnly() && !primaryRead ? DataSourceType.REPLICA : DataSourceType.PRIMARY;
         DataSourceContextHolder.setDataSourceType(target);
         try {
             return pjp.proceed();

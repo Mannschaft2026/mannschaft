@@ -1,10 +1,14 @@
 # Mannschaft — 汎用組織管理プラットフォーム（バックエンド）
 
+SYSTEM_ADMIN は管理メニューの「隔離イベント管理」で、隔離イベントの一覧確認と理由付きの1件再開を行えます。再開受付は業務復旧完了を意味しません。原因修正と再実行の安全性を確認し、受付後も監視・通知・業務反映を確認してください（[隔離・再開の運用手順](docs/operations/module-event-operations.md)）。
+
 シフト予算の失敗イベントは対応3種だけを再実行し、非対応種別は元診断を保った手動補正へ案内します。再失敗でも初回診断を保持し、再実行応答には確定済みの更新日時を返します（[仕様](docs/features/F08.7_shift_budget_integration.md)、[復旧手順](docs/operations/f087_monthly_close_recovery.md)）。
 
 シフト予算の新規割当では、会計年度・費目・チーム・プロジェクトを名前で選択できます。候補は現在の組織を対象とし、プロジェクトには通常の閲覧権限が適用されます。[シフト予算割当の仕様](docs/features/F08.7_shift_budget_integration.md#71-予算割当画面管理者向け新規)
 
 あらゆる組織・チーム・個人をシームレスに管理するWebアプリケーション。
+
+チャット未読は明示切替後、通常投稿・返信の順序と削除状態から共通集計し、削除確定後に一覧・ハブ・バッジを再取得します。切替前は従来の保存カウントを維持します。[仕様・切替手順](docs/features/F04.2_chat.md#未読集計の明示切替cmp-261113-0111)
 
 シフト予算の閲覧担当は、組織のシフト予算ダッシュボードで対象割当の「消化内訳」を開き、割当の合計（配分額・消化額・残額など）を確認できます。消化内訳から同じ割当の「締めと訂正の履歴」へ進めます。人別の時間・消化額、勤務日別明細、記録時給別の内訳には予算管理権限が必要です。集計と表示の詳細は[シフト予算の消化内訳仕様](docs/features/F08.7_shift_budget_team_owned.md#67-不変の規則)を参照してください。
 
@@ -559,6 +563,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 - **スポンサー**: バナー表示（GOLD/SILVER/BRONZE ティア）
 
 #### 5. チャット
+- **未読表示の同期**: 会話パネルを開いていない場合も、未読更新通知・初回接続・再接続・画面復帰で一覧と通知ベルの未読を再取得し、表示中の一覧は60秒ごとの再取得で通知欠落を補完する。利用者の切替時は前の表示を消してから、現在の権限で取得する。
 - **階層化スレッド**: 特定のコメントに対して返答を階層化（Slack/Teamsスタイル）。情報の埋没を防止
 - **絵文字リアクション**: メッセージへの絵文字のみの返答（Slack/Teams風）
 - **グループ管理**: 複数チーム間、またはチーム代表者・管理者限定のチャットルーム作成
@@ -1061,7 +1066,7 @@ Mannschaft は「チーム・組織内は実名表示」を基本思想とする
 | 10 | 管理者ダッシュボード（チーム・組織の設定集約）、通報モデレーション、監査ログ、経営分析、パフォーマンス監視、エラー監視 | [F10.1](docs/features/F10.1_admin_dashboard.md), [F10.1.1](docs/features/F10.1.1_team_org_admin_console/README.md), [F10.2](docs/features/F10.2_moderation.md), [F10.3](docs/features/F10.3_audit_logs.md), [F10.4](docs/features/F10.4_business_analytics.md), [F10.5](docs/features/F10.5_performance_monitoring.md), [F10.6](docs/features/F10.6_error_monitoring.md), [F10.9 サポート閲覧](docs/features/F10.9_support_access.md) |
 | 11 | オフライン対応/PWA、多言語コンテンツ、ポリッシュ・テスト・Docker化 | [F11.1](docs/features/F11.1_offline_pwa.md), [F11.2](docs/features/F11.2_multilingual_content.md) |
 
-タイムラインダイジェストの一覧・設定取得は `scopeType`（`TEAM` / `ORGANIZATION`）と数値内部ID `scopeId` が必須。画面は現在のURLに対応するIDを使い、シェルにIDがない場合は組織・チーム詳細APIから解決する。取得失敗はエラーとして表示し、通信失敗時は再試行できる（[F06.3](docs/features/F06.3_timeline_digest.md)）。
+タイムラインダイジェストの一覧・設定取得は `scopeType`（`TEAM` / `ORGANIZATION`）と数値内部ID `scopeId` が必須。画面は現在のURLに対応するIDを使い、シェルにIDがない場合は組織・チーム詳細APIから解決する。取得失敗はエラーとして表示し、通信失敗時は再試行できる（[F06.3](docs/features/F06.3_timeline_digest.md)）。自動生成設定は ADMIN / DEPUTY_ADMIN が画面から保存でき、`PUT /api/v1/timeline-digest/config` の `isEnabled` で ON/OFF を切り替える（省略時は更新で現状維持、新規作成で ON）。定刻に自動生成するバッチは未実装。
 
 組織・チームのダイジェスト一覧は、モバイルで見出しと操作群を折り返し、履歴表だけを横スクロールできるため、操作ラベルと列見出しを読みやすく保つ。0件の空メッセージは表内で左寄せし、初期表示で全文を読めるようにする。
 

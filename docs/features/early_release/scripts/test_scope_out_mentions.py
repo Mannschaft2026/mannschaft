@@ -1213,12 +1213,17 @@ REF_CASES = [
 ]
 
 
-def extract_refs(code, rel="x.ts"):
+def extract_refs(sources):
+    # ケースごとに別ファイルにして変数の束縛を分け、Node.js の起動は一度にまとめる。
     with tempfile.TemporaryDirectory() as tmp:
-        path = os.path.join(tmp, rel)
-        with open(path, "w", encoding="utf-8") as f:
-            f.write(code)
-        return som.extract([(path, rel)], {})["files"][rel]
+        files = []
+        for rel, code in sources.items():
+            path = os.path.join(tmp, rel)
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(code)
+            files.append((path, rel))
+        return som.extract(files, {})["files"]
+
 
 class WordsInTest(unittest.TestCase):
     """範囲外の語の照合（words_in）。語彙の取りこぼしの再発防止（陣 A4-7 T13）。"""
@@ -1276,9 +1281,12 @@ class ReconcileRefsTest(unittest.TestCase):
     """数え合わせ: 翻訳関数への参照を、呼び出しの取り出しとは別の走査で数える。"""
 
     def test_参照の分類(self):
-        for name, code, want in REF_CASES:
+        sources = {f"case{i}.ts": code for i, (_, code, _) in enumerate(REF_CASES)}
+        results = extract_refs(sources)
+        self.assertEqual(results.keys(), sources.keys())
+        for i, (name, _, want) in enumerate(REF_CASES):
             with self.subTest(name=name):
-                got = extract_refs(code)
+                got = results[f"case{i}.ts"]
                 self.assertEqual(dict(collections.Counter((r["kind"], r["name"]) for r in got["refs"])), want)
                 # 番人も同じ元の関数の別名として追えている（追えなければ台帳の行になる）
                 self.assertEqual([r["name"] for r in got["refs"] if r["kind"] == "alias" and r["guard"] != r["canon"]], [])
@@ -1289,7 +1297,7 @@ class ReconcileRefsTest(unittest.TestCase):
     def test_テンプレートの参照(self):
         tpl = ('<template><!-- {{ t(\'z\') }} --><i18n-t keypath="a.b" /><i18n-t :keypath="k" />'
                '<p :title="t(\'c\')" title="t(\'not\')">{{ $t(`${t(\'d\')}`) }} t(\'text\') {{ $tm?.(\'e\') }}</p></template>\n')
-        got = extract_refs(tpl, "x.vue")
+        got = extract_refs({"x.vue": tpl})["x.vue"]
         self.assertEqual(dict(collections.Counter((r["kind"], r["name"]) for r in got["refs"])),
                          {("call", "keypath"): 2, ("call", "t"): 3, ("call", "tm"): 1})
 

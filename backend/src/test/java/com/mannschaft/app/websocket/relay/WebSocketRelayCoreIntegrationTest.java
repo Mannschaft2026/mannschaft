@@ -47,7 +47,7 @@ import static org.mockito.Mockito.verify;
  * <p>{@code ValkeyRateLimiterIntegrationTest} の流儀を踏襲（{@code @SpringBootTest} 不使用 = {@code AbstractMySqlIntegrationTest}
  * との TestContext キャッシュ分裂回避）。{@code redis:7-alpine} を Testcontainers で起動し、relay 部品（Publisher / Subscriber）を
  * <b>別 nodeId で 2 セット手組み</b>して「ノード A 発 publish → Valkey → ノード B 受信 → 再注入呼び出し」を検証する。
- * SimpleBroker 本体はモック（{@link MessageChannel} brokerChannel）とし、<b>再注入の呼び出し内容（destination・リレーマーカー）</b>まで確認する。</p>
+ * 既存の中核試験はbrokerChannelをモックとする。未読intentの試験は実SimpleBroker・実user resolver・実購読台帳を組み立て、queue到達まで確認する。</p>
  *
  * <h3>red 駆動（skeleton は Publisher.relay / Subscriber.onMessage が no-op）</h3>
  * <ul>
@@ -307,6 +307,123 @@ class WebSocketRelayCoreIntegrationTest {
 
         assertThat(received.poll(1000, TimeUnit.MILLISECONDS)).as("broadcast チャネルへ流れないこと").isNull();
         assertThat(receivedUser.poll(1000, TimeUnit.MILLISECONDS)).as("user チャネルへも流れないこと（解決済みは中継対象外）").isNull();
+    }
+
+    @Test
+    @DisplayName("未読intentは別ノードのqueue実購読者へ届き、channel topic未購読・資格喪失・購読者0も守る")
+    void unreadIntent_跨ノードの実queue購読へ空通知を送る() throws Exception {
+        BlockingQueue<String> envelopes = subscribeRaw(WebSocketRelayConstants.CHANNEL_BROADCAST);
+        SimpleMeterRegistry metricsB = new SimpleMeterRegistry();
+        WebSocketRelayPublisher publisherA = newPublisher(NODE_A);
+        WebSocketRelayPublisher publisherB = new WebSocketRelayPublisher(redisTemplate, objectMapper, NODE_B, metricsB);
+        var guardA = mock(com.mannschaft.app.chat.service.ChatChannelAccessGuard.class);
+        var guardB = mock(com.mannschaft.app.chat.service.ChatChannelAccessGuard.class);
+        var allowed = new java.util.concurrent.atomic.AtomicReference<>(java.util.Set.of(42L));
+        org.mockito.Mockito.when(guardB.filterUnreadQueueViewers(org.mockito.ArgumentMatchers.eq(7L),
+                org.mockito.ArgumentMatchers.anyCollection())).thenAnswer(invocation -> allowed.get());
+        var processed = new java.util.concurrent.atomic.AtomicInteger();
+        try (UnreadBrokerNode nodeA = new UnreadBrokerNode(publisherA);
+             UnreadBrokerNode nodeB = new UnreadBrokerNode(publisherB)) {
+            var deliveryA = new com.mannschaft.app.chat.service.ChatUnreadLocalDelivery(nodeA.registry, guardA, nodeA.template);
+            var deliveryB = new com.mannschaft.app.chat.service.ChatUnreadLocalDelivery(nodeB.registry, guardB, nodeB.template);
+            WebSocketRelaySubscriber subscriberB = new WebSocketRelaySubscriber(NODE_B, objectMapper,
+                    nodeB.brokerChannel, nodeB.template, metricsB, channelId -> {
+                        deliveryB.deliver(channelId);
+                        processed.incrementAndGet();
+                    });
+            RedisMessageListenerContainer container = new RedisMessageListenerContainer();
+            container.setConnectionFactory(connectionFactory);
+            container.afterPropertiesSet();
+            container.addMessageListener(subscriberB, new ChannelTopic(WebSocketRelayConstants.CHANNEL_BROADCAST));
+            container.start();
+            startedContainers.add(container);
+
+            nodeA.template.convertAndSend(WebSocketRelayConstants.CHAT_UNREAD_INTENT, 7L);
+            deliveryA.deliver(7L);
+            org.awaitility.Awaitility.await().untilAsserted(() -> assertThat(processed.get()).isEqualTo(1));
+            org.mockito.Mockito.verifyNoInteractions(guardA, guardB);
+
+            // 実SimpleBrokerとUserDestination resolverへqueueだけを登録する。channel topicは購読しない。
+            nodeB.subscribeUnread(42L);
+            nodeB.subscribeUnread(43L);
+            nodeB.subscribeUnread(44L);
+            nodeA.template.convertAndSend(WebSocketRelayConstants.CHAT_UNREAD_INTENT, 7L);
+            deliveryA.deliver(7L);
+            Message<?> received = nodeB.received.poll(3, TimeUnit.SECONDS);
+            assertThat(received).isNotNull();
+            assertThat(SimpMessageHeaderAccessor.getSessionId(received.getHeaders())).isEqualTo("unread-42");
+            assertThat(SimpMessageHeaderAccessor.getSubscriptionId(received.getHeaders())).isEqualTo("unread");
+            assertThat(new String((byte[]) received.getPayload(), StandardCharsets.UTF_8)).isEqualTo("{}");
+            assertThat(nodeB.registry.getUsers()).allSatisfy(user -> assertThat(user.getSessions())
+                    .allSatisfy(session -> assertThat(session.getSubscriptions()).allSatisfy(subscription ->
+                            assertThat(subscription.getDestination()).isEqualTo("/user/queue/chat-unread"))));
+            org.awaitility.Awaitility.await().untilAsserted(() -> assertThat(processed.get()).isEqualTo(2));
+            assertThat(nodeB.received).isEmpty();
+
+            allowed.set(java.util.Set.of());
+            nodeA.template.convertAndSend(WebSocketRelayConstants.CHAT_UNREAD_INTENT, 7L);
+            org.awaitility.Awaitility.await().untilAsserted(() -> assertThat(processed.get()).isEqualTo(3));
+            assertThat(nodeB.received).as("資格を失った実購読者へ次の通知を送らない").isEmpty();
+            assertThat(metricsB.get("relay.publish.count").tag("destinationType", "user").counter().count())
+                    .as("受信ノードのローカル通知を再relayして増幅しない").isZero();
+            for (int i = 0; i < 3; i++) {
+                RelayEnvelope envelope = objectMapper.readValue(envelopes.poll(3, TimeUnit.SECONDS), RelayEnvelope.class);
+                assertThat(new String(java.util.Base64.getDecoder().decode(envelope.getBody()), StandardCharsets.UTF_8))
+                        .as("候補利用者IDを含めずchannelIdだけを中継").isEqualTo("7");
+            }
+        }
+    }
+
+    /** Spring contextを増やさず、実broker・実user resolver・実購読台帳を組み立てる。 */
+    private static final class UnreadBrokerNode implements AutoCloseable {
+        final org.springframework.messaging.support.ExecutorSubscribableChannel inbound = new org.springframework.messaging.support.ExecutorSubscribableChannel();
+        final org.springframework.messaging.support.ExecutorSubscribableChannel outbound = new org.springframework.messaging.support.ExecutorSubscribableChannel();
+        final org.springframework.messaging.support.ExecutorSubscribableChannel brokerChannel = new org.springframework.messaging.support.ExecutorSubscribableChannel();
+        final org.springframework.web.socket.messaging.DefaultSimpUserRegistry registry = new org.springframework.web.socket.messaging.DefaultSimpUserRegistry();
+        final SimpMessagingTemplate template = new SimpMessagingTemplate(brokerChannel);
+        final BlockingQueue<Message<?>> received = new LinkedBlockingQueue<>();
+        final org.springframework.messaging.simp.broker.SimpleBrokerMessageHandler broker = new org.springframework.messaging.simp.broker.SimpleBrokerMessageHandler(
+                inbound, outbound, brokerChannel, List.of("/topic", "/queue"));
+        final org.springframework.messaging.simp.user.UserDestinationMessageHandler users = new org.springframework.messaging.simp.user.UserDestinationMessageHandler(
+                inbound, brokerChannel, new org.springframework.messaging.simp.user.DefaultUserDestinationResolver(registry));
+
+        UnreadBrokerNode(WebSocketRelayPublisher publisher) {
+            template.setMessageConverter(new org.springframework.messaging.converter.MappingJackson2MessageConverter());
+            brokerChannel.addInterceptor(publisher);
+            outbound.subscribe(message -> {
+                if (SimpMessageHeaderAccessor.getMessageType(message.getHeaders()) == SimpMessageType.MESSAGE) received.offer(message);
+            });
+            broker.start();
+            users.start();
+        }
+
+        void subscribeUnread(long userId) {
+            var principal = new com.mannschaft.app.websocket.StompPrincipal(Long.toString(userId));
+            String sessionId = "unread-" + userId;
+            SimpMessageHeaderAccessor connected = SimpMessageHeaderAccessor.create(SimpMessageType.CONNECT_ACK);
+            connected.setSessionId(sessionId);
+            connected.setUser(principal);
+            registry.onApplicationEvent(new org.springframework.web.socket.messaging.SessionConnectedEvent(
+                    this, MessageBuilder.createMessage(new byte[0], connected.getMessageHeaders()), principal));
+            SimpMessageHeaderAccessor connect = SimpMessageHeaderAccessor.create(SimpMessageType.CONNECT);
+            connect.setSessionId(sessionId);
+            connect.setUser(principal);
+            inbound.send(MessageBuilder.createMessage(new byte[0], connect.getMessageHeaders()));
+            SimpMessageHeaderAccessor subscribe = SimpMessageHeaderAccessor.create(SimpMessageType.SUBSCRIBE);
+            subscribe.setSessionId(sessionId);
+            subscribe.setUser(principal);
+            subscribe.setSubscriptionId("unread");
+            subscribe.setDestination("/user/queue/chat-unread");
+            Message<byte[]> message = MessageBuilder.createMessage(new byte[0], subscribe.getMessageHeaders());
+            registry.onApplicationEvent(new org.springframework.web.socket.messaging.SessionSubscribeEvent(this, message, principal));
+            inbound.send(message);
+        }
+
+        @Override
+        public void close() {
+            users.stop();
+            broker.stop();
+        }
     }
 
     // ───────────────────────── ヘルパ ─────────────────────────

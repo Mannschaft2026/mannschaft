@@ -14,6 +14,9 @@ const mocks = vi.hoisted(() => ({
   getChannels: vi.fn(),
   showError: vi.fn(),
 }))
+// 未読購読の接続試験は ChatChannelList.unreadSync.spec.ts が担当する。
+vi.mock('~/composables/chat/useChatUnreadSync', () => ({ useChatUnreadSync: () => {} }))
+vi.mock('~/stores/useAuthStore', () => ({ useAuthStore: () => ({ user: { id: 42 } }) }))
 vi.mock('~/composables/chat/useChatReadSync', () => ({ useChatReadSync: () => ({ onChannelRead: () => () => {} }) }))
 vi.mock('~/composables/chat/useChatListSync', () => ({ useChatListSync: () => ({ onChannelContentChanged: () => () => {} }) }))
 vi.mock('~/composables/useChatApi', () => ({ useChatApi: () => ({ getChannels: mocks.getChannels }) }))

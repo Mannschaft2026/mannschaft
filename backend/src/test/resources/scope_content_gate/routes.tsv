@@ -534,3 +534,6 @@ R-ws-9	WS	convertAndSend	com.mannschaft.app.signage.websocket.SignageWebSocketPu
 R-ws-10	WS	convertAndSend	com.mannschaft.app.village.service.VillageLobbyPresenceService#broadcast	対象外	PR-WS	WebSocketTeamDestinationCoverageTest#宛先の網羅	移行済み
 R-ws-11	WS	convertAndSendToUser	com.mannschaft.app.websocket.relay.WebSocketRelaySubscriber#reinjectUser	対象外	PR-WS	WebSocketRelayMultiNodeIntegrationTest	移行済み
 R-ws-12	WS	convertAndSendToUser	com.mannschaft.app.admin.websocket.MaintenanceStompSendInterceptor#notifySender	対象外	PR-WS	WebSocketTeamDestinationCoverageTest#宛先の網羅	移行済み
+R-ws-13	WS	convertAndSendToUser	com.mannschaft.app.chat.service.ChatUnreadLocalDelivery#deliver	WS	PR-7114	WebSocketRelayCoreIntegrationTest	移行済み
+R-ws-14	WS	convertAndSend	com.mannschaft.app.chat.service.ChatUnreadNotificationListener#onUnreadInvalidated	対象外	PR-7114	StompDestinationPolicyInterceptorTest	移行済み
+R-ws-15	WS	convertAndSendToUser	com.mannschaft.app.chat.service.ChatUnreadNotificationListener#onUnreadInvalidated	WS	PR-7114	ChatUnreadNotificationListenerTest	移行済み

@@ -44,7 +44,9 @@ class ApiGateDeclarationGuardTest {
         assertThat(scan.entries()).isNotEmpty();
         assertThat(scan.entries().stream().filter(entry -> entry.type() == Type.HTTP).count())
                 .as("HTTP mapped method の走査総数。parser 退行を台帳比較とは独立に検知する")
-                .isEqualTo(3924);   // 3924 = 3921 (main) + CMP-261216-1827 公開大会ページの部門一覧・参加チーム一覧・節ごとの結果の3本
+                .isEqualTo(3923);   // 3923 = 3924 (main) − CMP-261231-2120 通知の旧スヌーズ API POST /notifications/{id}/snooze 1本
+                                    //   （受信箱の POST /inbox/snooze へ一本化。NotificationController 6|6 → 5|5）。
+                                    // 3924 = 3921 (main) + CMP-261216-1827 公開大会ページの部門一覧・参加チーム一覧・節ごとの結果の3本
                                     //   （PublicTournamentController。クラス単位の閉鎖キーで宣言済み、未宣言増加0。0|6 → 0|9。番人の実測で確認）。
                                     // 3921 = 3912 + 割引購入 GET/confirm 2本と運営 API 7本（全て宣言済み）
                                     // 3912 = 3911 (main) + CMP-261225-1649 送信 Webhook のテスト送信（WebhookEndpointController）1本。

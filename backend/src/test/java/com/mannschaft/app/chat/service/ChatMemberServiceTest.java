@@ -103,7 +103,7 @@ class ChatMemberServiceTest {
                     .willReturn(true);
             given(memberRepository.existsByChannelIdAndUserId(CHANNEL_ID, USER_ID)).willReturn(false);
             given(memberRepository.save(any(ChatChannelMemberEntity.class))).willReturn(saved);
-            given(chatMapper.toMemberResponse(any(ChatChannelMemberEntity.class))).willReturn(expected);
+            given(chatMapper.toMemberResponse(any(ChatChannelMemberEntity.class), anyInt())).willReturn(expected);
 
             // when
             MemberResponse result = chatMemberService.joinChannel(CHANNEL_ID, USER_ID);
@@ -237,7 +237,7 @@ class ChatMemberServiceTest {
             given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, TARGET_USER_ID))
                     .willReturn(Optional.of(member));
             given(memberRepository.save(any(ChatChannelMemberEntity.class))).willReturn(member);
-            given(chatMapper.toMemberResponse(any(ChatChannelMemberEntity.class))).willReturn(expected);
+            given(chatMapper.toMemberResponse(any(ChatChannelMemberEntity.class), anyInt())).willReturn(expected);
 
             // when
             MemberResponse result = chatMemberService.changeRole(CHANNEL_ID, TARGET_USER_ID, req, USER_ID);
@@ -267,7 +267,7 @@ class ChatMemberServiceTest {
             given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, USER_ID))
                     .willReturn(Optional.of(member));
             given(memberRepository.save(any(ChatChannelMemberEntity.class))).willReturn(member);
-            given(chatMapper.toMemberResponse(any(ChatChannelMemberEntity.class))).willReturn(expected);
+            given(chatMapper.toMemberResponse(any(ChatChannelMemberEntity.class), anyInt())).willReturn(expected);
 
             // when
             MemberResponse result = chatMemberService.updateSettings(CHANNEL_ID, USER_ID, req);
@@ -299,7 +299,7 @@ class ChatMemberServiceTest {
             given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, USER_ID))
                     .willReturn(Optional.of(member));
             given(memberRepository.save(any(ChatChannelMemberEntity.class))).willReturn(member);
-            given(chatMapper.toMemberResponse(any(ChatChannelMemberEntity.class))).willReturn(expected);
+            given(chatMapper.toMemberResponse(any(ChatChannelMemberEntity.class), anyInt())).willReturn(expected);
 
             // when
             MemberResponse result = chatMemberService.updateMySettings(CHANNEL_ID, USER_ID, req);
@@ -326,7 +326,7 @@ class ChatMemberServiceTest {
             given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, USER_ID))
                     .willReturn(Optional.of(member));
             given(memberRepository.save(any(ChatChannelMemberEntity.class))).willReturn(member);
-            given(chatMapper.toMemberResponse(any(ChatChannelMemberEntity.class)))
+            given(chatMapper.toMemberResponse(any(ChatChannelMemberEntity.class), anyInt()))
                     .willReturn(new MemberResponse(1L, CHANNEL_ID, USER_ID, "MEMBER",
                             0, null, true, true, "既存カテゴリ", null));
 
@@ -370,13 +370,29 @@ class ChatMemberServiceTest {
             ChatChannelMemberEntity member = createMember(ChannelMemberRole.MEMBER);
             given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, USER_ID))
                     .willReturn(Optional.of(member));
-            given(memberRepository.save(any(ChatChannelMemberEntity.class))).willReturn(member);
+
+            given(channelService.initialUnreadBoundary(CHANNEL_ID)).willReturn(null);
 
             // when
             chatMemberService.markAsRead(CHANNEL_ID, USER_ID);
 
             // then
-            verify(memberRepository).save(any(ChatChannelMemberEntity.class));
+            verify(memberRepository).markLegacyRead(CHANNEL_ID, USER_ID);
+            verify(eventPublisher).publishUnreadInvalidated(CHANNEL_ID, USER_ID);
+        }
+
+        @Test
+        @DisplayName("切替後の既読は現在の連番へ進め、旧countを更新しない")
+        void 切替後の既読は連番境界を保存する() {
+            given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, USER_ID))
+                    .willReturn(Optional.of(createMember(ChannelMemberRole.MEMBER)));
+            given(channelService.initialUnreadBoundary(CHANNEL_ID)).willReturn(7L);
+
+            chatMemberService.markAsRead(CHANNEL_ID, USER_ID);
+
+            verify(memberRepository).markSequenceRead(CHANNEL_ID, USER_ID, 7L);
+            verify(memberRepository, never()).markLegacyRead(any(), any());
+            verify(eventPublisher).publishUnreadInvalidated(CHANNEL_ID, USER_ID);
         }
     }
 
@@ -402,7 +418,7 @@ class ChatMemberServiceTest {
             given(memberRepository.existsByChannelIdAndUserId(CHANNEL_ID, existingUser)).willReturn(true);
             given(memberRepository.save(any(ChatChannelMemberEntity.class)))
                     .willReturn(ChatChannelMemberEntity.builder().build());
-            given(chatMapper.toMemberResponseList(any())).willReturn(List.of());
+            given(chatMapper.toMemberResponseList(any(), anyMap())).willReturn(List.of());
 
             // when
             chatMemberService.addMembers(CHANNEL_ID, USER_ID, req);
@@ -422,7 +438,7 @@ class ChatMemberServiceTest {
                     .willReturn(true);
             given(memberRepository.existsByChannelIdAndUserId(org.mockito.ArgumentMatchers.eq(CHANNEL_ID),
                     org.mockito.ArgumentMatchers.anyLong())).willReturn(true);
-            given(chatMapper.toMemberResponseList(any())).willReturn(List.of());
+            given(chatMapper.toMemberResponseList(any(), anyMap())).willReturn(List.of());
 
             chatMemberService.addMembers(CHANNEL_ID, USER_ID, new AddMemberRequest(List.of(500L, 300L, 500L, 400L)));
 
@@ -482,7 +498,7 @@ class ChatMemberServiceTest {
             given(memberRepository.existsByChannelIdAndUserId(CHANNEL_ID, inviteeId)).willReturn(false);
             given(memberRepository.save(any(ChatChannelMemberEntity.class)))
                     .willReturn(ChatChannelMemberEntity.builder().build());
-            given(chatMapper.toMemberResponseList(any())).willReturn(List.of());
+            given(chatMapper.toMemberResponseList(any(), anyMap())).willReturn(List.of());
 
             chatMemberService.addMembers(CHANNEL_ID, USER_ID, req);
 
