@@ -1,4 +1,4 @@
-import type { ProjectDetailResponse, ProjectResponse } from '~/types/project'
+import type { ProjectDetailResponse, ProjectDetailView, UpdateProjectRequest } from '~/types/project'
 
 /**
  * プロジェクト画面の表示値ヘルパ（CMP-261105-1507）。
@@ -30,13 +30,14 @@ export function countMilestones(
 }
 
 /**
- * ネスト形のプロジェクト詳細レスポンスを、画面が読むフラット形（ProjectResponse）に直す。
+ * ネスト形のプロジェクト詳細レスポンスを、画面が読むフラット形（ProjectDetailView）に直す。
  * progressRate は BE の百分率のまま保持する（表示時に toProgressPercent で丸める）。
  */
-export function normalizeProjectDetail(detail: ProjectDetailResponse): ProjectResponse {
+export function normalizeProjectDetail(detail: ProjectDetailResponse): ProjectDetailView {
   return {
     id: detail.id,
     title: detail.content.title,
+    description: detail.content.description,
     emoji: detail.content.emoji,
     color: detail.content.color,
     dueDate: detail.schedule.dueDate,
@@ -48,5 +49,19 @@ export function normalizeProjectDetail(detail: ProjectDetailResponse): ProjectRe
     milestones: countMilestones(detail.milestones),
     createdBy: detail.audit.createdBy,
     createdAt: '',
+  }
+}
+
+/**
+ * 編集欄の初期値。更新 API（PUT）はここに挙げた項目を全て置き換えるので、今の値を漏れなく入れる（CMP-261231-1514）。
+ * 公開範囲と状態は編集欄に無い。送らなければ BE が今の値を保つので、含めない。
+ */
+export function toProjectEditForm(project: ProjectDetailView): UpdateProjectRequest {
+  return {
+    title: project.title,
+    description: project.description ?? '',
+    emoji: project.emoji ?? '',
+    color: project.color ?? '#3B82F6',
+    dueDate: project.dueDate ?? '',
   }
 }

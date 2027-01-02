@@ -1,9 +1,9 @@
 <script setup lang="ts">
 import { formatNumericLocalDate } from '~/utils/localDate'
 import { parseApiError } from '~/utils/apiError'
-import { normalizeProjectDetail, toProgressPercent } from '~/utils/projectDetail'
+import { normalizeProjectDetail, toProgressPercent, toProjectEditForm } from '~/utils/projectDetail'
 import type {
-  ProjectResponse,
+  ProjectDetailView,
   UpdateProjectRequest,
   MilestoneResponse,
   CreateMilestoneRequest,
@@ -22,7 +22,7 @@ const authStore = useAuthStore()
 const { t, locale } = useI18n()
 const confirmDialog = useConfirm()
 
-const project = ref<ProjectResponse | null>(null)
+const project = ref<ProjectDetailView | null>(null)
 const milestones = ref<MilestoneResponse[]>([])
 const todos = ref<TodoResponse[]>([])
 const gatesSummary = ref<GatesSummaryResponse | null>(null)
@@ -87,12 +87,7 @@ async function load() {
 
 function openEdit() {
   if (!project.value) return
-  Object.assign(editForm, {
-    title: project.value.title,
-    emoji: project.value.emoji ?? '',
-    color: project.value.color ?? '#3B82F6',
-    dueDate: project.value.dueDate ?? '',
-  })
+  Object.assign(editForm, toProjectEditForm(project.value))
   showEditDialog.value = true
 }
 
