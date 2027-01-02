@@ -125,8 +125,22 @@
           />
         </div>
 
+        <SectionCard v-if="canAssign && !scheduleLoading && scheduleError === undefined && schedule" class="mx-4 my-2 max-h-[40vh] min-h-0 flex-shrink-0 overflow-auto !p-3">
+          <template #header>
+            <div class="flex min-w-0 flex-wrap items-center gap-2">
+              <h2 class="font-semibold">{{ t('shift.authoring.title') }}</h2>
+              <label for="candidate-date">{{ t('shift.authoring.date') }}</label>
+              <select id="candidate-date" v-model="candidateDate" data-testid="candidate-date" class="field-bordered min-h-11 max-w-full rounded bg-surface-0 px-2 dark:bg-surface-800">
+                <option v-for="date in candidateDates" :key="date" :value="date">{{ formatCalendarDay(date) }}</option>
+              </select>
+            </div>
+            <p class="mt-2 text-xs text-surface-500">{{ t('shift.authoring.guide') }}</p>
+          </template>
+          <ShiftAuthoringCandidatePanel :candidates="authoringCandidates" :loading="candidatesLoading" :error="candidatesError" @retry="reloadCandidates" />
+        </SectionCard>
+
         <!-- メインコンテンツ -->
-        <div v-else class="flex min-h-0 flex-1 overflow-hidden">
+        <div v-if="!scheduleLoading && scheduleError === undefined" class="flex min-h-0 flex-1 overflow-hidden">
           <!-- シフトボード -->
           <div class="min-w-0 flex-1 overflow-hidden">
             <ShiftBoardMatrix
@@ -272,7 +286,7 @@ const {
   runs, isRunning, runAutoAssign, confirmAutoAssign, revokeAutoAssign, fetchRuns,
   fetchRunDetail, confirmVisualReview,
 } = useAutoAssign(scheduleId)
-const { formatDate, formatTimeRange } = useDatetime()
+const { formatDate, formatTimeRange, formatCalendarDay } = useDatetime()
 const canUseAutoAssign = computed(() => canAssign.value && autoAssignEnabled.value)
 
 // データ
@@ -300,6 +314,24 @@ const scheduleErrorKind = computed((): LoadErrorKind | undefined => {
   const status = getLoadErrorHttpStatus(scheduleError.value)
   return status === 403 || status === 404 ? 'notFoundOrForbidden' : undefined
 })
+
+const candidateDate = ref('')
+const candidateDates = computed(() => {
+  if (!schedule.value) return []
+  const dates: string[] = []
+  const cursor = new Date(`${schedule.value.period.startDate}T00:00:00Z`)
+  const end = schedule.value.period.endDate
+  while (Number.isFinite(cursor.getTime()) && cursor.toISOString().slice(0, 10) <= end) {
+    dates.push(cursor.toISOString().slice(0, 10))
+    cursor.setUTCDate(cursor.getUTCDate() + 1)
+  }
+  return dates
+})
+watch(candidateDates, (dates) => {
+  if (!dates.includes(candidateDate.value)) candidateDate.value = dates[0] ?? ''
+}, { immediate: true })
+const candidatesEnabled = computed(() => canAssign.value && !scheduleLoading.value && scheduleError.value === undefined && candidateDates.value.includes(candidateDate.value))
+const { candidates: authoringCandidates, loading: candidatesLoading, error: candidatesError, reload: reloadCandidates } = useShiftAuthoringCandidates(scheduleId, candidateDate, candidatesEnabled)
 
 // UI 状態
 const autoAssignVisible = ref(false)

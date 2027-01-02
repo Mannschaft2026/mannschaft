@@ -661,6 +661,18 @@
         "periodExpired": "No se puede desarchivar porque han pasado más de 7 días desde que terminó el periodo.",
         "neverPublished": "No se puede desarchivar porque nunca se publicó."
       }
+    },
+    "authoring": {
+      "title": "Candidatos de turno",
+      "date": "Fecha",
+      "slots": "Preferencias por franja",
+      "day": "Preferencia del día",
+      "default": "Valor semanal",
+      "unset": "Sin definir",
+      "allDay": "Todo el día",
+      "nextDay": "Termina al día siguiente",
+      "empty": "No hay candidatos",
+      "guide": "Divida la franja para asignar solo parte de sus horas. Las preferencias no garantizan disponibilidad durante toda la franja."
     }
   },
   "my_shift_guide": {

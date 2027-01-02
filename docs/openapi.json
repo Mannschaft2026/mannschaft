@@ -138943,6 +138943,47 @@
         }
       }
     },
+    "/api/v1/shifts/schedules/{scheduleId}/authoring-candidates": {
+      "get": {
+        "tags": [
+          "shift-authoring-candidates-controller"
+        ],
+        "summary": "シフト作成用の候補と希望時間帯を取得",
+        "operationId": "getAuthoringCandidates",
+        "parameters": [
+          {
+            "name": "scheduleId",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64"
+            }
+          },
+          {
+            "name": "date",
+            "in": "query",
+            "required": true,
+            "schema": {
+              "type": "string",
+              "format": "date"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiResponseShiftAuthoringCandidatesResponse"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/api/v1/shifts/schedules/{scheduleId}/assignment-runs": {
       "get": {
         "tags": [
@@ -256936,6 +256977,122 @@
           "workMinutes": {
             "type": "integer",
             "format": "int64"
+          }
+        }
+      },
+      "ApiResponseShiftAuthoringCandidatesResponse": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "$ref": "#/components/schemas/ShiftAuthoringCandidatesResponse"
+          }
+        }
+      },
+      "ShiftAuthoringAvailability": {
+        "type": "object",
+        "properties": {
+          "endTime": {
+            "type": "string"
+          },
+          "note": {
+            "type": "string"
+          },
+          "preference": {
+            "type": "string"
+          },
+          "startTime": {
+            "type": "string"
+          }
+        }
+      },
+      "ShiftAuthoringCandidate": {
+        "type": "object",
+        "properties": {
+          "dayPreference": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShiftAuthoringPreference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "defaultAvailability": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/ShiftAuthoringAvailability"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "displayName": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "slotPreferences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftAuthoringSlotPreference"
+            }
+          },
+          "userId": {
+            "type": "integer",
+            "format": "int64"
+          }
+        }
+      },
+      "ShiftAuthoringCandidatesResponse": {
+        "type": "object",
+        "properties": {
+          "candidates": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShiftAuthoringCandidate"
+            }
+          },
+          "date": {
+            "type": "string",
+            "format": "date"
+          }
+        }
+      },
+      "ShiftAuthoringPreference": {
+        "type": "object",
+        "properties": {
+          "note": {
+            "type": "string"
+          },
+          "preference": {
+            "type": "string"
+          }
+        }
+      },
+      "ShiftAuthoringSlotPreference": {
+        "type": "object",
+        "properties": {
+          "endTime": {
+            "type": "string"
+          },
+          "endsNextDay": {
+            "type": "boolean"
+          },
+          "note": {
+            "type": "string"
+          },
+          "preference": {
+            "type": "string"
+          },
+          "slotId": {
+            "type": "integer",
+            "format": "int64"
+          },
+          "startTime": {
+            "type": "string"
           }
         }
       },

@@ -1,6 +1,6 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
-import { flushPromises } from '@vue/test-utils'
+import { flushPromises, type VueWrapper } from '@vue/test-utils'
 import { computed } from 'vue'
 import BoardPage from '~/pages/teams/[slug]/shifts/[scheduleId]/board.vue'
 import type { ShiftScheduleResponse } from '~/types/shift'
@@ -22,6 +22,8 @@ const mocks = await vi.hoisted(async () => {
   }
 })
 
+mockNuxtImport('useFeatureFlagsApi', () => () => ({ getAnonymousFlags: vi.fn().mockResolvedValue([]), getPublicFlags: vi.fn().mockResolvedValue([]) }))
+mockNuxtImport('useApi', () => () => vi.fn().mockImplementation((url: string) => Promise.resolve({ data: { date: new URL(url, 'http://localhost').searchParams.get('date'), candidates: [] } })))
 mockNuxtImport('useRoute', () => () => ({ params: { slug: 'team-a', scheduleId: '10' } }))
 mockNuxtImport('useShiftApi', () => () => ({
   getShiftSchedule: mocks.getShiftSchedule,
@@ -63,10 +65,14 @@ beforeEach(() => {
   mocks.getTeam.mockResolvedValue({ data: { numericId: 1 } })
 })
 
+const mounted: VueWrapper[] = []
+afterEach(() => { mounted.splice(0).forEach((wrapper) => wrapper.unmount()) })
+
 describe('board.vue URL の slug とシフト表のチームの照合', () => {
   it('AC-M1: schedule.teamId が slug のチームと違えば取得失敗表示にし、メンバーを取得・表示しない', async () => {
     mocks.getShiftSchedule.mockResolvedValue({ data: schedule(2) })
     const wrapper = await mountSuspended(BoardPage)
+    mounted.push(wrapper)
     await flushPromises()
     expect(wrapper.find('[data-testid="shift-board-load-error"]').exists()).toBe(true)
     expect(mocks.getMembers).not.toHaveBeenCalled()
@@ -77,6 +83,7 @@ describe('board.vue URL の slug とシフト表のチームの照合', () => {
   it('AC-M2: 一致していればメンバーを取得する', async () => {
     mocks.getShiftSchedule.mockResolvedValue({ data: schedule(1) })
     const wrapper = await mountSuspended(BoardPage)
+    mounted.push(wrapper)
     await flushPromises()
     expect(wrapper.find('[data-testid="shift-board-load-error"]').exists()).toBe(false)
     expect(mocks.getMembers).toHaveBeenCalledTimes(1)
@@ -91,6 +98,7 @@ describe('board.vue URL の slug とシフト表のチームの照合', () => {
       ],
     })
     const wrapper = await mountSuspended(BoardPage)
+    mounted.push(wrapper)
     await flushPromises()
     expect(wrapper.text()).toContain('正式メンバー太郎')
     expect(wrapper.text()).not.toContain('サポーター花子')

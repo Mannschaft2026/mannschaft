@@ -2,6 +2,8 @@ package com.mannschaft.app.shift;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.shift.dto.AvailabilityDefaultResponse;
+import com.mannschaft.app.shift.dto.ShiftAuthoringCandidatesResponse;
+import com.mannschaft.app.shift.entity.ShiftSlotEntity;
 import com.mannschaft.app.shift.dto.HourlyRateResponse;
 import com.mannschaft.app.shift.dto.MemberWorkConstraintResponse;
 import com.mannschaft.app.shift.dto.ShiftPositionResponse;
@@ -36,6 +38,22 @@ public abstract class ShiftMapper {
 
     @Autowired
     protected ObjectMapper objectMapper;
+
+    /** 枠と希望の正本を合わせて候補表示へ変換する。 */
+    @Mapping(target = "slotId", source = "request.slotId")
+    @Mapping(target = "preference", expression = "java(request.getPreference().name())")
+    @Mapping(target = "note", source = "request.note")
+    @Mapping(target = "startTime", source = "slot.startTime")
+    @Mapping(target = "endTime", source = "slot.endTime")
+    @Mapping(target = "endsNextDay", expression = "java(slot.isEndsNextDay())")
+    public abstract ShiftAuthoringCandidatesResponse.SlotPreference toAuthoringSlotPreference(
+            ShiftRequestEntity request, ShiftSlotEntity slot);
+
+    @Mapping(target = "preference", expression = "java(entity.getPreference().name())")
+    public abstract ShiftAuthoringCandidatesResponse.Preference toAuthoringPreference(ShiftRequestEntity entity);
+
+    @Mapping(target = "preference", expression = "java(entity.getPreference().name())")
+    public abstract ShiftAuthoringCandidatesResponse.Availability toAuthoringAvailability(MemberAvailabilityDefaultEntity entity);
 
     /**
      * ShiftScheduleEntity を ShiftScheduleResponse に変換する。

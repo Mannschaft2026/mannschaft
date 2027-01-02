@@ -64,6 +64,12 @@ class ShiftRequestSlotScopedContractIT extends AbstractMySqlIntegrationTest {
     private MockMvc mockMvc;
 
     @Autowired
+    private com.mannschaft.app.admin.repository.FeatureFlagRepository featureFlags;
+
+    @Autowired
+    private org.springframework.cache.CacheManager cacheManager;
+
+    @Autowired
     private ObjectMapper objectMapper;
 
     @Autowired
@@ -74,6 +80,9 @@ class ShiftRequestSlotScopedContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private ShiftRequestRepository requestRepository;
+
+    @Autowired
+    private com.mannschaft.app.shift.repository.MemberAvailabilityDefaultRepository availabilityRepository;
 
     @PersistenceContext
     private EntityManager em;
@@ -98,6 +107,7 @@ class ShiftRequestSlotScopedContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        com.mannschaft.app.support.test.FeatureFlagTestSupport.enable(featureFlags, cacheManager, "FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED");
         teamAId = insertTeam("A3 希望枠単位 チームA");
         teamBId = insertTeam("A3 希望枠単位 チームB");
 
@@ -117,6 +127,12 @@ class ShiftRequestSlotScopedContractIT extends AbstractMySqlIntegrationTest {
 
         em.flush();
         em.clear();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void フラグキャッシュを戻す() {
+        com.mannschaft.app.support.test.FeatureFlagTestSupport.clearFlagCaches(cacheManager);
+        SecurityContextHolder.clearContext();
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -205,12 +221,7 @@ class ShiftRequestSlotScopedContractIT extends AbstractMySqlIntegrationTest {
     // ═════════════════════════════════════════════════════════════════════
 
     @Nested
-    @DisplayName("2. 作成支援ビューの枠ごと希望（AC-8-04・戦役C へ持ち越し）")
-    @org.junit.jupiter.api.Disabled("AC-8-04 は authoring-view（GET /api/v1/shifts/schedules/{id}/authoring-view）"
-            + "の契約であり、当該エンドポイントは PR C3（戦役C）で新設される。本 PR（戦役A-3）の射程は"
-            + "希望の枠単位化・slotId の実体整合検証・DB 一意性であって、authoring-view を中途半端に実装すると"
-            + "設計 §11.7 の PR 分割を壊す。実測: src/main 配下に authoring-view / slotPreferences の実装は 1 件も無い"
-            + "（2026-09-09 時点）。テストは削除も期待値の緩和もせず、この形のまま C3 で有効化すること。")
+    @DisplayName("2. 作成候補の枠ごと希望（AC-8-04・CMP-260909-1142）")
     class AuthoringViewSlotPreferences {
 
         @Test
@@ -232,7 +243,7 @@ class ShiftRequestSlotScopedContractIT extends AbstractMySqlIntegrationTest {
             // 作成支援ビューは管理者の画面。候補は「メンバーごと」に返る。
             setAuth(adminOfTeamA());
             String memberPath = "$.data.candidates[?(@.userId == " + memberTeamAId + ")]";
-            mockMvc.perform(get("/api/v1/shifts/schedules/{scheduleId}/authoring-view", scheduleAId)
+            mockMvc.perform(get("/api/v1/shifts/schedules/{scheduleId}/authoring-candidates", scheduleAId)
                             .param("date", TARGET_DATE.toString()))
                     .andExpect(status().isOk())
                     // 候補ごとの単一 preference ではなく {slotId, preference, note} の配列であること
@@ -304,6 +315,74 @@ class ShiftRequestSlotScopedContractIT extends AbstractMySqlIntegrationTest {
             assertThat(requestRepository.count())
                     .as("他チームの枠と同じ応答にし、ID の存否を漏らさない")
                     .isEqualTo(before);
+        }
+    }
+
+    @Test
+    void 候補表示は管理権限を要求し越境は不在と同じ応答になる() throws Exception {
+        setAuth(memberTeamAId);
+        mockMvc.perform(get("/api/v1/shifts/schedules/{id}/authoring-candidates", scheduleAId)
+                        .param("date", TARGET_DATE.toString()))
+                .andExpect(status().isForbidden());
+        setAuth(adminOfTeamA());
+        String foreign = mockMvc.perform(get("/api/v1/shifts/schedules/{id}/authoring-candidates", scheduleBId)
+                        .param("date", TARGET_DATE.toString()))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        String absent = mockMvc.perform(get("/api/v1/shifts/schedules/{id}/authoring-candidates", 999999999L)
+                        .param("date", TARGET_DATE.toString()))
+                .andExpect(status().isNotFound()).andReturn().getResponse().getContentAsString();
+        assertThat(objectMapper.readTree(foreign).get("error"))
+                .isEqualTo(objectMapper.readTree(absent).get("error"));
+    }
+
+    @Test
+    void 希望未提出者も候補に残り曜日既定と日希望は併存する() throws Exception {
+        availabilityRepository.save(com.mannschaft.app.shift.entity.MemberAvailabilityDefaultEntity.builder()
+                .userId(memberTeamAId).teamId(teamAId).dayOfWeek(1)
+                .startTime(LocalTime.of(20, 0)).endTime(LocalTime.of(23, 59))
+                .preference(ShiftPreference.AVAILABLE).build());
+        setAuth(memberTeamAId);
+        mockMvc.perform(post("/api/v1/shifts/requests").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(requestBody(scheduleAId, null, TARGET_DATE, "PREFERRED"))))
+                .andExpect(status().isCreated());
+        setAuth(adminOfTeamA());
+        String path = "$.data.candidates[?(@.userId == " + memberTeamAId + ")]";
+        mockMvc.perform(get("/api/v1/shifts/schedules/{id}/authoring-candidates", scheduleAId)
+                        .param("date", TARGET_DATE.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.candidates.length()").value(2))
+                .andExpect(jsonPath(path + ".dayPreference.preference").value(org.hamcrest.Matchers.hasItem("PREFERRED")))
+                .andExpect(jsonPath(path + ".defaultAvailability.startTime").value(org.hamcrest.Matchers.hasItem("20:00:00")));
+    }
+
+    @Test
+    void 日跨ぎ枠は開始日の希望として翌日終了を返す() throws Exception {
+        Long overnight = slotRepository.saveAndFlush(ShiftSlotEntity.builder().scheduleId(scheduleAId)
+                .slotDate(TARGET_DATE).startTime(LocalTime.of(22, 0)).endTime(LocalTime.of(2, 0))
+                .endsNextDay(true).requiredCount(1).build()).getId();
+        setAuth(memberTeamAId);
+        mockMvc.perform(post("/api/v1/shifts/requests").contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(requestBody(scheduleAId, overnight, TARGET_DATE, "PREFERRED"))))
+                .andExpect(status().isCreated());
+        setAuth(adminOfTeamA());
+        mockMvc.perform(get("/api/v1/shifts/schedules/{id}/authoring-candidates", scheduleAId)
+                        .param("date", TARGET_DATE.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.candidates[*].slotPreferences[?(@.slotId == " + overnight + ")].endsNextDay")
+                        .value(org.hamcrest.Matchers.hasItem(true)));
+        mockMvc.perform(get("/api/v1/shifts/schedules/{id}/authoring-candidates", scheduleAId)
+                        .param("date", OTHER_DATE.toString()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.candidates[*].slotPreferences[*].slotId").isEmpty());
+    }
+
+    @Test
+    void 期間外と不正日付は候補を返さない() throws Exception {
+        setAuth(adminOfTeamA());
+        for (String date : List.of("2020-01-01", "2030-01-01", "2026-02-30")) {
+            mockMvc.perform(get("/api/v1/shifts/schedules/{id}/authoring-candidates", scheduleAId)
+                            .param("date", date))
+                    .andExpect(status().isBadRequest());
         }
     }
 

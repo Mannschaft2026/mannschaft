@@ -15,6 +15,10 @@ import java.util.List;
  */
 public interface MemberAvailabilityDefaultRepository extends JpaRepository<MemberAvailabilityDefaultEntity, Long> {
 
+    /** 作成者向けに、認可済みの現役候補の選択曜日だけを一括取得する。 */
+    List<MemberAvailabilityDefaultEntity> findByTeamIdAndDayOfWeekAndUserIdInOrderByStartTimeAscIdAsc(
+            Long teamId, Integer dayOfWeek, List<Long> userIds);
+
     /**
      * ユーザーとチームのデフォルト勤務可能時間を曜日順で取得する。
      */

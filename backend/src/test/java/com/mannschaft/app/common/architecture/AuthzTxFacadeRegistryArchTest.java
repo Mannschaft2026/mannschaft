@@ -228,6 +228,8 @@ class AuthzTxFacadeRegistryArchTest {
                 "listSlots", "createSlot", "bulkCreateSlots", "updateSlot", "deleteSlot", "patchSlotAssignments",
                 "moveSlotAssignment"); // moveSlotAssignment: CMP-261010-1432 枠間移動
         add(list, "W6a", SHIFT + "controller.ShiftPdfController", SHIFT + "service.ShiftPdfFacade", "exportPdf");
+        add(list, "1142", SHIFT + "controller.ShiftAuthoringCandidatesController",
+                SHIFT + "service.ShiftAuthoringCandidatesFacade", "getAuthoringCandidates");
         // 2155: CMP-260909-2155 労基法34条の休憩不足の警告（閲覧。充足サマリーと同じ認可の作り分け）
         add(list, "2155", SHIFT + "controller.ShiftBreakWarningController", SHIFT + "service.ShiftBreakWarningFacade",
                 "listBreakWarnings");
@@ -304,6 +306,8 @@ class AuthzTxFacadeRegistryArchTest {
                 method(REC + "service.RecruitmentParticipantService"),
                 method(REC + "service.RecruitmentTemplateService")));
         // scope 解決（readOnly・認可なし）に ShiftSlotService#resolveScheduleScope を使うため、それも tx 本体として固定する
+        map.put(SHIFT + "service.ShiftAuthoringCandidatesFacade", List.of(
+                cls(SHIFT + "service.ShiftAuthoringCandidatesService"), cls(SHIFT + "service.ShiftSlotService")));
         map.put(SHIFT + "service.ShiftBreakWarningFacade", List.of(
                 cls(SHIFT + "service.ShiftBreakWarningService"),
                 cls(SHIFT + "service.ShiftSlotService")));
@@ -400,6 +404,7 @@ class AuthzTxFacadeRegistryArchTest {
         Map<String, Long> byWave = ENTRIES.stream()
                 .collect(Collectors.groupingBy(Entry::wave, TreeMap::new, Collectors.counting()));
         assertThat(byWave).containsExactlyInAnyOrderEntriesOf(Map.ofEntries(
+                Map.entry("1142", 1L), // CMP-260909-1142: 作成候補の管理認可 Facade
                 Map.entry("1435", 2L), // CMP-261217-1435: チーム・組織の募集一覧 2（下書きの閲覧範囲を Facade で判定）
                 Map.entry("1436", 6L), // CMP-261217-1436: 募集の作成 2・テンプレートの作成 2・テンプレートからの作成 2
                 Map.entry("2114", 5L),
@@ -419,8 +424,8 @@ class AuthzTxFacadeRegistryArchTest {
                 Map.entry("W7", 4L),
                 Map.entry("W8", 31L),
                 Map.entry("CMP1559", 1L))); // CMP1559: summary認可/TX分離で +1 / 2114: CMP-261125-2114 勤務制約 Facade の 5 メソッド / 2259: CMP-261204-2259 シフト希望の管理者入力 1 メソッド / CMP2152: シフト予算の締め期間 α / W6a: CMP-261010-1432 枠間移動で +1 / W8: CMP-261105-1507 chat
-        assertThat(ENTRIES).hasSize(127); // 1435: CMP-261217-1435 の +2。 1436: CMP-261217-1436 の +6。main の117件に CMP-261004-1817 の募集詳細・試算を追加（+2）。CMP-261230-0000 承諾型招待の発行の +1。掲示板移行を +1。チャット作成・個人設定・既読・リアクション・ブックマーク追加を +7。CMP1559 の +1。main の 105 に CMP-261203-1211（アーカイブ解除・影響件数照会）の +2。main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
-        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(127);
+        assertThat(ENTRIES).hasSize(128); // 1142: 作成候補の管理認可 Facade を +1。 1435: CMP-261217-1435 の +2。 1436: CMP-261217-1436 の +6。main の117件に CMP-261004-1817 の募集詳細・試算を追加（+2）。CMP-261230-0000 承諾型招待の発行の +1。掲示板移行を +1。チャット作成・個人設定・既読・リアクション・ブックマーク追加を +7。CMP1559 の +1。main の 105 に CMP-261203-1211（アーカイブ解除・影響件数照会）の +2。main の 99 に CMP2152 α の +6。 2155: CMP-260909-2155 休憩不足の警告で +1 / 2259: CMP-261204-2259 管理者入力で +1
+        assertThat(ENTRIES.stream().map(Entry::key).distinct().count()).as("登録表に重複が無い").isEqualTo(128);
         assertThat(ENTRIES.stream().map(Entry::facade).collect(Collectors.toSet()))
                 .as("登録表の Facade と tx 本体の表の Facade が一致する").isEqualTo(TX_BODIES.keySet());
     }

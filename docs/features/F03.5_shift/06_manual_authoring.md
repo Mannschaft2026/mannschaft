@@ -157,13 +157,26 @@
 
 ## 11.3 割当支援 API（本設計の中心）
 
-### 11.3.1 エンドポイント
+### 候補表示の使い方（CMP-260909-1142）
+
+1. チームのシフト表からシフトボードを開き、「勤務候補」で日付を選ぶ。
+2. 候補者ごとに、枠の時刻と希望、日単位の希望、曜日別の既定時間を確認する。枠を指定した希望はその枠に表示され、日単位の希望や備考も同じ候補に表示される。翌日に終わる枠は開始日側で確認できる。
+3. 枠の一部の時間に入れる人を割り当てる場合は、枠を分割する。たとえば 18:00–22:00 の枠で 20:00 から入れる人には、18:00–20:00 と 20:00–22:00 に分けて後半を割り当てる。
+
+#### 候補表示 API
+
+`GET /api/v1/shifts/schedules/{scheduleId}/authoring-candidates?date=YYYY-MM-DD` は、選択日と対象チームの現役メンバーの `candidates[]` を返す。各候補は `userId`、`displayName`、`slotPreferences[]`、`dayPreference`、`defaultAvailability` を持つ。枠指定希望には `slotId`、希望強度、備考、枠の開始・終了時刻、翌日終了フラグを返す。日単位の希望と曜日既定は未登録の場合に `null` を返す。候補表示は読み取り専用で、集計・充足タイムライン・人件費は下記の作成支援ビューの範囲に属する。
+
+対象シフト表からサーバーがチームを解決する。在籍中の ADMIN と `MANAGE_SHIFTS` を持つ在籍中の DEPUTY_ADMIN に許可する。チーム権限のない SYSTEM_ADMIN は部外者として扱う。不可視のシフト表は不在と同じ 404、存在を閲覧できる利用者が管理権限を持たない場合は 403 を返す。日付はシフト表の期間内に限る。
+
+### 11.3.1 作成支援ビューのエンドポイント（設計案）
+
 
 ```
 GET /api/v1/shifts/schedules/{scheduleId}/authoring-view?date=YYYY-MM-DD
 ```
 
-- 権限: チーム **ADMIN / DEPUTY_ADMIN** 限定（＋ `SYSTEM_ADMIN`）。**一般 MEMBER は 403**。SUPPORTER は参照系も不可。
+- 権限: 候補表示 API と同じ現行の管理権限・存在秘匿を前提とする。人件費の開示は §12 の仕様と現行の時給閲覧権限に従う。
 - スコープ: `scheduleId` → `teamId` を**エンティティ経由で解決**して認可する（クライアント指定の `teamId` を信じない）。
 
 ### 11.3.2 レスポンス構造
@@ -488,11 +501,9 @@ ALTER TABLE shift_requests
 
 3 つ目の正本を作ることは `docs/architecture/domain_db_design_principles.md`（正本を 1 つに保つ）に反する。旧 `06_request_time_window.md` の DDL 章（`shift_requests` への時刻 2 列追加）は**破棄**する。
 
-### 11.5.4 曜日既定のハードコード解除（射程内）
+### 11.5.4 曜日既定の時刻入力
 
-**実測**: `frontend/app/pages/my/shift-availability.vue:85-86` が `startTime: '00:00'` / `endTime: '23:59'` を**ハードコードして送っている**（曜日ごとの希望強度しか UI で入力できない）。
-
-これを実入力へ置き換える。**1 ファイルの修正で `candidates[].defaultAvailability` の質が跳ね上がり、費用対効果が最大**である。
+「マイシフト希望設定」で曜日ごとに開始・終了時刻と希望強度を入力できる。終日を選んだ場合は `00:00`–`23:59` を保存する。作成時の候補表示は、選択した日の曜日に対応する保存済みの設定を読む。
 
 ---
 
@@ -528,7 +539,7 @@ ALTER TABLE shift_requests
 | B2 | FE「停止中」表示 |
 | C1 | `copies` ＋ 複数時間帯 |
 | C2 | `replicate` |
-| C3 | `authoring-view` |
+| C3 | 作成支援ビュー（候補の希望・時間帯を先行。勤務集計・充足タイムライン・人件費は後続） |
 | D1 | 時給設定 UI |
 | D2 | 見積り `cost` |
 | D3 | 目安（`shift_labor_cost_targets`） |
@@ -618,14 +629,14 @@ ALTER TABLE shift_requests
 
 | ID | 種別 | 受け入れ条件 |
 |---|---|---|
-| AC-4-01 | [IT] | チーム非メンバーの `authoring-view` 取得が **403** |
-| AC-4-02 | [IT] | 他チームの `scheduleId` を指定した `authoring-view` 取得が **403** |
+| AC-4-01 | [IT] | チーム非メンバーの候補取得が不在と同じ **404** |
+| AC-4-02 | [IT] | 他チームの `scheduleId` を指定した候補取得が不在と同じ **404** |
 | AC-4-03 | [IT] | `replicate` の `sourceSlotIds` に他チームの `slotId` を 1 件混ぜると **403** となり、**1 件も作成されない** |
-| AC-4-04 | [IT] | SUPPORTER の `authoring-view` 取得が **403** |
+| AC-4-04 | [IT] | SUPPORTER の候補取得は閲覧できるシフト表で **403**、不可視の場合は **404** |
 | AC-4-05 | [IT] | SUPPORTER の `replicate` 実行が **403** |
-| AC-4-06 | [IT] | 一般 MEMBER の `authoring-view` 取得が **403**（＝他人の時給へ構造的に到達不能） |
-| AC-4-07 | [IT] | DEPUTY_ADMIN（`MANAGE_SHIFTS`）の `authoring-view` 取得が **200** |
-| AC-4-08 | [IT] | SYSTEM_ADMIN が全チームの `authoring-view` を **200** で取得できる |
+| AC-4-06 | [IT] | 一般 MEMBER の候補取得は閲覧できるシフト表で **403**、不可視の場合は **404** |
+| AC-4-07 | [IT] | 在籍 DEPUTY_ADMIN（`MANAGE_SHIFTS`）の候補取得が **200** |
+| AC-4-08 | [IT] | チームロールのない SYSTEM_ADMIN の候補取得が不在と同じ **404** |
 | AC-4-09 | [IT] | `GET /shifts/my/work-summary` が**自分の分のみ**を返し、**他人の `userId` を指定する経路が存在しない** |
 | AC-4-10 | [IT] | チーム ADMIN が**他チーム**の月次実績を取得しようとすると **403** |
 | AC-4-11 | [IT] | 一般 MEMBER が `labor-cost-targets` の作成を試みると **403** となり、**DB の行が増えない** |
@@ -674,7 +685,7 @@ ALTER TABLE shift_requests
 | AC-8-01 | [IT] | 同一日・**異なる `slotId`** への希望が 2 件とも成功する（CMP-260909-1143 の是正） |
 | AC-8-02 | [IT] | **同一 `slotId`** への 2 件目の希望が **409** になる |
 | AC-8-03 | [IT] | `slotId = null`（日単位）の希望は同一日に **1 件まで**で、2 件目が 409 になる |
-| AC-8-04 | [IT] | 同一日に枠 A（`PREFERRED`）・枠 B（`STRONG_REST`）の希望があるとき、`authoring-view` の `candidates[].slotPreferences[]` が **2 要素**になり、各 `slotId` に対応する `preference` が正しく返る（日付キーで潰れない） |
+| AC-8-04 | [IT] | 同一日に枠 A（`PREFERRED`）・枠 B（`STRONG_REST`）の希望があるとき、`authoring-candidates` の `candidates[].slotPreferences[]` が **2 要素**になり、各 `slotId` に対応する `preference` が正しく返る（日付キーで潰れない） |
 | AC-8-05 | [IT] | 希望提出で**他 schedule 配下の `slotId`** を指定すると **403** になり、行が増えない（§11.5.1.1-1） |
 | AC-8-06 | [IT] | 希望提出で `slotId` と `slotDate` が食い違うと **400** になる（§11.5.1.1-2）。存在しない `slotId` は **403**（§11.5.1.1-3） |
 | AC-8-07 | [IT] | 同一 `(scheduleId, userId, slotId)` への希望を**同時に 2 リクエスト**投げると、**必ず一方だけが成功し他方が 409** になる（DB の UNIQUE 制約由来。§11.5.1.2。制約違反を握りつぶして 500 にしない） |

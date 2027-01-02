@@ -661,6 +661,18 @@
         "periodExpired": "It cannot be unarchived because more than 7 days have passed since the period ended.",
         "neverPublished": "It cannot be unarchived because it was never published."
       }
+    },
+    "authoring": {
+      "title": "Work candidates",
+      "date": "Date",
+      "slots": "Slot preferences",
+      "day": "Day preference",
+      "default": "Weekly default",
+      "unset": "Not set",
+      "allDay": "All day",
+      "nextDay": "Ends next day",
+      "empty": "No candidates",
+      "guide": "Split a slot to assign someone for part of its hours. These preferences do not guarantee availability for the entire slot."
     }
   },
   "my_shift_guide": {
