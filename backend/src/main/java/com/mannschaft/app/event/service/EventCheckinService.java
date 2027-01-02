@@ -61,7 +61,7 @@ public class EventCheckinService {
      *
      * <p>認可: URL に eventId を持たない QR スキャン API のため、QR トークンからチケットを解決した
      * 直後に得られる {@code ticket.getEventId()} を信頼できる帰属源として、当該イベントスコープの
-     * ADMIN/DEPUTY_ADMIN（SYSTEM_ADMIN 含む）であることを検証する（スタッフ操作のなりすまし・
+     * ADMIN/DEPUTY_ADMIN であることを検証する（スタッフ操作のなりすまし・
      * 無関係な認証ユーザーによる不正チェックイン記録を防止）。</p>
      *
      * @param staffUserId スタッフユーザーID
