@@ -14,7 +14,7 @@ import {
 /**
  * F09.16 居住実態管理・見守り E2E テスト
  *
- * テストID: RS-001〜RS-021
+ * テストID: RS-001〜RS-025
  *
  * 方針:
  * - API モックを使用してバックエンドへの依存を排除（page.route() を使用）
@@ -160,11 +160,7 @@ test.describe('RS: F09.16 居住実態管理・見守り', () => {
       await setupLayoutMocks(page, ADMIN_USER)
       await setupResidenceStatusMocks(page, ORG_ID, {
         reviews: [
-          buildAnnualReview({
-            targetYear: 2026,
-            title: '2026年度 居住実態調査',
-            status: 'OPEN',
-          }),
+          buildAnnualReview({ reviewYear: 2026, deadlineAt: '2026-06-30T23:59:59+09:00' }),
         ],
       })
 
@@ -175,7 +171,10 @@ test.describe('RS: F09.16 居住実態管理・見守り', () => {
       await page.getByText('年次更新').first().click()
 
       // 一覧データが表示される
-      await expect(page.getByText('2026年度 居住実態調査')).toBeVisible({ timeout: 10_000 })
+      const row = page.getByRole('row').filter({ hasText: '2026/06/30' })
+      await expect(row.getByRole('cell', { name: '2026', exact: true })).toBeVisible({ timeout: 10_000 })
+      await expect(row.getByText('受付中')).toBeVisible()
+      await expect(row.getByRole('button', { name: 'クローズ' })).toBeEnabled()
     })
 
     // ------------------------------------------------------------------------
@@ -197,6 +196,84 @@ test.describe('RS: F09.16 居住実態管理・見守り', () => {
 
       // ダイアログが開く（タイトル・締切日フィールドが表示される）
       await expect(page.getByText('年次更新を新規作成')).toBeVisible({ timeout: 10_000 })
+    })
+
+    // ------------------------------------------------------------------------
+    // RS-024: 年次更新タブ — 作成は BE の項目名で送る
+    // ------------------------------------------------------------------------
+    test('RS-024: 年次更新を作成すると reviewYear と deadlineAt を送る', async ({ page }) => {
+      await setupAuth(page, ADMIN_USER)
+      await setupLayoutMocks(page, ADMIN_USER)
+      await setupResidenceStatusMocks(page, ORG_ID)
+
+      await page.goto(`/organizations/${ORG_ID}/residence-status/dashboard`)
+      await waitForHydration(page)
+      await page.getByText('年次更新').first().click()
+      await page.getByRole('button', { name: '新規作成' }).click()
+
+      const dialog = page.getByRole('dialog')
+      await dialog.locator('input[type="number"]').fill('2099')
+      await dialog.locator('input[type="date"]').fill('2099-06-30')
+      const request = page.waitForRequest(
+        r => r.method() === 'POST' && r.url().endsWith('/residence-status/annual-reviews'),
+      )
+      await dialog.getByRole('button', { name: '作成' }).click()
+
+      const body = (await request).postDataJSON() as Record<string, unknown>
+      expect(Object.keys(body).sort()).toEqual(['deadlineAt', 'reviewYear'])
+      expect(body.reviewYear).toBe(2099)
+      expect(body.deadlineAt).toMatch(/^2099-06-30T23:59:59[+-]\d{2}:\d{2}$/)
+      await expect(dialog).toBeHidden()
+    })
+
+    // ------------------------------------------------------------------------
+    // RS-025: 年次更新タブ — 受付中の回を締め切る
+    // ------------------------------------------------------------------------
+    test('RS-025: 受付中の年次更新を締め切れる', async ({ page }) => {
+      await setupAuth(page, ADMIN_USER)
+      await setupLayoutMocks(page, ADMIN_USER)
+      await setupResidenceStatusMocks(page, ORG_ID, { reviews: [buildAnnualReview()] })
+
+      await page.goto(`/organizations/${ORG_ID}/residence-status/dashboard`)
+      await waitForHydration(page)
+      await page.getByText('年次更新').first().click()
+
+      const request = page.waitForRequest(
+        r => r.method() === 'POST' && r.url().endsWith('/annual-reviews/review-uuid-001/close'),
+      )
+      await page.getByRole('row').getByRole('button', { name: 'クローズ' }).click()
+      await request
+    })
+
+    // ------------------------------------------------------------------------
+    // RS-023: 年次更新タブ — 作成失敗を画面に出し、入力を残す
+    // ------------------------------------------------------------------------
+    test('RS-023: 作成に失敗すると理由が表示され、ダイアログが残る', async ({ page }) => {
+      await setupAuth(page, ADMIN_USER)
+      await setupLayoutMocks(page, ADMIN_USER)
+      await setupResidenceStatusMocks(page, ORG_ID)
+      await page.route(`**/api/v1/organizations/${ORG_ID}/residence-status/annual-reviews`, async (route) => {
+        if (route.request().method() === 'POST') {
+          await route.fulfill({
+            status: 409,
+            json: { error: { code: 'RESIDENCE_STATUS_003', message: '同じ年度のキャンペーンが既に存在します' } },
+          })
+        } else {
+          await route.fallback()
+        }
+      })
+
+      await page.goto(`/organizations/${ORG_ID}/residence-status/dashboard`)
+      await waitForHydration(page)
+      await page.getByText('年次更新').first().click()
+      await page.getByRole('button', { name: '新規作成' }).click()
+
+      const dialog = page.getByRole('dialog')
+      await dialog.locator('input[type="date"]').fill('2099-06-30')
+      await dialog.getByRole('button', { name: '作成' }).click()
+
+      await expect(page.getByText('同じ年度のキャンペーンが既に存在します')).toBeVisible({ timeout: 10_000 })
+      await expect(dialog.locator('input[type="date"]')).toHaveValue('2099-06-30')
     })
   })
 
