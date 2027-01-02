@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { formatNumericLocalDate } from '~/utils/localDate'
 import { parseApiError } from '~/utils/apiError'
-import { normalizeProjectDetail, toProgressPercent, toProjectEditForm } from '~/utils/projectDetail'
+import { applyProjectEdit, normalizeProjectDetail, toProgressPercent, toProjectEditForm } from '~/utils/projectDetail'
 import type {
   ProjectDetailView,
   UpdateProjectRequest,
@@ -76,6 +76,7 @@ function openEdit() {
 async function saveProject(form: UpdateProjectRequest) {
   try {
     await projectApi.updateOrgProject(orgSlug, projectId, form)
+    if (project.value) project.value = applyProjectEdit(project.value, form)
     showEditDialog.value = false
     await load()
   } catch {

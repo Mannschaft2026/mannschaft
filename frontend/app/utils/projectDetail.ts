@@ -54,14 +54,33 @@ export function normalizeProjectDetail(detail: ProjectDetailResponse): ProjectDe
 
 /**
  * 編集欄の初期値。更新 API（PUT）はここに挙げた項目を全て置き換えるので、今の値を漏れなく入れる（CMP-261231-1514）。
+ * 未設定の項目は undefined（送らない）にする。BE では未設定のまま残り、空文字や既定の色に変わらない。
  * 公開範囲と状態は編集欄に無い。送らなければ BE が今の値を保つので、含めない。
  */
 export function toProjectEditForm(project: ProjectDetailView): UpdateProjectRequest {
   return {
     title: project.title,
-    description: project.description ?? '',
-    emoji: project.emoji ?? '',
-    color: project.color ?? '#3B82F6',
-    dueDate: project.dueDate ?? '',
+    description: project.description ?? undefined,
+    emoji: project.emoji ?? undefined,
+    color: project.color ?? undefined,
+    dueDate: project.dueDate ?? undefined,
+  }
+}
+
+/**
+ * 保存できた内容を、画面が持つプロジェクトへ反映する。
+ * 直後の読み直しに失敗しても、次の編集が古い値から始まって保存済みの値を巻き戻さないようにする。
+ */
+export function applyProjectEdit(project: ProjectDetailView, saved: UpdateProjectRequest): ProjectDetailView {
+  const dueDate = saved.dueDate || null
+  return {
+    ...project,
+    title: saved.title ?? project.title,
+    description: saved.description ?? null,
+    emoji: saved.emoji ?? null,
+    color: saved.color ?? null,
+    dueDate,
+    // 残り日数は BE が計算する。期限が変わったら、読み直すまで不明とする
+    daysRemaining: dueDate === project.dueDate ? project.daysRemaining : null,
   }
 }
