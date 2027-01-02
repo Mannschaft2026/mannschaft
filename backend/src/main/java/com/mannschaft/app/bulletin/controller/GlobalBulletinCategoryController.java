@@ -6,6 +6,7 @@ import com.mannschaft.app.bulletin.dto.DeleteCategoryResponse;
 import com.mannschaft.app.bulletin.dto.GlobalCreateCategoryRequest;
 import com.mannschaft.app.bulletin.dto.UpdateCategoryRequest;
 import com.mannschaft.app.bulletin.service.BulletinCategoryService;
+import com.mannschaft.app.bulletin.service.BulletinCategoryWriteFacade;
 import com.mannschaft.app.bulletin.service.BulletinScopeIdResolver;
 import com.mannschaft.app.bulletin.service.BulletinTournamentScopeAccessGuard;
 import com.mannschaft.app.common.ApiResponse;
@@ -60,6 +61,7 @@ import java.util.UUID;
 public class GlobalBulletinCategoryController {
 
     private final BulletinCategoryService categoryService;
+    private final BulletinCategoryWriteFacade categoryWrites;
     private final BulletinScopeIdResolver scopeIdResolver;
     private final BulletinTournamentScopeAccessGuard tournamentScopeAccessGuard;
 
@@ -118,7 +120,7 @@ public class GlobalBulletinCategoryController {
         ScopeType type = parseScopeType(request.getScopeType());
         Long currentUserId = SecurityUtils.getCurrentUserId();
         Long scopeId = request.getScopeId() != null ? request.getScopeId() : 0L;
-        CategoryResponse response = categoryService.createCategoryGlobal(
+        CategoryResponse response = categoryWrites.createCategoryGlobal(
                 type, scopeId, request.getScopeVillageId(), currentUserId, request.toCreateCategoryRequest());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -140,7 +142,7 @@ public class GlobalBulletinCategoryController {
             @PathVariable Long categoryId,
             @Valid @RequestBody UpdateCategoryRequest request) {
         CategoryResponse response =
-                categoryService.updateCategoryGlobal(categoryId, SecurityUtils.getCurrentUserId(), request);
+                categoryWrites.updateCategoryGlobal(categoryId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -159,7 +161,7 @@ public class GlobalBulletinCategoryController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200", description = "削除成功")
     public ResponseEntity<ApiResponse<DeleteCategoryResponse>> deleteCategory(@PathVariable Long categoryId) {
         DeleteCategoryResponse response =
-                categoryService.deleteCategoryGlobal(categoryId, SecurityUtils.getCurrentUserId());
+                categoryWrites.deleteCategoryGlobal(categoryId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 

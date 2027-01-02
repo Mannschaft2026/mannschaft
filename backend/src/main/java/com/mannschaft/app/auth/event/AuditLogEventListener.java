@@ -6,6 +6,8 @@ import com.mannschaft.app.admin.event.MaintenanceModeChangedEvent;
 import com.mannschaft.app.admin.event.MaintenanceScheduledEvent;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.bulletin.ScopeType;
+import com.mannschaft.app.bulletin.event.BulletinReplyRemovedByModeratorEvent;
 import com.mannschaft.app.circulation.event.CirculationExportGeneratedEvent;
 import com.mannschaft.app.circulation.event.CirculationExportRequestedEvent;
 import com.mannschaft.app.common.SecurityUtils;
@@ -56,6 +58,21 @@ public class AuditLogEventListener {
                 event.scopeType() == RecruitmentScopeType.ORGANIZATION ? event.scopeId() : null,
                 null, null, null, metadata,
                 LocalDateTime.ofInstant(event.createdAt(), UserZoneLocalDateTimeParser.SERVER_ZONE));
+    }
+
+    /** 他者の返信削除が確定した後、監査証跡を既存の中央監査へ投影する。 */
+    @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.ALWAYS,
+            reason = "確定した他者返信の削除は掲示板の稼働状態にかかわらず監査証跡に残す")
+    @Async("event-pool")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void handleBulletinReplyRemovedByModerator(BulletinReplyRemovedByModeratorEvent event) {
+        auditLogService.recordSync(AuditEventType.BULLETIN_REPLY_DELETED.name(),
+                event.actorUserId(), event.ownerUserId(),
+                event.scopeType() == ScopeType.TEAM ? event.scopeId() : null,
+                event.scopeType() == ScopeType.ORGANIZATION ? event.scopeId() : null,
+                null, null, null,
+                BulletinReplyRemovedByModeratorEvent.auditMetadata(
+                        event.scopeType(), event.scopeId(), event.replyId(), event.ownerUserId()));
     }
 
     // ─────────────────────────────────────────────

@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ref } from 'vue'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { useRecruitmentCreateAccess } from './useRecruitmentCreateAccess'
+import { RECRUITMENT_MANAGE_PERSONAS, RECRUITMENT_STALE_ADMIN } from '../../tests/fixtures/recruitmentManagePersonas'
 
 /**
  * 募集作成権限の判定（CMP-261005-2105 ⑧）。AC-8 / AC-9 / AC-10 / AC-24。
@@ -110,4 +111,43 @@ describe('useRecruitmentCreateAccess（CMP-261005-2105 ⑧）', () => {
       expect(access.state.value).toBe('denied')
     })
   }
+})
+
+/**
+ * CMP-261217-1436: 判定は BE の募集管理の門と同じ値（me/permissions の canManageRecruitments）を使う。
+ * 権限の一覧に MANAGE_RECRUITMENTS があっても、門が通さない人（在籍を失ってロールだけ残る ADMIN）は許可しない。
+ * 返さない旧 BE だけ MANAGE_RECRUITMENTS の保有で代用する（上の AC-8 のとおり）。
+ */
+describe('useRecruitmentCreateAccess: BE の門の値（CMP-261217-1436）', () => {
+  const cases = [...RECRUITMENT_MANAGE_PERSONAS, RECRUITMENT_STALE_ADMIN]
+  for (const scope of ['team', 'organization'] as const) {
+    for (const persona of cases) {
+      it(`${scope}: ${persona.label} は ${persona.manage ? 'allowed' : 'denied'}`, async () => {
+        api.mockResolvedValueOnce({ data: persona.permissions })
+        const access = useRecruitmentCreateAccess(scope, ref('a'))
+        await access.reload()
+        expect(access.state.value).toBe(persona.manage ? 'allowed' : 'denied')
+        expect(access.access.canManageRecruitments.value).toBe(persona.manage)
+      })
+    }
+  }
+
+  it('A（管理可）から B へ遷移した瞬間に A の値を捨て、B の取得前は不可', async () => {
+    const slug = ref('a')
+    api.mockResolvedValueOnce({ data: RECRUITMENT_MANAGE_PERSONAS[0]!.permissions })
+    const access = useRecruitmentCreateAccess('team', slug)
+    await access.reload()
+    expect(access.access.canManageRecruitments.value).toBe(true)
+    api.mockReturnValueOnce(new Promise(() => {}))
+    slug.value = 'b'
+    expect(access.access.canManageRecruitments.value).toBe(false)
+  })
+
+  it('取得失敗は不可（error）', async () => {
+    api.mockRejectedValueOnce(new Error('boom'))
+    const access = useRecruitmentCreateAccess('team', ref('a'))
+    await access.reload()
+    expect(access.state.value).toBe('error')
+    expect(access.access.canManageRecruitments.value).toBe(false)
+  })
 })

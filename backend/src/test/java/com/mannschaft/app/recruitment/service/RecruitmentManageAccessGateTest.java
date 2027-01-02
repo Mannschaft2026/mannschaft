@@ -119,6 +119,21 @@ class RecruitmentManageAccessGateTest {
     }
 
     @Test
+    @DisplayName("CMP-261217-1435: 自分の下書きを見るだけの在籍は、SYSTEM_ADMIN の免除なしの読み取り在籍（SUPPORTER を含み親チーム上限つき）。PERSONAL・null は偽")
+    void 自分の下書きを見る在籍() {
+        org.mockito.BDDMockito.given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(USER_ID, TEAM_ID, "TEAM"))
+                .willReturn(true);
+        org.mockito.BDDMockito.given(scopeContentAccessGate.canAccessScopeContentWithoutExemption(USER_ID, ORG_ID,
+                "ORGANIZATION")).willReturn(false);
+
+        assertThat(gate.isInScopeForOwnDraft(USER_ID, RecruitmentScopeType.TEAM, TEAM_ID)).isTrue();
+        assertThat(gate.isInScopeForOwnDraft(USER_ID, RecruitmentScopeType.ORGANIZATION, ORG_ID)).isFalse();
+        assertThat(gate.isInScopeForOwnDraft(USER_ID, RecruitmentScopeType.PERSONAL, USER_ID)).isFalse();
+        assertThat(gate.isInScopeForOwnDraft(null, RecruitmentScopeType.TEAM, TEAM_ID)).isFalse();
+        verify(accessControlService, never()).isSystemAdmin(anyLong());
+    }
+
+    @Test
     @DisplayName("AC-16: 門はクラスにもメソッドにも @Transactional を持たない（D-3T: tx の外で判定する）")
     void トランザクションを持たない() {
         assertThat(RecruitmentManageAccessGate.class.isAnnotationPresent(Transactional.class)).isFalse();

@@ -408,10 +408,11 @@ test('ロール横断: 部外者・SYSTEM_ADMIN・未ログイン・一般メン
         削除: await apiAs(actor, 'DELETE', `/api/v1/gallery/photos/${id}`),
       }
       table.push(`${scope} ${role}: ${Object.entries(calls).map(([k, v]) => `${k}=${v.status}`).join(' ')}`)
+      // 見られる一般メンバーの権限不足は 403、アルバムを見られない人は不在と同じ 404、未認証は 401
       for (const [name, call] of Object.entries(calls)) {
         const memberRead = role === '一般メンバー' && ['一覧', '単体DL', 'ZIP'].includes(name)
-        if (memberRead) expect(call.status, `${role} ${name}`).toBe(200)
-        else expect(actor ? [403, 404] : [401], `${scope} ${role} ${name} ${JSON.stringify(call.body)}`).toContain(call.status)
+        const refused = !actor ? 401 : role === '一般メンバー' ? 403 : 404
+        expect(call.status, `${scope} ${role} ${name} ${JSON.stringify(call.body)}`).toBe(memberRead ? 200 : refused)
       }
     }
     expect(photoRow(id)).not.toBeNull()
@@ -421,21 +422,21 @@ test('ロール横断: 部外者・SYSTEM_ADMIN・未ログイン・一般メン
   test.info().annotations.push({ type: 'matrix', description: table.join(' / ') })
 })
 
-// 本戦役の範囲外。直さず、現状を記録するだけ（合否にしない）
-test('実測のみ: 「管理者のみ」アルバムを一般メンバーが ID 直指定で取れるか', async () => {
+test('「管理者のみ」アルバム: 一般メンバーの一覧に出ず、ID 直指定の4つの読み取りはすべて 404', async () => {
   const album = await teamAlbum('管理者のみ', { visibility: 'ADMIN_ONLY' })
   const file = await upload(w.admin, album.id, 'PHOTO', 'image/jpeg', jpg)
   const [id] = uploadedIds((await register(w.admin, album.id, [item(file)])).body) as [number]
   const albums = await apiAs(w.member, 'GET', `/api/v1/gallery/albums?teamId=${w.team.numericId}&size=100`)
-  const listed = albums.body.data.some((a: { id: number }) => a.id === album.id)
-  const single = await apiAs(w.member, 'GET', `/api/v1/gallery/albums/${album.id}`)
-  const photos = await apiAs(w.member, 'GET', `/api/v1/gallery/albums/${album.id}/photos`)
-  const download = await apiAs(w.member, 'GET', `/api/v1/gallery/photos/${id}/download`)
-  const zip = await apiAs(w.member, 'GET', `/api/v1/gallery/albums/${album.id}/download`)
-  const bytes = download.status === 200 ? sha(await fetchBytes(download.body.data.downloadUrl)) === sha(jpg) : false
-  test.info().annotations.push({
-    type: 'admin-only',
-    description: `一覧に出る=${listed} アルバム単体=${single.status} 写真一覧=${photos.status}(件数${photos.body?.data?.length ?? '-'}) `
-      + `単体DL=${download.status}(原本一致=${bytes}) ZIP=${zip.status}(件数${zip.body?.data?.photoCount ?? '-'})`,
-  })
+  expect(albums.status).toBe(200)
+  expect(albums.body.data.map((a: { id: number }) => a.id)).not.toContain(album.id)
+  const reads = {
+    アルバム単体: `/api/v1/gallery/albums/${album.id}`,
+    写真一覧: `/api/v1/gallery/albums/${album.id}/photos`,
+    単体DL: `/api/v1/gallery/photos/${id}/download`,
+    ZIP: `/api/v1/gallery/albums/${album.id}/download`,
+  }
+  for (const [name, path] of Object.entries(reads)) {
+    const result = await apiAs(w.member, 'GET', path)
+    expect(result.status, `${name} ${JSON.stringify(result.body)}`).toBe(404)
+  }
 })

@@ -44,6 +44,7 @@ class PhotoAlbumVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
     private Long memberUserId;
     private Long nonMemberUserId;
     private Long adminUserId;
+    private Long deputyUserId;
     private Long sysAdminUserId;
     private Long teamId;
     private Long orgId;
@@ -53,6 +54,7 @@ class PhotoAlbumVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
         // 冪等化: insertRoleIfAbsent 参照（存在確認してから INSERT。INSERT IGNORE は使用禁止）
         insertRoleIfAbsent("SYSTEM_ADMIN", "システム管理者", 1, true);
         insertRoleIfAbsent("ADMIN", "管理者", 2, false);
+        insertRoleIfAbsent("DEPUTY_ADMIN", "副管理者", 3, false);
         insertRoleIfAbsent("MEMBER", "メンバー", 4, false);
         em.flush();
 
@@ -68,6 +70,8 @@ class PhotoAlbumVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
         adminUserId   = insertUser("pa.admin@example.com",     "佐藤", "次郎");
         sysAdminUserId = insertUser("pa.sysadmin@example.com", "管理", "者");
 
+        deputyUserId  = insertUser("pa.deputy@example.com",    "田中", "三郎");
+
         orgId  = insertOrganization("PA結合 組織");
         teamId = insertTeam("PA結合 チーム");
         insertTeamOrgMembership(teamId, orgId);
@@ -79,6 +83,8 @@ class PhotoAlbumVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
         // F00.5 以降: memberships テーブルにも挿入（MembershipBatchQueryService が参照する）
         insertMembership(memberUserId, "TEAM", teamId, "MEMBER");
         insertMembership(adminUserId,  "TEAM", teamId, "MEMBER");
+        insertMembership(deputyUserId, "TEAM", teamId, "MEMBER");
+        MembershipTestHelper.insertUserRole(em, deputyUserId, "DEPUTY_ADMIN", teamId, null);
 
         em.flush();
         em.clear();
@@ -230,11 +236,11 @@ class PhotoAlbumVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
     }
 
     // =========================================================================
-    // ADMIN_ONLY シナリオ（ADMINS_ONLY に正規化）
+    // ADMIN_ONLY シナリオ（管理者と副管理者。CMP-261230-0622）
     // =========================================================================
 
     @Test
-    @DisplayName("ADMIN_ONLY + TEAM スコープ — 非管理者は閲覧不可、管理者は可視")
+    @DisplayName("ADMIN_ONLY + TEAM スコープ — 一般メンバーは閲覧不可、管理者・副管理者は可視")
     void admins_only_album_non_admin_cannot_view() {
         Long albumId = insertPhotoAlbum(
                 "pa-admin-only", adminUserId, "ADMIN_ONLY", teamId, null);
@@ -247,8 +253,9 @@ class PhotoAlbumVisibilityResolverIntegrationTest extends AbstractMySqlIntegrati
         assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, nonMemberUserId)).isFalse();
         // 匿名不可視
         assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, null)).isFalse();
-        // ADMIN ロール所持者は可視
+        // ADMIN・DEPUTY_ADMIN ロール所持者は可視
         assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, adminUserId)).isTrue();
+        assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, deputyUserId)).isTrue();
         // docs/security/03 §3.6: 所属の無い SYSTEM_ADMIN は非所属と同じで不可視（高速パスは戦役 Z-A PR4 で撤去）
         assertThat(checker.canView(ReferenceType.PHOTO_ALBUM, albumId, sysAdminUserId)).isFalse();
     }

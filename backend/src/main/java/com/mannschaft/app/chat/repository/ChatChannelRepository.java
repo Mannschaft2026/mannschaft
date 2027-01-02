@@ -12,7 +12,18 @@ import java.util.UUID;
 /**
  * チャットチャンネルリポジトリ。
  */
-public interface ChatChannelRepository extends JpaRepository<ChatChannelEntity, Long> {
+public interface ChatChannelRepository extends JpaRepository<ChatChannelEntity, Long>, ChatUnreadWriteRepository {
+
+    /** JPAキャッシュによらず、採番・参加・既読を同じ行で直列化する。 */
+    @Query(value = "SELECT unread_sequence FROM chat_channels WHERE id = :id AND deleted_at IS NULL FOR UPDATE",
+            nativeQuery = true)
+    Long lockUnreadSequence(@Param("id") Long id);
+
+    /** ロック下で得た現在値だけを更新し、他のチャンネル設定へ触れない。 */
+    @org.springframework.data.jpa.repository.Modifying
+    @Query(value = "UPDATE chat_channels SET unread_sequence = :sequence WHERE id = :id", nativeQuery = true)
+    int updateUnreadSequence(@Param("id") Long id, @Param("sequence") long sequence);
+
 
     /**
      * チームのチャンネル一覧を取得する（アーカイブ除外）。

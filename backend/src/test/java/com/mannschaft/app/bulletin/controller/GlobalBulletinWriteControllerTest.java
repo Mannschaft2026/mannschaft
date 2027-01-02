@@ -12,7 +12,7 @@ import com.mannschaft.app.bulletin.dto.ReplyResponse;
 import com.mannschaft.app.bulletin.dto.UpdateCategoryRequest;
 import com.mannschaft.app.bulletin.dto.UpdateReplyRequest;
 import com.mannschaft.app.bulletin.service.BulletinTournamentScopeAccessGuard;
-import com.mannschaft.app.bulletin.service.BulletinCategoryService;
+import com.mannschaft.app.bulletin.service.BulletinCategoryWriteFacade;
 import com.mannschaft.app.bulletin.service.BulletinReadStatusService;
 import com.mannschaft.app.bulletin.service.BulletinReplyResponseEnricher;
 import com.mannschaft.app.bulletin.service.BulletinReplyService;
@@ -101,7 +101,7 @@ class GlobalBulletinWriteControllerTest {
     class CategoryCrud {
 
         @Mock
-        private BulletinCategoryService categoryService;
+        private BulletinCategoryWriteFacade categoryWrites;
 
         @Mock
         private BulletinScopeIdResolver scopeIdResolver;
@@ -121,7 +121,7 @@ class GlobalBulletinWriteControllerTest {
         @Test
         @DisplayName("VILLAGE作成_村経路へ委譲して201")
         void village作成_201() {
-            given(categoryService.createCategoryGlobal(
+            given(categoryWrites.createCategoryGlobal(
                     eq(ScopeType.VILLAGE), eq(0L), eq(VILLAGE_ID), eq(USER_ID), any()))
                     .willReturn(categoryResponse());
 
@@ -130,14 +130,14 @@ class GlobalBulletinWriteControllerTest {
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
             assertThat(response.getBody().getData().getId()).isEqualTo(CATEGORY_ID);
-            verify(categoryService).createCategoryGlobal(
+            verify(categoryWrites).createCategoryGlobal(
                     eq(ScopeType.VILLAGE), eq(0L), eq(VILLAGE_ID), eq(USER_ID), any());
         }
 
         @Test
         @DisplayName("TEAM作成_既存scopeId経路へ委譲して201")
         void team作成_委譲_201() {
-            given(categoryService.createCategoryGlobal(
+            given(categoryWrites.createCategoryGlobal(
                     eq(ScopeType.TEAM), eq(SCOPE_ID), isNull(), eq(USER_ID), any()))
                     .willReturn(categoryResponse());
 
@@ -145,7 +145,7 @@ class GlobalBulletinWriteControllerTest {
                     controller.createCategory(createReq("TEAM", SCOPE_ID, null));
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-            verify(categoryService).createCategoryGlobal(
+            verify(categoryWrites).createCategoryGlobal(
                     eq(ScopeType.TEAM), eq(SCOPE_ID), isNull(), eq(USER_ID), any());
         }
 
@@ -156,27 +156,27 @@ class GlobalBulletinWriteControllerTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
                             .isEqualTo(CommonErrorCode.COMMON_001));
-            verify(categoryService, never()).createCategoryGlobal(any(), any(), any(), any(), any());
+            verify(categoryWrites, never()).createCategoryGlobal(any(), any(), any(), any(), any());
         }
 
         @Test
         @DisplayName("更新_categoryId経路でグローバル更新へ委譲して200")
         void 更新_200() {
             UpdateCategoryRequest req = new UpdateCategoryRequest("一般", null, 1, "#FF5733", "MEMBER");
-            given(categoryService.updateCategoryGlobal(CATEGORY_ID, USER_ID, req))
+            given(categoryWrites.updateCategoryGlobal(CATEGORY_ID, USER_ID, req))
                     .willReturn(categoryResponse());
 
             ResponseEntity<ApiResponse<CategoryResponse>> response =
                     controller.updateCategory(CATEGORY_ID, req);
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-            verify(categoryService).updateCategoryGlobal(CATEGORY_ID, USER_ID, req);
+            verify(categoryWrites).updateCategoryGlobal(CATEGORY_ID, USER_ID, req);
         }
 
         @Test
         @DisplayName("削除_categoryId経路でグローバル削除へ委譲して200（未分類件数を返す）")
         void 削除_200() {
-            given(categoryService.deleteCategoryGlobal(CATEGORY_ID, USER_ID))
+            given(categoryWrites.deleteCategoryGlobal(CATEGORY_ID, USER_ID))
                     .willReturn(new DeleteCategoryResponse(CATEGORY_ID, 3, "3件のスレッドが未分類に移行しました"));
 
             ResponseEntity<ApiResponse<DeleteCategoryResponse>> response =
@@ -184,7 +184,7 @@ class GlobalBulletinWriteControllerTest {
 
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
             assertThat(response.getBody().getData().getAffectedThreadCount()).isEqualTo(3);
-            verify(categoryService).deleteCategoryGlobal(CATEGORY_ID, USER_ID);
+            verify(categoryWrites).deleteCategoryGlobal(CATEGORY_ID, USER_ID);
         }
     }
 
@@ -198,6 +198,9 @@ class GlobalBulletinWriteControllerTest {
 
         @Mock
         private BulletinReplyService replyService;
+
+        @Mock
+        private com.mannschaft.app.bulletin.service.BulletinReplyWriteFacade replyWrites;
 
         @Mock
         private com.mannschaft.app.bulletin.service.BulletinReplyWritePrecheck replyPrecheck;

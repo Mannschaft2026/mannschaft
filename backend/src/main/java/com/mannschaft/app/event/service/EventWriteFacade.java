@@ -7,7 +7,11 @@ import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.Expect
 import com.mannschaft.app.event.EventErrorCode;
 import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.dto.CreateEventRequest;
+import com.mannschaft.app.event.dto.CreateRegistrationRequest;
 import com.mannschaft.app.event.dto.EventDetailResponse;
+import com.mannschaft.app.event.dto.EventRsvpRequest;
+import com.mannschaft.app.event.dto.EventRsvpResponseDto;
+import com.mannschaft.app.event.dto.RegistrationResponse;
 import com.mannschaft.app.event.dto.UpdateEventRequest;
 import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
 import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
@@ -29,6 +33,8 @@ public class EventWriteFacade {
     private final OrganizationWaiverScopeLifecycleQuery organizations;
     private final EventWriteTransaction writeTransaction;
     private final EventService events;
+    private final EventRegistrationService registrations;
+    private final EventRsvpService rsvp;
 
     /** 作成のスコープ管理権限は Controller のメソッドセキュリティで確認済み。 */
     public EventDetailResponse create(EventScopeType type, Long scopeId, Long userId, CreateEventRequest request) {
@@ -61,6 +67,34 @@ public class EventWriteFacade {
             events.deleteEvent(eventId);
             return null;
         });
+    }
+
+    /** スコープをURLに持たない会員参加登録は、イベント自身の変更されない所属を使う。 */
+    public RegistrationResponse createMemberRegistration(Long eventId, Long userId, CreateRegistrationRequest request) {
+        var event = events.findEventOrThrow(eventId);
+        var scope = capture(event.getScopeType(), event.getScopeId());
+        accessGuard.requireMemberByEventId(userId, eventId);
+        requireLiveParent(scope);
+        return writeTransaction.execute(scope, () -> registrations.createRegistration(eventId, userId, request));
+    }
+
+    public EventRsvpResponseDto submitRsvp(EventScopeType type, Long scopeId, Long eventId, Long userId,
+            EventRsvpRequest request) {
+        var scope = authorizeMemberWrite(type, scopeId, eventId, userId);
+        return writeTransaction.execute(scope, () -> rsvp.submitRsvp(eventId, userId, request));
+    }
+
+    public EventRsvpResponseDto updateRsvp(EventScopeType type, Long scopeId, Long eventId, Long userId,
+            EventRsvpRequest request) {
+        var scope = authorizeMemberWrite(type, scopeId, eventId, userId);
+        return writeTransaction.execute(scope, () -> rsvp.updateRsvp(eventId, userId, request));
+    }
+
+    private ExpectedGeneration authorizeMemberWrite(EventScopeType type, Long scopeId, Long eventId, Long userId) {
+        var scope = capture(type, scopeId);
+        accessGuard.requireScopeMember(userId, type, scopeId, eventId);
+        requireLiveParent(scope);
+        return scope;
     }
 
     private ExpectedGeneration authorizeWrite(EventScopeType type, Long scopeId, Long eventId, Long userId) {

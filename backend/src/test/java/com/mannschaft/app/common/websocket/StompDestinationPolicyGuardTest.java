@@ -81,6 +81,10 @@ class StompDestinationPolicyGuardTest {
                     "/topic/signage/{id}/emergency"),
             new Publisher("signage/websocket/SignageWebSocketPublisher.java", "\"/topic/signage/\" + screenId + \"/update\"",
                     "/topic/signage/{id}/update"),
+            new Publisher("chat/service/ChatUnreadLocalDelivery.java", "\"/queue/chat-unread\"",
+                    "/user/queue/chat-unread"),
+            new Publisher("chat/service/ChatUnreadNotificationListener.java", "\"/queue/chat-unread\"",
+                    "/user/queue/chat-unread"),
             new Publisher("notification/service/NotificationDispatchService.java", "\"/queue/notifications\"",
                     "/user/queue/notifications"),
             new Publisher("admin/websocket/MaintenanceStompSendInterceptor.java", "\"/queue/errors\"",
@@ -94,6 +98,7 @@ class StompDestinationPolicyGuardTest {
             "signage/websocket/SignageSocketDestination.java", "掲示の宛先解析（配信しない）",
             "websocket/relay/WebSocketRelayPublisher.java", "ノード間中継の捕捉（宛先は元の配信をそのまま運ぶ）",
             "websocket/relay/WebSocketRelaySubscriber.java", "ノード間中継の再注入（宛先は元の配信をそのまま運ぶ）",
+            "websocket/relay/WebSocketRelayConstants.java", "サーバー内部中継専用topicの定数定義（配信しない。クライアント購読はStompDestinationPolicyInterceptorが拒否）",
             "websocket/relay/WebSocketRelayConfig.java", "ノード間中継の Bean 組み立て（配信部品を受け渡すだけで配信しない）",
             "websocket/access/StompAccessRevocationRelay.java",
             "受信資格の失効通知の Valkey Pub/Sub（STOMP の宛先へは配信しない。CMP-261124-0159 PR-WS）");

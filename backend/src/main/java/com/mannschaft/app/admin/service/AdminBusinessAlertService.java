@@ -81,6 +81,8 @@ public class AdminBusinessAlertService {
      * @param userId 認証済みユーザーの ID
      * @return 業務アラートサマリーレスポンス
      */
+    @com.mannschaft.app.config.ReadFromPrimary
+    @Transactional(readOnly = true)
     public AdminBusinessAlertSummaryResponse getSummary(Long userId) {
         String cacheKey = CACHE_KEY_PREFIX + userId;
         String cached = redisTemplate.opsForValue().get(cacheKey);

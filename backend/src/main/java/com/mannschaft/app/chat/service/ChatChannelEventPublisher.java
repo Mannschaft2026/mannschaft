@@ -72,6 +72,12 @@ public class ChatChannelEventPublisher {
         send(channelId, ChatChannelEventPayload.channelUnarchived());
     }
 
+    /** 未読の更新は本文通知と分け、成功commit後だけ再取得を促す。 */
+    public void publishUnreadInvalidated(Long channelId, Long userId) {
+        applicationEventPublisher.publishEvent(
+                new com.mannschaft.app.chat.event.ChatUnreadInvalidatedEvent(channelId, userId));
+    }
+
     private void send(Long channelId, ChatChannelEventPayload payload) {
         messagingTemplate.convertAndSend(String.format(DESTINATION_FORMAT, channelId), payload);
     }

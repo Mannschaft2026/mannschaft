@@ -1218,6 +1218,16 @@ D-3T は 6 行削除、D-5・D-3 は 2 行ずつの付け替え（行数の増�
 
 番人の走査の除外（マスター裁可済み 2026-12-29）: `MonthlyCloseCorrectionBoundaryArchTest` 試練15 と `ShiftBudgetClosePeriodArchTest` 試練133a・133b の凍結ストア走査から、第 8 ストア `51f34aa5-95b9-401b-a9fb-a3413dafa0ac` の 1 本だけを除外した（認可の入口の負債は、締めのクラスに凍結させないことを見張る境界の負債と種類が違うため。今後増えるストアは走査に入る）。
 
+## 2026-12-31 CMP-261230-0622 アルバム詳細の公開範囲の判定を取引の中の `decide` に置き換えたことによる削除
+
+ID を受ける入口の公開範囲の判定を、取引の中の `ContentVisibilityChecker#decide` にした。`ADMIN_ONLY` の拒否の監査は `decide` が拒否の時点で記録し、非同期の別取引なので業務の取引がロールバックしても残る。`PhotoAlbumService#getAlbum` は `assertCanView` を呼ばなくなり、番人 D-3T が辿る監査の Repository への依存が無くなった。
+
+| ストア | クラス・メソッド | 依存先 Repository | 変更 |
+|---|---|---|---|
+| D-3T（296295dd） | `PhotoAlbumService.getAlbum` | `auth.repository.AuditLogRepository`（1） | 削除（違反の解消） |
+
+追加・付け替えは 0、refreeze はしない。
+
 ## 2026-12-31 CMP-261230-1946 ゲートの強制解除・初期化に所属プロジェクトの照合を足したことによる署名の付け替え（マスター裁可済み（2026-12-31））
 
 他のプロジェクトのマイルストーンのロックを操作できた欠陥の修正で、`MilestoneGateService` の 2 メソッドに `projectId` を足した。

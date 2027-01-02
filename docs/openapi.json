@@ -135981,6 +135981,14 @@
             }
           },
           {
+            "name": "toAddress",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "pageable",
             "in": "query",
             "required": true,
@@ -136009,7 +136017,7 @@
           "システム管理 - メール outbox"
         ],
         "summary": "メール outbox 詳細取得",
-        "description": "to_address / payload を復号して返す。閲覧ログを記録する。",
+        "description": "マスク済み宛先と payload の有無を返す（payload の中身は返さない）。閲覧ログを記録する。",
         "operationId": "getDetail_6",
         "parameters": [
           {
@@ -253565,6 +253573,9 @@
             "type": "string",
             "format": "date-time"
           },
+          "payloadState": {
+            "type": "string"
+          },
           "retryCount": {
             "type": "integer",
             "format": "int32"
@@ -253658,15 +253669,15 @@
           "locale": {
             "type": "string"
           },
+          "maskedToAddress": {
+            "type": "string"
+          },
           "nextAttemptAt": {
             "type": "string",
             "format": "date-time"
           },
-          "payloadVars": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            }
+          "payloadState": {
+            "type": "string"
           },
           "retryCount": {
             "type": "integer",
@@ -253689,9 +253700,6 @@
             "type": "string"
           },
           "templateKind": {
-            "type": "string"
-          },
-          "toAddress": {
             "type": "string"
           }
         }

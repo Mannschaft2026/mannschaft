@@ -53,6 +53,7 @@ const {
   canGrantAdminOnlyPermissionsConfirmed: canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
   canManageScope,
+  canManageRecruitments,
   can,
 } = useRoleAccess('organization', orgSlug)
 
@@ -62,8 +63,11 @@ const {
  */
 const canPostBlog = computed(() => canManageScope.value && (isScopeAdmin.value || can('MANAGE_CONTENT')))
 
-/** 募集（札）の作成入口を出すか（MANAGE_RECRUITMENTS 保有。取得中・取得失敗は出さない。CMP-261005-2105）。 */
-const canCreateListing = computed(() => roleResolved.value && !roleLoadFailed.value && can('MANAGE_RECRUITMENTS'))
+/**
+ * 募集（札）の作成入口を出すか（BE の募集管理の門と同じ値 canManageRecruitments。在籍中の ADMIN か MANAGE_RECRUITMENTS を持つ
+ * 在籍中の DEPUTY_ADMIN。取得中・取得失敗は出さない。CMP-261005-2105 → CMP-261217-1436）。
+ */
+const canCreateListing = canManageRecruitments
 
 const {
   settings: widgetVisibilitySettings,

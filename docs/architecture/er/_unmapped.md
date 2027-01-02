@@ -2,7 +2,7 @@
 
 > このファイルは自動生成されます。手で編集しないでください。再生成: `cd backend && ./gradlew generateErDiagrams`
 
-- テーブル数: 18
+- テーブル数: 19
 - ビュー数: 8
 
 ## ER 図
@@ -33,6 +33,9 @@ erDiagram
     chat_messages_archive {
         bigint id PK
         bigint parent_id "ID参照"
+    }
+    chat_unread_cutover {
+        tinyint id PK
     }
     content_reports_archive {
         bigint id PK
@@ -247,6 +250,13 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `updated_at` | `datetime` | NO | （なし） |  |
 | `deleted_at` | `datetime` | YES | NULL |  |
 | `archived_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） | 移送日時 |
+
+### `chat_unread_cutover`
+
+| 列名 | 型 | NULL | 既定値 | コメント |
+| --- | --- | --- | --- | --- |
+| `id` | `tinyint` | NO | （なし） |  |
+| `legacy_message_id_limit` | `bigint unsigned` | NO | （なし） |  |
 
 ### `content_reports_archive`
 

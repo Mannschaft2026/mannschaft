@@ -88,6 +88,8 @@ export default defineConfig({
         '**/real/cmp-261217-2355-a4-7-admin-closure.real.spec.ts',
         // 専用設定 playwright-cmp261217-2357.config.ts でのみ実行（招待で所属を足し、同じユーザー・同じスコープのアルバム件数を数えるため、並列に流すと衝突する）
         '**/real/cmp-261217-2357-*.real.spec.ts',
+        // 専用設定 playwright-cmp261230-0622.config.ts でのみ実行（専用 DB・MinIO が前提で、DB を直接書き換え、閉鎖キーを一時的に開く）
+        '**/real/cmp-261230-0622-*.real.spec.ts',
         // 専用設定 playwright-actionmemo-split.config.ts でのみ実行（wsl.exe と専用コンテナを使う）
         '**/real/action-memo-team-post-split.spec.ts',
         // CMP-260902-1017 は Actions 専用の分離DBを前提とするため、専用設定 playwright-cmp-260902-1017.config.ts でのみ実行する

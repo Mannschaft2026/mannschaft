@@ -90,14 +90,12 @@ public class PhotoService {
     /**
      * アルバム内メディアをページング取得する。
      *
-     * <p><b>認可根治戦役 Wave3-B1b</b>: 従来 {@code PhotoService#listPhotos} は可視性検証ゼロで
-     * {@code photoRepository.findByAlbumId} を返すだけだった（対照的に {@code getAlbum} は
-     * {@code contentVisibilityChecker.assertCanView} を通していた）。entity 由来 scope（アルバムの
-     * teamId/organizationId）の {@link AccessControlService#checkMembership} で保護する
-     * （既存の同ドメイン {@link #getAlbumDownloadUrl}/{@link #getPhotoDownloadUrl} と同じ手本）。</p>
+     * <p>アルバムの公開範囲（見られなければ 404）の後に、entity 由来 scope の閲覧の門（在籍と親チーム上限。403）で
+     * 保護する（{@link #getAlbumDownloadUrl}/{@link #getPhotoDownloadUrl} と同じ順）。</p>
      */
     public Page<PhotoResponse> listPhotos(Long albumId, String sort, Pageable pageable, Long userId) {
-        PhotoAlbumEntity album = albumService.findAlbumOrThrow(albumId);
+        PhotoAlbumEntity album =
+                albumService.findViewableAlbum(albumId, userId, GalleryErrorCode.ALBUM_NOT_FOUND);
         scopeContentAccessGate.checkScopeContentAccess(userId,
                 PhotoAlbumService.resolveScopeId(album.getTeamId(), album.getOrganizationId()),
                 PhotoAlbumService.resolveScopeType(album.getTeamId()));
@@ -128,7 +126,8 @@ public class PhotoService {
         }
 
         // 最初にアルバムの行をロックし、同じアルバムの登録・削除・編集と直列にする（ロックの順はアルバム → 台帳 → 容量）。
-        PhotoAlbumEntity album = albumService.lockAlbumOrThrow(albumId);
+        PhotoAlbumEntity album =
+                albumService.lockViewableAlbum(albumId, userId, GalleryErrorCode.ALBUM_NOT_FOUND);
 
         // 認可根治戦役 Wave3-B5: メンバーであること、かつ ADMIN/DEPUTY_ADMIN またはアルバムが
         // allowMemberUpload=true であることを要求する（entity が保持する業務フラグを実効化）。
@@ -260,7 +259,8 @@ public class PhotoService {
     @Transactional
     public PhotoResponse updatePhoto(Long photoId, Long userId, UpdatePhotoRequest request) {
         PhotoEntity entity = lockPhotoOrThrow(photoId);
-        PhotoAlbumEntity album = albumService.findAlbumOrThrow(entity.getAlbumId());
+        PhotoAlbumEntity album =
+                albumService.findViewableAlbum(entity.getAlbumId(), userId, GalleryErrorCode.PHOTO_NOT_FOUND);
         accessControlService.checkAdminOrAbove(userId,
                 PhotoAlbumService.resolveScopeId(album.getTeamId(), album.getOrganizationId()),
                 PhotoAlbumService.resolveScopeType(album.getTeamId()));
@@ -290,8 +290,10 @@ public class PhotoService {
      */
     @Transactional(isolation = Isolation.READ_COMMITTED)
     public void deletePhoto(Long photoId, Long userId) {
-        PhotoAlbumEntity album = albumService.lockAlbumOrThrow(photoRepository.findAlbumIdById(photoId)
-                .orElseThrow(() -> new BusinessException(GalleryErrorCode.PHOTO_NOT_FOUND)));
+        Long albumId = photoRepository.findAlbumIdById(photoId)
+                .orElseThrow(() -> new BusinessException(GalleryErrorCode.PHOTO_NOT_FOUND));
+        PhotoAlbumEntity album =
+                albumService.lockViewableAlbum(albumId, userId, GalleryErrorCode.PHOTO_NOT_FOUND);
         accessControlService.checkAdminOrAbove(userId,
                 PhotoAlbumService.resolveScopeId(album.getTeamId(), album.getOrganizationId()),
                 PhotoAlbumService.resolveScopeType(album.getTeamId()));
@@ -333,11 +335,12 @@ public class PhotoService {
     public DownloadResponse getPhotoDownloadUrl(Long photoId, Long userId) {
         PhotoEntity entity = findPhotoOrThrow(photoId);
 
-        // アルバムの allow_download チェック
-        PhotoAlbumEntity album = albumService.findAlbumOrThrow(entity.getAlbumId());
+        PhotoAlbumEntity album =
+                albumService.findViewableAlbum(entity.getAlbumId(), userId, GalleryErrorCode.PHOTO_NOT_FOUND);
         scopeContentAccessGate.checkScopeContentAccess(userId,
                 PhotoAlbumService.resolveScopeId(album.getTeamId(), album.getOrganizationId()),
                 PhotoAlbumService.resolveScopeType(album.getTeamId()));
+        // アルバムの allow_download チェック
         if (!album.getAllowDownload()) {
             throw new BusinessException(GalleryErrorCode.DOWNLOAD_NOT_ALLOWED);
         }
@@ -360,7 +363,8 @@ public class PhotoService {
      * <p><b>認可根治戦役 Wave3-B5</b>: entity 由来 scope のメンバーであることを要求する。</p>
      */
     public DownloadResponse getAlbumDownloadUrl(Long albumId, Long userId, List<Long> photoIds, int limit) {
-        PhotoAlbumEntity album = albumService.findAlbumOrThrow(albumId);
+        PhotoAlbumEntity album =
+                albumService.findViewableAlbum(albumId, userId, GalleryErrorCode.ALBUM_NOT_FOUND);
         scopeContentAccessGate.checkScopeContentAccess(userId,
                 PhotoAlbumService.resolveScopeId(album.getTeamId(), album.getOrganizationId()),
                 PhotoAlbumService.resolveScopeType(album.getTeamId()));

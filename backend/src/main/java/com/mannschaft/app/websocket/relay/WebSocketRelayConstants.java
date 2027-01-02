@@ -17,6 +17,9 @@ public final class WebSocketRelayConstants {
     /** {@code /user/.../queue/...} ユーザー宛中継チャネル（§4.2 / §4.3）。 */
     public static final String CHANNEL_USER = "mannschaft:ws:relay:user";
 
+    /** client購読を許可しない未読再取得の内部intent。payloadはchannelIdだけ。 */
+    public static final String CHAT_UNREAD_INTENT = "/topic/internal/chat-unread";
+
     /** 再注入メッセージに付与するリレーマーカーヘッダ（§4.4 / §4.5.2）。 */
     public static final String RELAY_MARKER_HEADER = "X-Relay-Injected";
 

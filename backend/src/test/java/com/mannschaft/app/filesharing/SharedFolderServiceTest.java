@@ -8,17 +8,23 @@ import com.mannschaft.app.filesharing.dto.CreateFolderRequest;
 import com.mannschaft.app.filesharing.dto.FolderResponse;
 import com.mannschaft.app.filesharing.entity.SharedFolderEntity;
 import com.mannschaft.app.filesharing.repository.SharedFolderRepository;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.filesharing.service.SharedFolderCreationScope;
+import com.mannschaft.app.filesharing.service.SharedFolderCreationWriter;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.filesharing.service.FolderScopeAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFolderAccessGuard;
 import com.mannschaft.app.filesharing.service.SharedFolderNameValidator;
 import com.mannschaft.app.filesharing.service.SharedFolderService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -70,8 +76,21 @@ class SharedFolderServiceTest {
     @Mock
     private SharedFolderNameValidator folderNameValidator;
 
-    @InjectMocks
+    @Mock private ScopeLifecycleLockService locks;
+    @Mock private TeamWaiverScopeLifecycleQuery teams;
+    @Mock private OrganizationWaiverScopeLifecycleQuery organizations;
+
     private SharedFolderService sharedFolderService;
+
+    @BeforeEach
+    void setUpCreation() {
+        var creationScope = new SharedFolderCreationScope(locks, teams, organizations);
+        var creationWriter = new SharedFolderCreationWriter(locks, folderRepository, folderAccessGuard, folderNameValidator);
+        sharedFolderService = new SharedFolderService(folderRepository, fileSharingMapper, folderScopeAccessGuard, scopeContentAccessGate,
+                folderAccessGuard, folderNameValidator, creationScope, creationWriter);
+        org.mockito.Mockito.lenient().when(teams.readCommittedState(TEAM_ID))
+                .thenReturn(java.util.Optional.of(new ScopeClosureState(false, 0L)));
+    }
 
     private static final Long FOLDER_ID = 100L;
     private static final Long PARENT_FOLDER_ID = 50L;

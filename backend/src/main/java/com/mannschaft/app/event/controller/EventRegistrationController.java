@@ -8,6 +8,7 @@ import com.mannschaft.app.event.dto.CreateRegistrationRequest;
 import com.mannschaft.app.event.dto.GuestRegistrationRequest;
 import com.mannschaft.app.event.dto.RegistrationResponse;
 import com.mannschaft.app.event.service.EventRegistrationService;
+import com.mannschaft.app.event.service.EventWriteFacade;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import io.swagger.v3.oas.annotations.Operation;
@@ -37,6 +38,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class EventRegistrationController {
 
     private final EventRegistrationService registrationService;
+    private final EventWriteFacade eventWriteFacade;
     private final EventScopeAccessGuard eventScopeAccessGuard;
 
     /**
@@ -84,8 +86,7 @@ public class EventRegistrationController {
             @PathVariable Long eventId,
             @Valid @RequestBody CreateRegistrationRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireMemberByEventId(userId, eventId);
-        RegistrationResponse response = registrationService.createRegistration(eventId, userId, request);
+        RegistrationResponse response = eventWriteFacade.createMemberRegistration(eventId, userId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
