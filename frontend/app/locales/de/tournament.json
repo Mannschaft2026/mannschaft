@@ -558,11 +558,13 @@
       "matrixHeading": "Kreuztabelle",
       "bracketHeading": "Turnierbaum",
       "bracketEmpty": "Noch kein Turnierbaum",
+      "hiddenTeam": "Nicht angezeigtes Team",
       "divisionLoadFailedTitle": "Diese Division konnte nicht geladen werden",
       "prev": "Zurück",
       "next": "Weiter",
       "page": "{page} / {total}"
-    }
+    },
+    "scrollHint": "Seitlich scrollen, um mehr zu sehen"
   },
   "dashboard_widgets": {
     "team_record_title": "Turnierbilanz",
