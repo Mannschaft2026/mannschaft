@@ -78,9 +78,6 @@ com/mannschaft/app/errorreport/service/ErrorReportTimelineService.java	checkSyst
 com/mannschaft/app/errorreport/service/ErrorReportTimelineService.java	checkSystemAdmin( @ updateWorkflowStage	1
 com/mannschaft/app/errorreport/service/ErrorReportTimelineService.java	isSystemAdmin( @ assign	1
 com/mannschaft/app/errorreport/service/ErrorReportWeeklySummaryService.java	findSystemAdminUserIds( @ sendWeeklySummary	1
-com/mannschaft/app/event/controller/EventDelegationController.java	isSystemAdmin( @ isScopeAdmin	1
-com/mannschaft/app/event/service/EventScopeAccessGuard.java	isSystemAdmin( @ assertAdmin	1
-com/mannschaft/app/event/service/EventScopeAccessGuard.java	isSystemAdmin( @ assertMember	1
 com/mannschaft/app/facility/service/FacilityAccessGuard.java	isBeyondTeamContentCapUnlessSystemAdmin( @ requireBookingOwnerOrAdminForRead	1
 com/mannschaft/app/family/service/RoleAliasService.java	"SYSTEM_ADMIN" @ -	1
 com/mannschaft/app/faq/service/FaqAdminService.java	isSystemAdmin( @ checkScopeAdminAccess	1
