@@ -94,6 +94,8 @@ export interface InboxListResponse {
     size: number
     totalEstimated: number
     hasMore: boolean
+    /** 件数が上限を超え、古い項目の一部を読めていない（一覧・件数とも全件ではない）。 */
+    truncated: boolean
   }
 }
 
@@ -103,6 +105,11 @@ export interface InboxListResponse {
  * useInboxStore.fetchSummary は実行時にも境界で形を検証する。
  */
 export type InboxSummary = components['schemas']['ApiResponseInboxSummaryResponse']
+
+/**
+ * サマリの byState。キーはカードの状態だけで、一覧のタブ（InboxStateFilter）の INBOX は無い。0 件の状態はキーごと省かれる。
+ */
+export type InboxSummaryByState = Partial<Record<InboxState, number>>
 
 /** triage 操作（snooze/unsnooze/archive/unarchive）のレスポンス。 */
 export interface InboxTriageResponse {

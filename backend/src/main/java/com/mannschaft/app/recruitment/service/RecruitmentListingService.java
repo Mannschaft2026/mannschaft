@@ -108,8 +108,6 @@ public class RecruitmentListingService {
     private final FollowService followService;
     private final AccessControlService accessControlService;
 
-    /** 募集作成に必要な権限名（V183 で登録。ADMIN 自動付与・DEPUTY_ADMIN 手動付与）。 */
-    private static final String MANAGE_RECRUITMENTS_PERMISSION = "MANAGE_RECRUITMENTS";
     private final RecruitmentMapper mapper;
     private final RecruitmentCancellationPolicyService policyService;
     private final RecruitmentTemplateRepository templateRepository;
@@ -131,26 +129,27 @@ public class RecruitmentListingService {
     // ===========================================
 
     /**
-     * スコープの募集枠一覧を返す。
+     * スコープの募集枠一覧を返す。閲覧者が見られない下書き（DRAFT）は DB 側で除き、件数にも数えない（CMP-261217-1435）。
      *
-     * <p><b>認可は呼び出し側（Controller）の責務</b>（CMP-261124-0159 PR-W9）。閲覧には共通の門
-     * {@code ScopeContentAccessGate#checkScopeContentAccess}（従来の {@code checkMembership} に親チーム上限を足したもの）を
-     * 通すが、本クラスはコンストラクタ署名が凍結ストア（D-3）の照合キーに載っているため依存を増やせず、
-     * 門は {@code TeamRecruitmentListingController} / {@code OrganizationRecruitmentListingController} が呼ぶ。
-     * 認可の入力だった {@code userId} 引数は死んだ引数になるため削除した。</p>
+     * <p><b>認可は呼び出し側（{@link RecruitmentListingFacade#listByScope}。tx の外）の責務</b>。一覧の閲覧そのものの判定
+     * （共通の門 {@code ScopeContentAccessGate#checkScopeContentAccess}）と、下書きを見られるかの判定（募集管理の門と
+     * 在籍中の作成者本人）は Facade が行い、結果だけを引数で受け取る（D-3T: tx の中から門を呼ばない。本クラスは
+     * コンストラクタ署名が凍結ストア（D-3）の照合キーに載っているため依存も増やせない）。</p>
+     *
+     * @param scopeType    スコープ種別
+     * @param scopeId      スコープ ID
+     * @param status       状態の絞り込み（null なら全状態）
+     * @param manager      閲覧者が募集を管理できるか（真ならすべての下書きを含める）
+     * @param draftOwnerId 下書きを含めてよい作成者（在籍中の閲覧者本人。含めないなら null）
+     * @param pageable     ページ指定
+     * @return 閲覧者が見られる募集のページ
      */
     public Page<RecruitmentListingSummaryResponse> listByScope(
-            RecruitmentScopeType scopeType, Long scopeId, String status, Pageable pageable) {
-        Page<RecruitmentListingEntity> page;
-        if (status != null) {
-            RecruitmentListingStatus parsed = RecruitmentListingStatus.valueOf(status);
-            page = listingRepository.findByScopeTypeAndScopeIdAndStatusOrderByStartAtDesc(
-                    scopeType, scopeId, parsed, pageable);
-        } else {
-            page = listingRepository.findByScopeTypeAndScopeIdOrderByStartAtDesc(
-                    scopeType, scopeId, pageable);
-        }
-        return page.map(mapper::toListingSummaryResponse);
+            RecruitmentScopeType scopeType, Long scopeId, String status,
+            boolean manager, Long draftOwnerId, Pageable pageable) {
+        RecruitmentListingStatus parsed = status != null ? RecruitmentListingStatus.valueOf(status) : null;
+        return listingRepository.findVisibleByScope(scopeType, scopeId, parsed, manager, draftOwnerId, pageable)
+                .map(mapper::toListingSummaryResponse);
     }
 
     /** 認可時から募集の判定材料が変わっていなければ、同じ読み取りトランザクションで詳細を組み立てる。 */
@@ -245,15 +244,10 @@ public class RecruitmentListingService {
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             CreateRecruitmentListingRequest request) {
         validatePersonalCreate(scopeType, userId, request);
-        // 募集の作成権限（CMP-261005-2105 ⑧・マスター裁可 2026-12-17）。仕様（F03.11 §13・F22.1 04_security §1.1）どおり
-        // TEAM / ORGANIZATION は「ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN」だけ。非所属者・他スコープの ADMIN・
-        // SYSTEM_ADMIN は 403 COMMON_002。更新・取り下げ等は従来どおり checkListingManagementAccess（今回は変えない）。
-        if (scopeType == RecruitmentScopeType.TEAM || scopeType == RecruitmentScopeType.ORGANIZATION) {
-            accessControlService.checkAdminOrHasPermissionInScope(
-                    userId, scopeId, scopeType.name(), MANAGE_RECRUITMENTS_PERMISSION);
-        } else {
-            checkListingManagementAccess(scopeType, scopeId, userId, null);
-        }
+        // 募集の作成権限（CMP-261005-2105 ⑧ → CMP-261217-1436）。TEAM / ORGANIZATION の認可（ADMIN か MANAGE_RECRUITMENTS を持つ
+        // DEPUTY_ADMIN で、かつ在籍中）は tx の外の RecruitmentListingFacade#create が募集管理の門で済ませる（D-3T・R4: tx 本体は
+        // 認可クラスへ届かない）。ここは個人札（本人だけ）・GLOBAL（作成不可）の本人束縛だけを行う。
+        checkCreateScopeBinding(scopeType, scopeId, userId);
 
         // §5.1 必須カテゴリ + 存在チェック
         if (request.getCategoryId() == null) {
@@ -364,12 +358,10 @@ public class RecruitmentListingService {
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             CreateFromTemplateRequest request) {
         Long templateId = request.getTemplateId();
-        // 作成権限は create と同じ（MANAGE_RECRUITMENTS。CMP-261005-2105 ⑧）
-        if (scopeType == RecruitmentScopeType.TEAM || scopeType == RecruitmentScopeType.ORGANIZATION) {
-            accessControlService.checkAdminOrHasPermissionInScope(
-                    userId, scopeId, scopeType.name(), MANAGE_RECRUITMENTS_PERMISSION);
-        } else {
-            accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        // 作成権限は create と同じ（MANAGE_RECRUITMENTS）。認可は tx の外の RecruitmentListingFacade#createFromTemplate が
+        // 募集管理の門で済ませる（CMP-261217-1436）。テンプレートは TEAM / ORGANIZATION にしか無いので、それ以外は拒否する。
+        if (scopeType != RecruitmentScopeType.TEAM && scopeType != RecruitmentScopeType.ORGANIZATION) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
         }
 
         // スコープ外のテンプレートも未登録と同じ 404 にする（CMP-260923-0954 W5 C3）。
@@ -672,8 +664,11 @@ public class RecruitmentListingService {
      *
      * @param scopeType 募集のスコープ種別（TEAM / ORGANIZATION のみ）
      * @param scopeId   募集のスコープ ID
+     * @param status    募集の状態（下書きを見られない人を 404 にする判定用。CMP-261217-1435）
+     * @param createdBy 募集の作成者（同上）
      */
-    public record ConfirmScope(RecruitmentScopeType scopeType, Long scopeId) {
+    public record ConfirmScope(RecruitmentScopeType scopeType, Long scopeId,
+                               RecruitmentListingStatus status, Long createdBy) {
     }
 
     /**
@@ -699,7 +694,7 @@ public class RecruitmentListingService {
         RecruitmentListingEntity listing = listingRepository.findById(participant.getListingId())
                 .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
         requireConfirmableScope(listing);
-        return new ConfirmScope(listing.getScopeType(), listing.getScopeId());
+        return new ConfirmScope(listing.getScopeType(), listing.getScopeId(), listing.getStatus(), listing.getCreatedBy());
     }
 
     private static void requireConfirmableScope(RecruitmentListingEntity listing) {
@@ -1306,6 +1301,19 @@ public class RecruitmentListingService {
             return;
         }
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+    }
+
+    /**
+     * 作成の本人束縛（認可クラスに依存しない）。TEAM / ORGANIZATION は Facade の門で認可済みなので何もしない。
+     * GLOBAL は作成不可（{@link #checkListingManagementAccess} と同じ 409）、個人札は本人のスコープだけ（同じ 403）。
+     */
+    private static void checkCreateScopeBinding(RecruitmentScopeType scopeType, Long scopeId, Long userId) {
+        if (scopeType == RecruitmentScopeType.GLOBAL) {
+            throw new BusinessException(RecruitmentErrorCode.INVALID_STATE_TRANSITION);
+        }
+        if (scopeType == RecruitmentScopeType.PERSONAL && !scopeId.equals(userId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
     }
 
     private void validatePersonalCreate(

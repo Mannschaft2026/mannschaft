@@ -785,11 +785,13 @@ class TodoPersonalScopeContractIT extends AbstractMySqlIntegrationTest {
 
             // owner のスコープには増えていないこと
             assertThat(projectRepository
-                    .findByScopeTypeAndScopeIdAndStatusAndDeletedAtIsNull(
+                    .findByScopeTypeAndScopeIdAndStatusAndVisibilityInAndDeletedAtIsNull(
                             TodoScopeType.PERSONAL, ownerId, ProjectStatus.ACTIVE,
+                            java.util.EnumSet.allOf(com.mannschaft.app.todo.ProjectVisibility.class),
                             org.springframework.data.domain.PageRequest.of(0, 50))
                     .getContent())
-                    .allSatisfy(p -> assertThat(p.getScopeId()).isEqualTo(ownerId));
+                    .allSatisfy(p -> assertThat(p.getScopeId()).isEqualTo(ownerId))
+                    .noneSatisfy(p -> assertThat(p.getTitle()).isEqualTo("PERSAUTHZ 攻撃者の新規プロジェクト"));
         }
     }
 

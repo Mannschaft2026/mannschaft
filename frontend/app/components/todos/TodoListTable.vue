@@ -98,6 +98,8 @@ const priorityOptions = computed(() => [
 
 /** 絞り込み・ページ送り等で取得が重なっても、最後に始めた取得の結果だけを反映する */
 const loadGuard = createLatestGuard()
+// 初回の早期取得も、破棄後の応答では画面を変更しない。
+onScopeDispose(() => { loadGuard.next() })
 
 async function loadTodos() {
   const isLatest = loadGuard.next()
@@ -130,6 +132,11 @@ async function loadTodos() {
     if (isLatest()) loading.value = false
   }
 }
+
+// チームは親シェルの承認後に生成される。表の初期描画・mountedを待たずに取得を始める。
+// SSRでは取得せず、組織は従来のmountedを維持する（マウント後の二重取得も行わない）。
+if (import.meta.client && props.scopeType === 'team') void loadTodos()
+else onMounted(loadTodos)
 
 async function onStatusChange(
   todoId: number,
@@ -264,8 +271,6 @@ watch([statusFilter, priorityFilter, sortType], () => {
   page.value = 0
   loadTodos()
 })
-
-onMounted(loadTodos)
 
 defineExpose({ refresh: loadTodos, changeStatus: onStatusChange })
 </script>

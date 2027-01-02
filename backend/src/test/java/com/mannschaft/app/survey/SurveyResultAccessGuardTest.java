@@ -11,6 +11,9 @@ import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.LocalDateTime;
+import java.util.List;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
@@ -44,8 +47,42 @@ class SurveyResultAccessGuardTest {
 
     @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
+    @Mock private com.mannschaft.app.survey.repository.SurveyResponseRepository responseRepository;
+
     @InjectMocks
     private SurveyResultAccessGuard policy;
+
+    /** CMP-261231-0026: 締切の境界と人数の閾値。締切前は人数を問い合わせない。 */
+    @Test
+    @DisplayName("CMP-261231-0026: 匿名は締切前 BEFORE_CLOSE、締切後4人 FEW_RESPONDENTS、5人で null")
+    void anonymousWithheldReason() {
+        LocalDateTime now = LocalDateTime.now();
+        for (SurveyEntity open : List.of(anonymous(SurveyStatus.DRAFT, null), anonymous(SurveyStatus.DRAFT, now.minusDays(1)),
+                anonymous(SurveyStatus.PUBLISHED, null), anonymous(SurveyStatus.PUBLISHED, now.plusDays(1)))) {
+            assertThat(policy.resultsWithheldReason(open)).isEqualTo(ResultsWithheldReason.BEFORE_CLOSE);
+        }
+        verifyNoInteractions(responseRepository);
+
+        for (SurveyEntity closed : List.of(anonymous(SurveyStatus.CLOSED, now.plusDays(1)),
+                anonymous(SurveyStatus.ARCHIVED, null), anonymous(SurveyStatus.PUBLISHED, now.minusSeconds(1)))) {
+            assertThat(closed.isAcceptingResponses()).isFalse();
+            given(responseRepository.countDistinctUsersBySurveyId(SURVEY_ID)).willReturn(4L);
+            assertThat(policy.resultsWithheldReason(closed)).isEqualTo(ResultsWithheldReason.FEW_RESPONDENTS);
+            given(responseRepository.countDistinctUsersBySurveyId(SURVEY_ID)).willReturn(5L);
+            assertThat(policy.resultsWithheldReason(closed)).isNull();
+        }
+    }
+
+    @Test
+    @DisplayName("CMP-261231-0026: 記名は伏せず、人数も問い合わせない")
+    void namedIsNeverWithheld() {
+        assertThat(policy.resultsWithheldReason(survey())).isNull();
+        verifyNoInteractions(responseRepository);
+    }
+
+    private SurveyEntity anonymous(SurveyStatus status, LocalDateTime expiresAt) {
+        return survey().toBuilder().isAnonymous(true).status(status).expiresAt(expiresAt).build();
+    }
 
     /** AC-1 — 可視性基盤が許可すれば true。 */
     @Test

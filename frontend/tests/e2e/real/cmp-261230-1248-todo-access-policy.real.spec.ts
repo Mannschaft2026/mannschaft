@@ -322,9 +322,10 @@ for (const [label, type] of SCOPES) {
 
       // ── プロジェクト詳細の関連タスク ──────────────────────────────────
 
-      test('J-1 サポーター: プロジェクトの本文は見え、関連タスクの欄だけ「所属メンバーだけ」と案内する', async ({ browser }) => {
+      test('J-1 サポーター: 公開のプロジェクトは本文が見え、関連タスクの欄だけ「所属メンバーだけ」と案内する', async ({ browser }) => {
         const scope = scopeOf(type)
-        const project = world.projects[type]
+        // サポーターが本文を見られるのは「公開」のプロジェクトだけ（CMP-261230-1946）
+        const project = await seedProject(world.admin, `${scope.api}/projects`, 'PUBLIC')
         const todo = await seedTodo(world.creator, scope, `${label}の企画で見せない仕事`, { projectId: project.id })
         const page = await openPage(browser, world.supporter, device)
         await during(page, 'GET', `${scope.api}/projects/${project.id}/todos`, 403, () => gotoAndHydrate(page, `${scope.page}/projects/${project.id}`))

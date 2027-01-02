@@ -74,9 +74,11 @@ public class WebSocketRelayConfig {
                                                              ObjectMapper objectMapper,
                                                              @Qualifier("brokerChannel") MessageChannel brokerChannel,
                                                              SimpMessagingTemplate messagingTemplate,
-                                                             MeterRegistry meterRegistry) {
+                                                             MeterRegistry meterRegistry,
+                                                             org.springframework.beans.factory.ObjectProvider<com.mannschaft.app.chat.service.ChatUnreadLocalDelivery> unreadDelivery) {
         return new WebSocketRelaySubscriber(
-                nodeIdProvider.getNodeId(), objectMapper, brokerChannel, messagingTemplate, meterRegistry);
+                nodeIdProvider.getNodeId(), objectMapper, brokerChannel, messagingTemplate, meterRegistry,
+                channelId -> unreadDelivery.ifAvailable(delivery -> delivery.deliver(channelId)));
     }
 
     /**

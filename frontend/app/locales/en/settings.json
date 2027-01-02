@@ -21,7 +21,7 @@
   },
   "deletion_preview": {
     "dialog_title": "Confirm Account Deletion",
-    "confirm_message": "This action cannot be undone. Are you sure you want to delete your account?",
+    "confirm_message": "You can cancel your account deletion after signing in again within 30 days. Push notification settings, Google Calendar integration, weather locations, and favorites are not restored. Published copies withdrawn from team and organization blogs when you delete your account are not restored even if you cancel the deletion. Republishing requires a new publication request. Do you want to delete your account?",
     "loading": "Loading deletion preview...",
     "warning_title": "Important Notes",
     "deleted_data_title": "Data to be deleted",
@@ -517,9 +517,9 @@
     },
     "delete_account": {
       "section_title": "Delete Account",
-      "description": "Deleting your account will permanently remove all your data. This action cannot be undone.",
+      "description": "You can cancel your account deletion after signing in again within 30 days. Some settings and published blog copies cannot be restored.",
       "delete_button": "Delete Account",
-      "confirm_message": "Deleting your account will permanently remove all your data. Do you really want to continue?",
+      "confirm_message": "You can cancel your account deletion after signing in again within 30 days. The next screen explains which items cannot be restored. Continue with account deletion?",
       "confirm_dialog_title": "Confirm Account Deletion",
       "confirm_reject_label": "Cancel",
       "confirm_accept_label": "Proceed to Deletion",

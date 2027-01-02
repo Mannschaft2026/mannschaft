@@ -7,7 +7,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.stream.IntStream;
 
@@ -15,7 +14,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * AC-4 回帰ガード（<b>不変条件・今も改修後も green を維持する</b>）: fan-out が生成する通知行は
- * <b>受信者ごとに独立</b>であり、既読/スヌーズ/優先度/スコープ（フォルダ絞り込みの軸）の
+ * <b>受信者ごとに独立</b>であり、既読/優先度/スコープ（フォルダ絞り込みの軸）の
  * per-row 意味論が保たれることを、ドメイン Entity レベルで軽量に固定する。
  *
  * <h2>なぜ Entity レベルの軽量 UT か</h2>
@@ -25,7 +24,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 常時（CI smoke でも）検証し、バルク化の副作用を早期に検出する土台にする。DB レベルの充填検証は
  * {@code VillageFanoutRedesignP1RedIT#ac4_...} が担う（相補関係）。</p>
  */
-@DisplayName("AC-4 fan-out 生成通知の per-row 意味論（既読/スヌーズ/優先度/スコープ）回帰ガード")
+@DisplayName("AC-4 fan-out 生成通知の per-row 意味論（既読/優先度/スコープ）回帰ガード")
 class NotificationFanoutPerRowSemanticsTest {
 
     /** fan-out が受信者ごとに作る通知行を、バルク化後も同じ意味で作れることを表す最小の擬似生成。 */
@@ -76,21 +75,20 @@ class NotificationFanoutPerRowSemanticsTest {
     }
 
     @Test
-    @DisplayName("1 行を既読/スヌーズしても他行に波及しない（per-row 状態の独立）")
+    @DisplayName("1 行を既読にしても他行に波及しない（per-row 状態の独立）")
     void markingOneRowDoesNotAffectOthers() {
         List<Long> recipients = IntStream.range(0, 3).mapToObj(i -> 900_000_000L + i).toList();
         List<NotificationEntity> rows =
                 buildFanoutRows(recipients, NotificationPriority.NORMAL, NotificationScopeType.SYSTEM, null);
 
         rows.get(0).markAsRead();
-        rows.get(1).snooze(LocalDateTime.now().plusHours(1));
 
-        // 0 番のみ既読、1 番のみスヌーズ、2 番は無傷。
+        // 0 番のみ既読、1 番・2 番は無傷（スヌーズは通知の行ではなく受信箱の状態が持つ）。
         assertThat(rows.get(0).isAlreadyRead()).isTrue();
         assertThat(rows.get(1).isAlreadyRead()).isFalse();
-        assertThat(rows.get(1).getSnoozedUntil()).isNotNull();
+        assertThat(rows.get(1).getReadAt()).isNull();
         assertThat(rows.get(2).isAlreadyRead()).isFalse();
-        assertThat(rows.get(2).getSnoozedUntil()).isNull();
+        assertThat(rows.get(2).getReadAt()).isNull();
     }
 
     @Nested

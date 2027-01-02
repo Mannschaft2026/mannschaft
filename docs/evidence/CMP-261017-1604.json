@@ -1,0 +1,68 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261017-1604",
+  "scope": "app",
+  "implementation": {
+    "pr": 3954,
+    "sha": "0b67099ecdcf6d970a46264e9656dba8d809fff3"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "承認済みの期限と対象を維持し、既知7パッケージの経路以外を拒否",
+      "tests": [
+        {
+          "name": "最終コミットの監査試験18件、変更前との比較",
+          "evidence": "docs/evidence/CMP-261017-1604-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "監査閾値・依存・ロック・必要な検査を変えず実時計で検証",
+      "tests": [
+        {
+          "name": "Frontend CI の Install と PR 差分",
+          "evidence": "docs/evidence/CMP-261017-1604-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "マージ直前に修正版の有無を再確認",
+      "tests": [
+        {
+          "name": "公式情報の確認時刻とマージ日時の照合",
+          "evidence": "docs/evidence/CMP-261017-1604-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 39211725539
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261017-1604-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261017-1315-real-20261210.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261017-1315-real-20261210.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "未知の依存先と経路変更を区別できなかった",
+      "test": "audit-with-exemption.test.mjs 第12・13試験",
+      "redEvidence": "docs/evidence/CMP-261017-1604-review.md",
+      "greenEvidence": "docs/evidence/CMP-261017-1604-review.md"
+    }
+  ]
+}

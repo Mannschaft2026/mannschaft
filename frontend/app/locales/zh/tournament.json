@@ -310,12 +310,6 @@
       "back": "返回赛事",
       "rank": "排名",
       "team": "球队",
-      "played": "场次",
-      "winDrawLoss": "胜/平/负",
-      "goalDiff": "净胜",
-      "setsWonLost": "胜局/负局",
-      "points": "积分",
-      "form": "近期战绩",
       "recalculate": "重新计算",
       "recalculated": "积分榜已重新计算",
       "recalculateFailed": "重新计算积分榜失败",
@@ -323,7 +317,28 @@
       "pdfFailed": "导出PDF失败",
       "empty": "暂无积分数据",
       "noDivisions": "未登记分组",
-      "loadFailed": "加载积分榜失败"
+      "loadFailed": "加载积分榜失败",
+      "short": {
+        "played": "场",
+        "winDrawLoss": "胜/平/负",
+        "goalDiff": "净胜",
+        "setsWonLost": "胜局/负局",
+        "points": "积分",
+        "form": "近况"
+      },
+      "full": {
+        "played": "场次",
+        "winDrawLoss": "胜/平/负",
+        "goalDiff": "净胜分",
+        "setsWonLost": "胜局/负局",
+        "points": "积分",
+        "form": "近期战绩"
+      },
+      "formLetter": {
+        "W": "胜",
+        "D": "平",
+        "L": "负"
+      }
     },
     "rankings": {
       "title": "排行榜",
@@ -522,7 +537,34 @@
       "ranking_score": "得分",
       "ranking_empty": "请从参赛记录中选择赛事以查看得分榜",
       "record_points": "{count}分"
-    }
+    },
+    "publicPage": {
+      "listTitle": "{name}的赛事与联赛",
+      "listDescription": "{name}公开的赛事与联赛一览，可查看积分榜和比赛结果。",
+      "listHeading": "赛事与联赛",
+      "empty": "暂无公开的赛事",
+      "loadFailedTitle": "无法获取赛事信息",
+      "backToOrganization": "返回{name}",
+      "backToList": "赛事一览",
+      "detailTitle": "{name}｜{org}",
+      "detailDescription": "{org}的赛事“{name}”的积分榜和比赛结果。",
+      "season": "赛季",
+      "period": "期间",
+      "format": "赛制",
+      "divisionTabs": "组别",
+      "noDivisions": "暂无组别",
+      "standingsHeading": "积分榜",
+      "resultsHeading": "比赛结果",
+      "matrixHeading": "对阵表",
+      "bracketHeading": "淘汰赛对阵图",
+      "bracketEmpty": "暂无淘汰赛对阵图",
+      "hiddenTeam": "未显示的队伍",
+      "divisionLoadFailedTitle": "无法获取该组别的信息",
+      "prev": "上一页",
+      "next": "下一页",
+      "page": "{page} / {total}"
+    },
+    "scrollHint": "可左右滑动查看更多"
   },
   "dashboard_widgets": {
     "team_record_title": "赛事成绩",

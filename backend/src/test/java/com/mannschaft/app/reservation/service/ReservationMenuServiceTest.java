@@ -1,6 +1,6 @@
 package com.mannschaft.app.reservation.service;
 
-import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.reservation.ReservationErrorCode;
@@ -34,7 +34,6 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.never;
@@ -63,7 +62,7 @@ class ReservationMenuServiceTest {
     @Mock
     private ReservationViewAccessGuard viewAccessGuard;
     @Mock
-    private AuditLogService auditLogService;
+    private ScopeLifecycleLockService scopeLifecycleLockService;
 
     @InjectMocks
     private ReservationMenuService service;
@@ -125,7 +124,7 @@ class ReservationMenuServiceTest {
             stubSaveAssignsId();
 
             ReservationMenuResponse response =
-                    service.createMenu(TEAM_ID, createRequest("カット", 60, null), USER_ID);
+                    service.createMenu(TEAM_ID, createRequest("カット", 60, null), USER_ID, 0L);
 
             assertThat(response.getName()).isEqualTo("カット");
             assertThat(response.getDurationMinutes()).isEqualTo(60);
@@ -134,9 +133,6 @@ class ReservationMenuServiceTest {
             assertThat(response.getIsActive()).isTrue();
             // 提供可否行は 0 件（行 0 件 = 全ライン提供可の既定）
             verify(menuLineRepository, never()).saveAll(any());
-            // 監査ログ（§6）
-            verify(auditLogService).record(eq("RESERVATION_MENU_CREATED"), eq(USER_ID), any(),
-                    eq(TEAM_ID), any(), any(), any(), any(), any());
         }
 
         @Test
@@ -147,7 +143,7 @@ class ReservationMenuServiceTest {
             stubSaveAssignsId();
 
             ReservationMenuResponse response =
-                    service.createMenu(TEAM_ID, createRequest("カラー", 90, null), USER_ID);
+                    service.createMenu(TEAM_ID, createRequest("カラー", 90, null), USER_ID, 0L);
 
             assertThat(response.getDisplayOrder()).isEqualTo(8);
         }
@@ -160,7 +156,7 @@ class ReservationMenuServiceTest {
             stubSaveAssignsId();
 
             ReservationMenuResponse response =
-                    service.createMenu(TEAM_ID, createRequest("パーマ", 120, null), USER_ID);
+                    service.createMenu(TEAM_ID, createRequest("パーマ", 120, null), USER_ID, 0L);
 
             assertThat(response.getDisplayOrder()).isEqualTo(20);
         }
@@ -175,7 +171,7 @@ class ReservationMenuServiceTest {
             CreateReservationMenuRequest request = new CreateReservationMenuRequest(
                     "<b>カット</b>", 60, null, "<i>説明</i>です", null, null);
 
-            ReservationMenuResponse response = service.createMenu(TEAM_ID, request, USER_ID);
+            ReservationMenuResponse response = service.createMenu(TEAM_ID, request, USER_ID, 0L);
 
             assertThat(response.getName()).isEqualTo("カット");
             assertThat(response.getDescription()).isEqualTo("説明です");
@@ -190,7 +186,7 @@ class ReservationMenuServiceTest {
             CreateReservationMenuRequest request = new CreateReservationMenuRequest(
                     "<b></b>", 60, null, null, null, null);
 
-            assertThatThrownBy(() -> service.createMenu(TEAM_ID, request, USER_ID))
+            assertThatThrownBy(() -> service.createMenu(TEAM_ID, request, USER_ID, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(CommonErrorCode.COMMON_001);
@@ -207,7 +203,7 @@ class ReservationMenuServiceTest {
             UpdateReservationMenuRequest request = new UpdateReservationMenuRequest(
                     "<i> </i>", null, null, null, null, null, null, null);
 
-            assertThatThrownBy(() -> service.updateMenu(TEAM_ID, menuId, request, USER_ID))
+            assertThatThrownBy(() -> service.updateMenu(TEAM_ID, menuId, request, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(CommonErrorCode.COMMON_001);
@@ -226,7 +222,7 @@ class ReservationMenuServiceTest {
         stubSaveAssignsId();
 
         ReservationMenuResponse response =
-                service.createMenu(TEAM_ID, createRequest("カット", 60, List.of(1L, 2L)), USER_ID);
+                service.createMenu(TEAM_ID, createRequest("カット", 60, List.of(1L, 2L)), USER_ID, 0L);
 
         assertThat(response.getLineIds()).containsExactly(1L, 2L);
         verify(menuLineRepository).saveAll(org.mockito.ArgumentMatchers.<List<ReservationMenuLineEntity>>argThat(
@@ -249,7 +245,7 @@ class ReservationMenuServiceTest {
             stubSaveAssignsId();
 
             ReservationMenuResponse response =
-                    service.createMenu(TEAM_ID, createRequest("メニュー", duration, null), USER_ID);
+                    service.createMenu(TEAM_ID, createRequest("メニュー", duration, null), USER_ID, 0L);
 
             assertThat(response.getDurationMinutes()).isEqualTo(duration);
             assertThat(response.getRequiredSlotCount()).isEqualTo(duration / 30);
@@ -262,7 +258,7 @@ class ReservationMenuServiceTest {
             given(menuRepository.countByTeamIdAndDeletedAtIsNull(TEAM_ID)).willReturn(0L);
 
             assertThatThrownBy(() ->
-                    service.createMenu(TEAM_ID, createRequest("メニュー", duration, null), USER_ID))
+                    service.createMenu(TEAM_ID, createRequest("メニュー", duration, null), USER_ID, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.INVALID_MENU_DURATION);
@@ -279,7 +275,7 @@ class ReservationMenuServiceTest {
             UpdateReservationMenuRequest request = new UpdateReservationMenuRequest(
                     null, 45, null, null, null, null, null, null);
 
-            assertThatThrownBy(() -> service.updateMenu(TEAM_ID, menuId, request, USER_ID))
+            assertThatThrownBy(() -> service.updateMenu(TEAM_ID, menuId, request, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.INVALID_MENU_DURATION);
@@ -300,7 +296,7 @@ class ReservationMenuServiceTest {
             stubSaveAssignsId();
 
             ReservationMenuResponse response =
-                    service.createMenu(TEAM_ID, createRequest("20件目", 30, null), USER_ID);
+                    service.createMenu(TEAM_ID, createRequest("20件目", 30, null), USER_ID, 0L);
 
             assertThat(response.getId()).isNotNull();
         }
@@ -311,7 +307,7 @@ class ReservationMenuServiceTest {
             given(menuRepository.countByTeamIdAndDeletedAtIsNull(TEAM_ID)).willReturn(20L);
 
             assertThatThrownBy(() ->
-                    service.createMenu(TEAM_ID, createRequest("21件目", 30, null), USER_ID))
+                    service.createMenu(TEAM_ID, createRequest("21件目", 30, null), USER_ID, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.MENU_LIMIT_EXCEEDED);
@@ -334,7 +330,7 @@ class ReservationMenuServiceTest {
                     .willReturn(List.of(line(1L), line(2L)));
 
             assertThatThrownBy(() ->
-                    service.createMenu(TEAM_ID, createRequest("カット", 60, List.of(1L, 99L)), USER_ID))
+                    service.createMenu(TEAM_ID, createRequest("カット", 60, List.of(1L, 99L)), USER_ID, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.MENU_LINE_IDS_INVALID);
@@ -352,7 +348,7 @@ class ReservationMenuServiceTest {
                     .willReturn(List.of(line(1L)));
 
             assertThatThrownBy(() ->
-                    service.createMenu(TEAM_ID, createRequest("カット", 60, List.of(500L)), USER_ID))
+                    service.createMenu(TEAM_ID, createRequest("カット", 60, List.of(500L)), USER_ID, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.MENU_LINE_IDS_INVALID);
@@ -371,7 +367,7 @@ class ReservationMenuServiceTest {
             UpdateReservationMenuRequest request = new UpdateReservationMenuRequest(
                     null, null, null, null, null, null, null, List.of(2L));
 
-            assertThatThrownBy(() -> service.updateMenu(TEAM_ID, menuId, request, USER_ID))
+            assertThatThrownBy(() -> service.updateMenu(TEAM_ID, menuId, request, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.MENU_LINE_IDS_INVALID);
@@ -396,7 +392,7 @@ class ReservationMenuServiceTest {
             UpdateReservationMenuRequest request = new UpdateReservationMenuRequest(
                     null, null, null, null, null, null, null, List.of());
 
-            ReservationMenuResponse response = service.updateMenu(TEAM_ID, menuId, request, USER_ID);
+            ReservationMenuResponse response = service.updateMenu(TEAM_ID, menuId, request, 0L);
 
             verify(menuLineRepository).deleteByMenuId(menuId);
             verify(menuLineRepository, never()).saveAll(any());
@@ -415,7 +411,7 @@ class ReservationMenuServiceTest {
             UpdateReservationMenuRequest request = new UpdateReservationMenuRequest(
                     "新カット", null, null, null, null, null, null, null);
 
-            ReservationMenuResponse response = service.updateMenu(TEAM_ID, menuId, request, USER_ID);
+            ReservationMenuResponse response = service.updateMenu(TEAM_ID, menuId, request, 0L);
 
             verify(menuLineRepository, never()).deleteByMenuId(any());
             verify(menuLineRepository, never()).saveAll(any());
@@ -435,7 +431,7 @@ class ReservationMenuServiceTest {
             UpdateReservationMenuRequest request = new UpdateReservationMenuRequest(
                     null, null, null, null, null, null, null, List.of(2L));
 
-            ReservationMenuResponse response = service.updateMenu(TEAM_ID, menuId, request, USER_ID);
+            ReservationMenuResponse response = service.updateMenu(TEAM_ID, menuId, request, 0L);
 
             verify(menuLineRepository).deleteByMenuId(menuId);
             verify(menuLineRepository).saveAll(org.mockito.ArgumentMatchers.<List<ReservationMenuLineEntity>>argThat(
@@ -460,7 +456,7 @@ class ReservationMenuServiceTest {
             UpdateReservationMenuRequest request = new UpdateReservationMenuRequest(
                     null, null, new BigDecimal("9999"), true, null, null, null, null);
 
-            ReservationMenuResponse response = service.updateMenu(TEAM_ID, menuId, request, USER_ID);
+            ReservationMenuResponse response = service.updateMenu(TEAM_ID, menuId, request, 0L);
 
             assertThat(response.getPrice()).isNull();
             assertThat(entity.getPrice()).isNull();
@@ -478,7 +474,7 @@ class ReservationMenuServiceTest {
             UpdateReservationMenuRequest request = new UpdateReservationMenuRequest(
                     null, null, new BigDecimal("5500.00"), null, null, null, null, null);
 
-            ReservationMenuResponse response = service.updateMenu(TEAM_ID, menuId, request, USER_ID);
+            ReservationMenuResponse response = service.updateMenu(TEAM_ID, menuId, request, 0L);
 
             assertThat(response.getPrice()).isEqualByComparingTo("5500.00");
         }
@@ -567,7 +563,7 @@ class ReservationMenuServiceTest {
             UpdateReservationMenuRequest request = new UpdateReservationMenuRequest(
                     "名前", null, null, null, null, null, null, null);
 
-            assertThatThrownBy(() -> service.updateMenu(TEAM_ID, menuId, request, USER_ID))
+            assertThatThrownBy(() -> service.updateMenu(TEAM_ID, menuId, request, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.MENU_NOT_FOUND);
@@ -578,7 +574,7 @@ class ReservationMenuServiceTest {
         void 削除_他チームのメニューは404() {
             given(menuRepository.findByIdAndTeamId(menuId, TEAM_ID)).willReturn(Optional.empty());
 
-            assertThatThrownBy(() -> service.deleteMenu(TEAM_ID, menuId, USER_ID))
+            assertThatThrownBy(() -> service.deleteMenu(TEAM_ID, menuId, 0L))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(ReservationErrorCode.MENU_NOT_FOUND);
@@ -591,15 +587,13 @@ class ReservationMenuServiceTest {
             given(menuRepository.findByIdAndTeamId(menuId, TEAM_ID)).willReturn(Optional.of(entity));
             given(menuRepository.save(any(ReservationMenuEntity.class))).willAnswer(inv -> inv.getArgument(0));
 
-            ReservationMenuDeleteResponse response = service.deleteMenu(TEAM_ID, menuId, USER_ID);
+            ReservationMenuDeleteResponse response = service.deleteMenu(TEAM_ID, menuId, 0L);
 
             assertThat(response.getId()).isEqualTo(menuId);
             assertThat(response.getDeletedAt()).isNotNull();
             assertThat(entity.getDeletedAt()).isNotNull();
             // reservation_menu_lines は物理削除しない（§4 DELETE）
             verify(menuLineRepository, never()).deleteByMenuId(any());
-            verify(auditLogService).record(eq("RESERVATION_MENU_DELETED"), eq(USER_ID), any(),
-                    eq(TEAM_ID), any(), any(), any(), any(), any());
         }
     }
 }

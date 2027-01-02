@@ -15,7 +15,7 @@ spring:
         # 同じ FULLTEXT INDEX を create 直後に補う（グローバル検索の MATCH ... AGAINST がテスト実行順に依存して落ちないように）。
         # CMP-261201-2347 陣 A3-0: 同じく本番 migration のビュー（公開統計の件数ビュー）を test-schema-views.sql で補う。
         hbm2ddl:
-          import_files: /test-schema-fulltext-indexes.sql,/test-schema-views.sql
+          import_files: /test-schema-fulltext-indexes.sql,/test-schema-views.sql,/test-schema-chat-unread.sql
         jdbc:
           # Issue #2486 で共有 application.yml にも同じ UTC 指定が入ったため、この行は現在は冗長。
           # ただし本ファイルは「テストの格納基準は UTC である」という前提を明示する場所として意味があり、

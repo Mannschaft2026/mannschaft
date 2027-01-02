@@ -5,6 +5,7 @@ import com.mannschaft.app.bulletin.dto.CreateReplyRequest;
 import com.mannschaft.app.bulletin.dto.ReplyResponse;
 import com.mannschaft.app.bulletin.dto.UpdateReplyRequest;
 import com.mannschaft.app.bulletin.service.BulletinReplyService;
+import com.mannschaft.app.bulletin.service.BulletinReplyWriteFacade;
 import com.mannschaft.app.bulletin.service.BulletinReplyWritePrecheck;
 import com.mannschaft.app.bulletin.service.BulletinReplyResponseEnricher;
 import com.mannschaft.app.bulletin.service.BulletinScopeIdResolver;
@@ -39,6 +40,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class BulletinReplyController {
 
     private final BulletinReplyService replyService;
+    private final BulletinReplyWriteFacade replyWrites;
     private final BulletinReplyWritePrecheck replyPrecheck;
     private final BulletinReplyResponseEnricher responseEnricher;
     private final BulletinScopeIdResolver scopeIdResolver;
@@ -79,9 +81,12 @@ public class BulletinReplyController {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         Long userId = SecurityUtils.getCurrentUserId();
+        var target = replyWrites.captureScoped(type, resolvedScopeId, threadId);
         ReplyResponse author = responseEnricher.enrich(replyPrecheck.precheckCreate(
                 type, resolvedScopeId, threadId, userId, request.getParentId()));
-        ReplyResponse saved = replyService.createReply(type, resolvedScopeId, threadId, userId, request);
+        ReplyResponse saved = target.isPresent()
+                ? replyWrites.create(target.get(), request.getParentId(), userId, request.getBody())
+                : replyService.createReply(type, resolvedScopeId, threadId, userId, request);
         ReplyResponse response = saved.toBuilder().authorId(author.getAuthorId()).author(author.getAuthor()).build();
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -101,9 +106,12 @@ public class BulletinReplyController {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
         Long userId = SecurityUtils.getCurrentUserId();
+        var target = replyWrites.captureScoped(type, resolvedScopeId, threadId);
         ReplyResponse author = responseEnricher.enrich(replyPrecheck.precheckUpdate(
                 type, resolvedScopeId, threadId, replyId, userId));
-        ReplyResponse saved = replyService.updateReply(type, resolvedScopeId, threadId, replyId, userId, request);
+        ReplyResponse saved = target.isPresent()
+                ? replyWrites.update(target.get(), replyId, userId, request.getBody())
+                : replyService.updateReply(type, resolvedScopeId, threadId, replyId, userId, request);
         ReplyResponse response = saved.toBuilder().authorId(author.getAuthorId()).author(author.getAuthor()).build();
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -121,7 +129,13 @@ public class BulletinReplyController {
             @PathVariable Long replyId) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        replyService.deleteReply(type, resolvedScopeId, threadId, replyId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        var scope = replyWrites.captureScoped(type, resolvedScopeId, threadId);
+        if (scope.isPresent()) {
+            replyWrites.delete(scope.get(), replyId, userId);
+        } else {
+            replyService.deleteReply(type, resolvedScopeId, threadId, replyId, userId);
+        }
         return ResponseEntity.noContent().build();
     }
 }

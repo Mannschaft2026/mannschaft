@@ -43,6 +43,14 @@ public interface OrganizationRepository extends JpaRepository<OrganizationEntity
             """)
     List<Long> findActiveIdsByIdIn(@Param("ids") Collection<Long> ids);
 
+    /** 指定 ID のうち ACTIVE（承諾済み）かつ未削除の組織 ID だけを返す。{@link #findActiveIdsByIdIn} と違い、アーカイブ済みも含む。 */
+    @Query("""
+            SELECT o.id FROM OrganizationEntity o WHERE o.id IN :ids
+              AND o.lifecycleStatus = com.mannschaft.app.organization.entity.OrganizationEntity.LifecycleStatus.ACTIVE
+              AND o.deletedAt IS NULL
+            """)
+    List<Long> findOpenIdsByIdIn(@Param("ids") Collection<Long> ids);
+
     /**
      * 指定 ID のうち、未ログイン公開ページと同じ条件（visibility = PUBLIC・ACTIVE・未アーカイブ・未削除。
      * {@link #findPublicOrganizationById(Long)} と同一）を満たす組織 ID だけを返す

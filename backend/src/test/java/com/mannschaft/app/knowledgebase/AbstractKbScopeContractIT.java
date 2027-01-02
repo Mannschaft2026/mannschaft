@@ -10,6 +10,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -146,8 +147,8 @@ abstract class AbstractKbScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @AfterEach
     void cleanUp() {
-        List<Object> scopes = List.of(scopeId, otherScopeId);
-        for (Object scope : scopes) {
+        List<Long> scopes = List.of(scopeId, otherScopeId);
+        for (Long scope : scopes) {
             jdbc.update("DELETE FROM kb_page_favorites WHERE kb_page_id IN (SELECT id FROM kb_pages WHERE scope_id = ?)", scope);
             jdbc.update("DELETE FROM kb_page_revisions WHERE kb_page_id IN (SELECT id FROM kb_pages WHERE scope_id = ?)", scope);
             jdbc.update("DELETE FROM kb_page_pins WHERE scope_id = ?", scope);
@@ -161,7 +162,12 @@ abstract class AbstractKbScopeContractIT extends AbstractMySqlIntegrationTest {
             jdbc.update("DELETE FROM user_roles WHERE user_id = ?", userId);
         }
         String table = scopeType() == ScopeType.TEAM ? "teams" : "organizations";
-        scopes.forEach(scope -> jdbc.update("DELETE FROM " + table + " WHERE id = ?", scope));
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            for (Long scope : scopes) {
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, scopeType().name(), scope);
+                jdbc.update("DELETE FROM " + table + " WHERE id = ?", scope);
+            }
+        });
         users.values().forEach(userId -> jdbc.update("DELETE FROM users WHERE id = ?", userId));
     }
 

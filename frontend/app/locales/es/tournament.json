@@ -310,12 +310,6 @@
       "back": "Volver al torneo",
       "rank": "Pos.",
       "team": "Equipo",
-      "played": "PJ",
-      "winDrawLoss": "G/E/P",
-      "goalDiff": "DG",
-      "setsWonLost": "Sets G/P",
-      "points": "Pts",
-      "form": "Forma reciente",
       "recalculate": "Recalcular",
       "recalculated": "Clasificacion recalculada",
       "recalculateFailed": "No se pudo recalcular la clasificacion",
@@ -323,7 +317,28 @@
       "pdfFailed": "No se pudo exportar el PDF",
       "empty": "Sin datos de clasificacion",
       "noDivisions": "No hay divisiones registradas",
-      "loadFailed": "No se pudo cargar la clasificacion"
+      "loadFailed": "No se pudo cargar la clasificacion",
+      "short": {
+        "played": "PJ",
+        "winDrawLoss": "G/E/P",
+        "goalDiff": "DG",
+        "setsWonLost": "SG/SP",
+        "points": "Pts",
+        "form": "Forma"
+      },
+      "full": {
+        "played": "Partidos jugados",
+        "winDrawLoss": "Ganados/Empatados/Perdidos",
+        "goalDiff": "Diferencia de goles",
+        "setsWonLost": "Sets ganados/perdidos",
+        "points": "Puntos",
+        "form": "Forma reciente"
+      },
+      "formLetter": {
+        "W": "Victoria",
+        "D": "Empate",
+        "L": "Derrota"
+      }
     },
     "rankings": {
       "title": "Rankings",
@@ -522,7 +537,34 @@
       "ranking_score": "Anotación",
       "ranking_empty": "Selecciona un torneo del historial para ver los máximos anotadores",
       "record_points": "{count} pts"
-    }
+    },
+    "publicPage": {
+      "listTitle": "Torneos y ligas de {name}",
+      "listDescription": "Torneos y ligas públicos de {name}, con clasificaciones y resultados.",
+      "listHeading": "Torneos y ligas",
+      "empty": "No hay torneos públicos",
+      "loadFailedTitle": "No se pudo obtener la información del torneo",
+      "backToOrganization": "Volver a {name}",
+      "backToList": "Todos los torneos",
+      "detailTitle": "{name} | {org}",
+      "detailDescription": "Clasificación y resultados de {name}, torneo de {org}.",
+      "season": "Temporada",
+      "period": "Periodo",
+      "format": "Formato",
+      "divisionTabs": "Divisiones",
+      "noDivisions": "Todavía no hay divisiones",
+      "standingsHeading": "Clasificación",
+      "resultsHeading": "Resultados",
+      "matrixHeading": "Cuadro de resultados",
+      "bracketHeading": "Cuadro eliminatorio",
+      "bracketEmpty": "Todavía no hay cuadro eliminatorio",
+      "hiddenTeam": "Equipo no mostrado",
+      "divisionLoadFailedTitle": "No se pudo obtener esta división",
+      "prev": "Anterior",
+      "next": "Siguiente",
+      "page": "{page} / {total}"
+    },
+    "scrollHint": "Desliza hacia los lados para ver más"
   },
   "dashboard_widgets": {
     "team_record_title": "Historial de torneos",

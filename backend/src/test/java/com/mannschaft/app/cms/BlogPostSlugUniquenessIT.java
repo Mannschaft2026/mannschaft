@@ -6,6 +6,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.support.test.RoleSeedSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
@@ -21,7 +22,11 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -66,13 +71,38 @@ class BlogPostSlugUniquenessIT extends AbstractMySqlIntegrationTest {
     private Long orgId;
     private Long adminId;
 
+    @Autowired private PlatformTransactionManager transactionManager;
+    private String key;
+
+    @BeforeTransaction
+    void createCommittedScopes() {
+        key = UUID.randomUUID().toString().substring(0, 8);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            teamAId = TeamOrgFixtureHelper.insertTeam(em, "slug一意チームA", "slug-uq-a-" + key);
+            teamBId = TeamOrgFixtureHelper.insertTeam(em, "slug一意チームB", "slug-uq-b-" + key);
+            orgId = TeamOrgFixtureHelper.insertOrganization(em, "slug一意組織", "slug-uq-o-" + key);
+        });
+    }
+
+    @AfterTransaction
+    void deleteCommittedScopes() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            deleteParent("TEAM", "teams", teamAId);
+            deleteParent("TEAM", "teams", teamBId);
+            deleteParent("ORGANIZATION", "organizations", orgId);
+        });
+    }
+
+    private void deleteParent(String kind, String table, Long id) {
+        if (id != null) {
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, kind, id);
+            em.createNativeQuery("DELETE FROM " + table + " WHERE id = :id").setParameter("id", id).executeUpdate();
+        }
+    }
+
     @BeforeEach
     void setUp() {
-        String key = UUID.randomUUID().toString().substring(0, 8);
         insertRoleIfAbsent();
-        teamAId = TeamOrgFixtureHelper.insertTeam(em, "slug一意チームA", "slug-uq-a-" + key);
-        teamBId = TeamOrgFixtureHelper.insertTeam(em, "slug一意チームB", "slug-uq-b-" + key);
-        orgId = TeamOrgFixtureHelper.insertOrganization(em, "slug一意組織", "slug-uq-o-" + key);
         adminId = insertUser("slug-uq-admin-" + key + "@example.com");
         MembershipTestHelper.insertUserRole(em, adminId, "ADMIN", teamAId, null);
         MembershipTestHelper.insertMembership(em, adminId, ScopeType.TEAM, teamAId, RoleKind.MEMBER);

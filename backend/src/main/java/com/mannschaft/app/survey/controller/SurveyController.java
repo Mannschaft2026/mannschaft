@@ -16,6 +16,7 @@ import com.mannschaft.app.survey.dto.UpdateSurveyRequest;
 import com.mannschaft.app.survey.service.SurveyAccessGuard;
 import com.mannschaft.app.survey.service.SurveyResultService;
 import com.mannschaft.app.survey.service.SurveyService;
+import com.mannschaft.app.survey.service.SurveyScopedWrite;
 import com.mannschaft.app.team.service.TeamService;
 
 import java.util.List;
@@ -58,6 +59,7 @@ public class SurveyController {
     private final SurveyService surveyService;
     private final SurveyResultService surveyResultService;
     private final SurveyAccessGuard surveyAccessGuard;
+    private final SurveyScopedWrite scopedWrite;
     private final OrganizationService organizationService;
     private final TeamService teamService;
 
@@ -114,9 +116,9 @@ public class SurveyController {
         String canonicalScopeType = resolveScopeType(scopeType);
         Long resolvedScopeId = resolveScopeId(scopeType, scopeId);
         Long currentUserId = SecurityUtils.getCurrentUserId();
-        surveyAccessGuard.checkCanCreate(currentUserId, canonicalScopeType, resolvedScopeId);
-        SurveyDetailResponse response = surveyService.createSurvey(
-                canonicalScopeType, resolvedScopeId, currentUserId, request);
+        SurveyDetailResponse response = scopedWrite.execute(canonicalScopeType, resolvedScopeId,
+                () -> surveyAccessGuard.checkCanCreate(currentUserId, canonicalScopeType, resolvedScopeId),
+                () -> surveyService.createSurvey(canonicalScopeType, resolvedScopeId, currentUserId, request));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -138,9 +140,10 @@ public class SurveyController {
             @Valid @RequestBody UpdateSurveyRequest request) {
         String canonicalScopeType = resolveScopeType(scopeType);
         Long resolvedScopeId = resolveScopeId(scopeType, scopeId);
-        surveyAccessGuard.checkCanManage(
-                SecurityUtils.getCurrentUserId(), canonicalScopeType, resolvedScopeId, surveyId);
-        SurveyResponse response = surveyService.updateSurvey(canonicalScopeType, resolvedScopeId, surveyId, request);
+        Long userId = SecurityUtils.getCurrentUserId();
+        SurveyResponse response = scopedWrite.execute(canonicalScopeType, resolvedScopeId,
+                () -> surveyAccessGuard.checkCanManage(userId, canonicalScopeType, resolvedScopeId, surveyId),
+                () -> surveyService.updateSurvey(canonicalScopeType, resolvedScopeId, surveyId, request));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -159,9 +162,10 @@ public class SurveyController {
             @PathVariable Long surveyId) {
         String canonicalScopeType = resolveScopeType(scopeType);
         Long resolvedScopeId = resolveScopeId(scopeType, scopeId);
-        surveyAccessGuard.checkCanManage(
-                SecurityUtils.getCurrentUserId(), canonicalScopeType, resolvedScopeId, surveyId);
-        SurveyResponse response = surveyService.publishSurvey(canonicalScopeType, resolvedScopeId, surveyId, false);
+        Long userId = SecurityUtils.getCurrentUserId();
+        SurveyResponse response = scopedWrite.execute(canonicalScopeType, resolvedScopeId,
+                () -> surveyAccessGuard.checkCanManage(userId, canonicalScopeType, resolvedScopeId, surveyId),
+                () -> surveyService.publishSurvey(canonicalScopeType, resolvedScopeId, surveyId, false));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -180,9 +184,10 @@ public class SurveyController {
             @PathVariable Long surveyId) {
         String canonicalScopeType = resolveScopeType(scopeType);
         Long resolvedScopeId = resolveScopeId(scopeType, scopeId);
-        surveyAccessGuard.checkCanManage(
-                SecurityUtils.getCurrentUserId(), canonicalScopeType, resolvedScopeId, surveyId);
-        SurveyResponse response = surveyService.closeSurvey(canonicalScopeType, resolvedScopeId, surveyId);
+        Long userId = SecurityUtils.getCurrentUserId();
+        SurveyResponse response = scopedWrite.execute(canonicalScopeType, resolvedScopeId,
+                () -> surveyAccessGuard.checkCanManage(userId, canonicalScopeType, resolvedScopeId, surveyId),
+                () -> surveyService.closeSurvey(canonicalScopeType, resolvedScopeId, surveyId));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -201,9 +206,13 @@ public class SurveyController {
             @PathVariable Long surveyId) {
         String canonicalScopeType = resolveScopeType(scopeType);
         Long resolvedScopeId = resolveScopeId(scopeType, scopeId);
-        surveyAccessGuard.checkCanManage(
-                SecurityUtils.getCurrentUserId(), canonicalScopeType, resolvedScopeId, surveyId);
-        surveyService.deleteSurvey(canonicalScopeType, resolvedScopeId, surveyId);
+        Long userId = SecurityUtils.getCurrentUserId();
+        scopedWrite.execute(canonicalScopeType, resolvedScopeId,
+                () -> surveyAccessGuard.checkCanManage(userId, canonicalScopeType, resolvedScopeId, surveyId),
+                () -> {
+                    surveyService.deleteSurvey(canonicalScopeType, resolvedScopeId, surveyId);
+                    return null;
+                });
         return ResponseEntity.noContent().build();
     }
 
@@ -230,7 +239,7 @@ public class SurveyController {
      * F05.4 §4.5 アンケート結果 CSV エクスポート。
      *
      * <p>ADMIN+ / 作成者 / 結果閲覧者が利用可能。匿名アンケートの場合は回答者列を「匿名」と表示し、
-     * 5名未満の場合は集計サマリのみ返す（匿名性保証）。</p>
+     * 5名未満の場合と匿名アンケートの締切前は集計サマリのみ返す（匿名性保証）。</p>
      */
     @SupportAccessDenied
     @GetMapping(value = "/{surveyId}/results/export", produces = "text/csv; charset=UTF-8")

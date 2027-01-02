@@ -4,6 +4,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.todo.entity.ProjectEntity;
 import com.mannschaft.app.todo.entity.ProjectMilestoneEntity;
 import com.mannschaft.app.todo.entity.TodoEntity;
@@ -110,13 +111,15 @@ class MilestoneGateScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long teamId;
     private Long otherTeamId;
 
+    private final List<TeamOrgFixtureHelper.CommittedTeam> committedTeams = new java.util.ArrayList<>();
+
     private final List<Long> projectIds = new java.util.ArrayList<>();
 
     @BeforeEach
     void setUp() {
         String uniq = Long.toString(System.nanoTime(), 36);
-        teamId = insertTeam("GATEIDOR チーム", "ga-" + uniq);
-        otherTeamId = insertTeam("GATEIDOR 別チーム", "gb-" + uniq);
+        teamId = insertTeam("GATEIDOR チーム");
+        otherTeamId = insertTeam("GATEIDOR 別チーム");
         actorId = insertUser("gateidor-actor-" + uniq + "@example.com");
         victimId = insertUser("gateidor-victim-" + uniq + "@example.com");
         MembershipTestHelper.insertMembership(em, actorId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
@@ -129,11 +132,17 @@ class MilestoneGateScopeContractIT extends AbstractMySqlIntegrationTest {
     void tearDown() throws Exception {
         SecurityContextHolder.clearContext();
         // 監査ログは別スレッドで確定するため、テストのロールバックでは消えない。
-        awaitAuditIdle();
-        newTransaction().executeWithoutResult(status -> em.createNativeQuery(
-                        "DELETE FROM audit_logs WHERE JSON_EXTRACT(metadata, '$.projectId') IN (:ids)")
-                .setParameter("ids", projectIds)
-                .executeUpdate());
+        try {
+            awaitAuditIdle();
+            if (!projectIds.isEmpty()) {
+                newTransaction().executeWithoutResult(status -> em.createNativeQuery(
+                                "DELETE FROM audit_logs WHERE JSON_EXTRACT(metadata, '$.projectId') IN (:ids)")
+                        .setParameter("ids", projectIds)
+                        .executeUpdate());
+            }
+        } finally {
+            committedTeams.forEach(team -> team.rollbackAndDelete(transactionManager, em));
+        }
     }
 
     @ParameterizedTest(name = "{0}")
@@ -351,16 +360,9 @@ class MilestoneGateScopeContractIT extends AbstractMySqlIntegrationTest {
         return MembershipTestHelper.findUserIdByEmail(em, email);
     }
 
-    private Long insertTeam(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("slug", slug)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
-                .setParameter("slug", slug)
-                .getSingleResult()).longValue();
+    private Long insertTeam(String name) {
+        var team = TeamOrgFixtureHelper.commitTeam(transactionManager, em, name);
+        committedTeams.add(team);
+        return team.id();
     }
 }

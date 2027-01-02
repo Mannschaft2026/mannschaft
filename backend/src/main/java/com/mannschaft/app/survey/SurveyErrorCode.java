@@ -91,7 +91,15 @@ public enum SurveyErrorCode implements ErrorCode {
      * IllegalArgumentException を握りつぶさず 400（Severity.WARN）で正直に返す。
      */
     INVALID_ENUM_VALUE("SURVEY_024",
-            "指定された値が不正です", Severity.WARN);
+            "指定された値が不正です", Severity.WARN),
+
+    /** 匿名アンケートの締切前は結果を見せない（CMP-261231-0026）。結果を見る権限がある閲覧者にだけ返す。 */
+    ANONYMOUS_RESULTS_BEFORE_CLOSE("SURVEY_025",
+            "匿名アンケートの結果は、締切後に表示されます", Severity.WARN),
+
+    /** 匿名アンケートの回答者が5人未満の間は結果を見せない（CMP-261231-0026）。結果を見る権限がある閲覧者にだけ返す。 */
+    ANONYMOUS_RESULTS_FEW_RESPONDENTS("SURVEY_026",
+            "匿名アンケートの結果は、回答者が5人以上のときだけ表示されます", Severity.WARN);
 
     private final String code;
     private final String message;

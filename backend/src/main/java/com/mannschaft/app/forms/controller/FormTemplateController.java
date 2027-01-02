@@ -7,6 +7,7 @@ import com.mannschaft.app.forms.dto.CreateFormTemplateRequest;
 import com.mannschaft.app.forms.dto.FormTemplateResponse;
 import com.mannschaft.app.forms.dto.UpdateFormTemplateRequest;
 import com.mannschaft.app.forms.service.FormTemplateService;
+import com.mannschaft.app.forms.service.FormTemplateWriteFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -37,6 +38,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class FormTemplateController {
 
     private final FormTemplateService templateService;
+    private final FormTemplateWriteFacade templateWrites;
 
 
     /**
@@ -83,7 +85,7 @@ public class FormTemplateController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @Valid @RequestBody CreateFormTemplateRequest request) {
-        FormTemplateResponse response = templateService.createTemplate(
+        FormTemplateResponse response = templateWrites.createTemplate(
                 scopeType, scopeId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -99,7 +101,7 @@ public class FormTemplateController {
             @PathVariable Long scopeId,
             @PathVariable Long templateId,
             @Valid @RequestBody UpdateFormTemplateRequest request) {
-        FormTemplateResponse response = templateService.updateTemplate(
+        FormTemplateResponse response = templateWrites.updateTemplate(
                 scopeType, scopeId, SecurityUtils.getCurrentUserId(), templateId, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -114,7 +116,7 @@ public class FormTemplateController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @PathVariable Long templateId) {
-        FormTemplateResponse response = templateService.publishTemplate(
+        FormTemplateResponse response = templateWrites.publishTemplate(
                 scopeType, scopeId, SecurityUtils.getCurrentUserId(), templateId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -129,7 +131,7 @@ public class FormTemplateController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @PathVariable Long templateId) {
-        FormTemplateResponse response = templateService.closeTemplate(
+        FormTemplateResponse response = templateWrites.closeTemplate(
                 scopeType, scopeId, SecurityUtils.getCurrentUserId(), templateId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -144,7 +146,7 @@ public class FormTemplateController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @PathVariable Long templateId) {
-        templateService.deleteTemplate(scopeType, scopeId, SecurityUtils.getCurrentUserId(), templateId);
+        templateWrites.deleteTemplate(scopeType, scopeId, SecurityUtils.getCurrentUserId(), templateId);
         return ResponseEntity.noContent().build();
     }
 
@@ -161,7 +163,7 @@ public class FormTemplateController {
             @PathVariable String scopeType,
             @PathVariable Long scopeId,
             @PathVariable Long templateId) {
-        FormTemplateResponse response = templateService.duplicateTemplate(
+        FormTemplateResponse response = templateWrites.duplicateTemplate(
                 scopeType, scopeId, templateId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }

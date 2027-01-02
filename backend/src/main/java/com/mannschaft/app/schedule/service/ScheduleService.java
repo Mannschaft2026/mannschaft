@@ -778,7 +778,7 @@ public class ScheduleService {
     }
 
     /** Long 版 {@link #checkScheduleManagementAccess(Long, Long)} と分岐を同一に保つこと（委譲深さの都合で展開が重複している）。 */
-    private void checkScheduleManagementAccess(ScheduleEntity schedule, Long userId) {
+    void checkScheduleManagementAccess(ScheduleEntity schedule, Long userId) {
         if (schedule.isTeamScope()) {
             checkManagementScopeAccess(userId, schedule.getTeamId(), SCOPE_TYPE_TEAM);
         } else if (schedule.isOrganizationScope()) {
@@ -788,7 +788,7 @@ public class ScheduleService {
         }
     }
 
-    private void checkManagementScopeAccess(Long userId, Long scopeId, String scopeType) {
+    void checkManagementScopeAccess(Long userId, Long scopeId, String scopeType) {
         // 許可へ分岐する判定でTX参加Serviceの例外をcatchすると、外側TXがrollback-onlyになる。
         if (accessControlService.isAdminOrAbove(userId, scopeId, scopeType)) {
             return;
@@ -800,7 +800,7 @@ public class ScheduleService {
         throw new BusinessException(CommonErrorCode.COMMON_002);
     }
 
-    private void checkMemberScheduleDeleteAccess(ScheduleEntity schedule, Long userId) {
+    void checkMemberScheduleDeleteAccess(ScheduleEntity schedule, Long userId) {
         if (!schedule.isTeamScope() && !schedule.isOrganizationScope()) {
             return;
         }

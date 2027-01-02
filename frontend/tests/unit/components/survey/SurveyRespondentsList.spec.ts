@@ -480,4 +480,22 @@ describe('SurveyRespondentsList.vue — アリシゼーション対応（CMP-261
       t('surveys.respondents.remindBlockedCooldown', { at: formatDateTime(next) }),
     )
   }, 30_000)
+
+  it('CMP-261231-0026: 匿名で回答時刻が来ない回答済みの人は、時刻の代わりに「回答済み」を出す', async () => {
+    const wrapper = await mountSuspended(SurveyRespondentsList, {
+      props: {
+        scopeType: 'TEAM',
+        scopeId: '10',
+        surveyId: 99,
+        canRemind: true,
+        surveyStatus: 'PUBLISHED',
+        distribution: distribution(),
+      },
+    })
+    await flush()
+
+    const text = wrapper.get('[data-testid="respondent-item-1"]').text()
+    expect(text).toContain(t('surveys.respondents.respondedBadge'))
+    expect(text).not.toContain(t('surveys.respondents.unrespondedBadge'))
+  }, 30_000)
 })

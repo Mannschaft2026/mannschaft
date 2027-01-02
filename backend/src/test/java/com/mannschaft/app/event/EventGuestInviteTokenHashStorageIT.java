@@ -18,6 +18,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -35,10 +36,12 @@ import org.springframework.security.authentication.UsernamePasswordAuthenticatio
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.RequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import java.util.Set;
@@ -78,7 +81,9 @@ class EventGuestInviteTokenHashStorageIT extends AbstractMySqlIntegrationTest {
     @Autowired private EventRepository eventRepository;
     @Autowired private EventGuestInviteTokenRepository tokenRepository;
     @Autowired private EventTicketTypeRepository ticketTypeRepository;
+    @Autowired private PlatformTransactionManager transactionManager;
     @PersistenceContext private EntityManager em;
+    private final List<TeamOrgFixtureHelper.CommittedTeam> committedTeams = new ArrayList<>();
 
     private Long adminId;
     private Long eventAId;
@@ -112,6 +117,7 @@ class EventGuestInviteTokenHashStorageIT extends AbstractMySqlIntegrationTest {
     void tearDown() {
         appLogger.detachAppender(logAppender);
         SecurityContextHolder.clearContext();
+        committedTeams.forEach(team -> team.rollbackAndDelete(transactionManager, em));
     }
 
     @Test
@@ -270,11 +276,8 @@ class EventGuestInviteTokenHashStorageIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
-        em.createNativeQuery("INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                + "created_at, updated_at) VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name).getSingleResult()).longValue();
+        var team = TeamOrgFixtureHelper.commitTeam(transactionManager, em, name);
+        committedTeams.add(team);
+        return team.id();
     }
 }

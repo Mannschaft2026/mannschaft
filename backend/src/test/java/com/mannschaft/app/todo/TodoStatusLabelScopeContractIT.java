@@ -7,6 +7,8 @@ import com.mannschaft.app.todo.entity.TodoStatusLabelEntity;
 import com.mannschaft.app.todo.repository.TodoStatusLabelRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -21,8 +23,13 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -75,6 +82,11 @@ class TodoStatusLabelScopeContractIT extends AbstractMySqlIntegrationTest {
 
     @PersistenceContext
     private EntityManager em;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    private final List<CommittedParent> committedParents = new ArrayList<>();
 
     private Long teamAId;
     private Long teamBId;
@@ -171,6 +183,16 @@ class TodoStatusLabelScopeContractIT extends AbstractMySqlIntegrationTest {
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        TestTransaction.flagForRollback();
+        TestTransaction.end();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            for (CommittedParent parent : committedParents) {
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, parent.scope().name(), parent.id());
+                String table = parent.scope() == ScopeType.TEAM ? "teams" : "organizations";
+                em.createNativeQuery("DELETE FROM " + table + " WHERE id=:id AND slug=:slug")
+                        .setParameter("id", parent.id()).setParameter("slug", parent.slug()).executeUpdate();
+            }
+        });
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -678,28 +700,24 @@ class TodoStatusLabelScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("slug", slug)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
-                .setParameter("slug", slug)
-                .getSingleResult()).longValue();
+        return commitParent(ScopeType.TEAM, name, slug);
     }
 
     private Long insertOrganization(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name)
-                .setParameter("slug", slug)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE slug = :slug")
-                .setParameter("slug", slug)
-                .getSingleResult()).longValue();
+        return commitParent(ScopeType.ORGANIZATION, name, slug);
+    }
+
+    private Long commitParent(ScopeType scope, String name, String slug) {
+        // PRIMARYの独立照会が読む親だけをcommitし、子・在籍・ロールは試験TXに残す。
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        Long id = tx.execute(status -> scope == ScopeType.TEAM
+                ? TeamOrgFixtureHelper.insertTeam(em, name, slug)
+                : TeamOrgFixtureHelper.insertOrganization(em, name, slug));
+        committedParents.add(new CommittedParent(scope, id, slug));
+        return id;
+    }
+
+    private record CommittedParent(ScopeType scope, Long id, String slug) {
     }
 }

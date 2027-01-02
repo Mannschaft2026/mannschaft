@@ -16,13 +16,14 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class RecruitmentPenaltySettingService {
 
     private final RecruitmentPenaltySettingRepository settingRepository;
     private final AccessControlService accessControlService;
+    private final RecruitmentSettingsWriteLifecycle lifecycle;
 
     /** ペナルティ設定取得（なければデフォルト値で返す）。 */
+    @Transactional(readOnly = true)
     public RecruitmentPenaltySettingEntity getSetting(
             RecruitmentScopeType scopeType, Long scopeId, Long userId) {
         accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
@@ -36,14 +37,21 @@ public class RecruitmentPenaltySettingService {
     }
 
     /** ペナルティ設定を更新（なければ新規作成）。 */
-    @Transactional
     public RecruitmentPenaltySettingEntity upsertSetting(
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             boolean enabled, int thresholdCount, int thresholdPeriodDays,
             int penaltyDurationDays, PenaltyApplyScope applyScope,
             boolean autoNoShowDetection, int disputeAllowedDays) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        var mutation = lifecycle.authorize(scopeType, scopeId, userId);
+        return lifecycle.execute(mutation, () -> saveSetting(scopeType, scopeId, enabled,
+                thresholdCount, thresholdPeriodDays, penaltyDurationDays, applyScope,
+                autoNoShowDetection, disputeAllowedDays));
+    }
 
+    private RecruitmentPenaltySettingEntity saveSetting(
+            RecruitmentScopeType scopeType, Long scopeId, boolean enabled, int thresholdCount,
+            int thresholdPeriodDays, int penaltyDurationDays, PenaltyApplyScope applyScope,
+            boolean autoNoShowDetection, int disputeAllowedDays) {
         RecruitmentPenaltySettingEntity setting = settingRepository
                 .findByScopeTypeAndScopeId(scopeType, scopeId)
                 .orElseGet(() -> RecruitmentPenaltySettingEntity.builder()

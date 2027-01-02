@@ -37,7 +37,7 @@ public class ChatInviteCardPreviewRefresher {
                 return;
             }
             try {
-                channelWriteTransaction.execute(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND, () -> {
+                channelWriteTransaction.executeUnread(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND, () -> {
                     messageService.applyInviteCardPreview(
                             channelId, target.messageId(), data.scopeName() + " への招待を送りました");
                     return null;

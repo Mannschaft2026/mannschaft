@@ -8,11 +8,14 @@ import com.mannschaft.app.inbox.InboxSourceType;
 import com.mannschaft.app.inbox.InboxState;
 import com.mannschaft.app.inbox.dto.InboxItemDto;
 import com.mannschaft.app.inbox.service.InboxPriorityNormalizer;
+import com.mannschaft.app.inbox.service.InboxRowFixtures;
+import com.mannschaft.app.inbox.service.InboxSourceRows;
 import com.mannschaft.app.social.announcement.AnnouncementFeedEntity;
-import com.mannschaft.app.social.announcement.AnnouncementFeedQueryRepository;
 import com.mannschaft.app.social.announcement.AnnouncementFeedRepository;
-import com.mannschaft.app.social.announcement.AnnouncementReadStatusEntity;
-import com.mannschaft.app.social.announcement.AnnouncementReadStatusRepository;
+import com.mannschaft.app.social.announcement.AnnouncementInboxQueryService;
+import com.mannschaft.app.social.announcement.AnnouncementInboxQueryService.AnnouncementContent;
+import com.mannschaft.app.social.announcement.AnnouncementInboxQueryService.AnnouncementRow;
+import com.mannschaft.app.social.announcement.AnnouncementInboxQueryService.ScopeAccess;
 import com.mannschaft.app.social.announcement.AnnouncementScopeType;
 import com.mannschaft.app.payment.constant.ContentGateType;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
@@ -31,6 +34,7 @@ import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -63,31 +67,32 @@ class AnnouncementInboxAdapterTest {
     private final MembershipScopeQueryService membershipScopeQueryService =
             mock(MembershipScopeQueryService.class);
     private final RoleResolver roleResolver = mock(RoleResolver.class);
-    private final AnnouncementFeedQueryRepository feedQueryRepository =
-            mock(AnnouncementFeedQueryRepository.class);
+    private final AnnouncementInboxQueryService inboxQueryService = mock(AnnouncementInboxQueryService.class);
     private final AnnouncementFeedRepository feedRepository = mock(AnnouncementFeedRepository.class);
-    private final AnnouncementReadStatusRepository readStatusRepository =
-            mock(AnnouncementReadStatusRepository.class);
     private final InboxPriorityNormalizer normalizer = new InboxPriorityNormalizer();
     private final PaymentGateService paymentGateService = mock(PaymentGateService.class);
     /** 元コンテンツの公開状態（N9）。本テストの関心外なので「公開済み」とする（判定は IT で検証する）。 */
     private final com.mannschaft.app.social.announcement.AnnouncementSourcePublicationGuard sourcePublication =
             mock(com.mannschaft.app.social.announcement.AnnouncementSourcePublicationGuard.class);
-    @org.mockito.Captor
-    private org.mockito.ArgumentCaptor<List<Long>> historyChunks;
-
     private final AnnouncementInboxAdapter adapter = new AnnouncementInboxAdapter(
-            membershipScopeQueryService, roleResolver, feedQueryRepository, feedRepository,
-            readStatusRepository, normalizer,
+            membershipScopeQueryService, roleResolver, inboxQueryService, feedRepository, normalizer,
             new com.mannschaft.app.inbox.service.InboxDedupeKeyResolver(), paymentGateService, sourcePublication);
 
     @BeforeEach
-    void 既存表示認可契約は履歴候補を元scope全件として通す() {
-        org.mockito.Mockito.lenient().when(sourcePublication.isPublished(any(), any())).thenReturn(true);
-        given(feedQueryRepository.findScopeIdsWithHistory(any(), any()))
-                .willAnswer(invocation -> invocation.getArgument(1));
+    void 元コンテンツは公開済みとする() {
+        given(sourcePublication.isPublished(any(), any())).willReturn(true);
     }
 
+    /** 所属スコープで可視なお知らせを、1 段目（判定用の行）・2 段目（中身）の両方で返すようにする。 */
+    private void givenFeeds(AnnouncementFeedEntity... feeds) {
+        List<AnnouncementRow> rows = java.util.Arrays.stream(feeds).map(f -> new AnnouncementRow(f.getId(),
+                f.getScopeType(), f.getScopeId(), "BLOG_POST", f.getId() + 1_000, f.getPriority(),
+                f.getCreatedAt().toInstant(java.time.ZoneOffset.UTC))).toList();
+        List<AnnouncementContent> contents = java.util.Arrays.stream(feeds).map(f -> new AnnouncementContent(f.getId(),
+                f.getScopeType(), f.getScopeId(), f.getTitleCache(), f.getExcerptCache())).toList();
+        given(inboxQueryService.findRows(any(), anyInt())).willReturn(rows);
+        given(inboxQueryService.findContents(any(), any())).willReturn(contents);
+    }
 
     private final Map<com.mannschaft.app.common.visibility.ScopeKey, ViewerRole> freshRoles =
             new java.util.LinkedHashMap<>();
@@ -116,12 +121,6 @@ class AnnouncementInboxAdapterTest {
         return feed;
     }
 
-    private AnnouncementReadStatusEntity readStatus(Long feedId) {
-        AnnouncementReadStatusEntity r = mock(AnnouncementReadStatusEntity.class);
-        given(r.getAnnouncementFeedId()).willReturn(feedId);
-        return r;
-    }
-
     private void givenFullGateBatch(Long... feedIds) {
         Map<Long, GateCheckResponse> gates = java.util.Arrays.stream(feedIds)
                 .collect(java.util.stream.Collectors.toMap(
@@ -144,45 +143,34 @@ class AnnouncementInboxAdapterTest {
     private void noScopes() {
         given(membershipScopeQueryService.findActiveTeamIds(USER_ID)).willReturn(List.of());
         given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of());
-        given(readStatusRepository.findByUserIdAndAnnouncementFeedIdIn(eq(USER_ID), any()))
-                .willReturn(List.of());
     }
 
     @Test
-    void 非空履歴の型付きscopeだけ従来のwindowと可視性取得へ渡す() {
-        List<Long> teams = java.util.stream.LongStream.rangeClosed(1, 21).boxed().toList();
-        given(membershipScopeQueryService.findActiveTeamIds(USER_ID)).willReturn(teams);
-        given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of(10L));
-        givenFreshRole("TEAM", 10L, ViewerRole.MEMBER);
-        givenFreshRole("ORGANIZATION", 10L, ViewerRole.MEMBER);
-        given(feedQueryRepository.findScopeIdsWithHistory(eq(AnnouncementScopeType.TEAM), any())).willReturn(List.of(10L));
-        given(feedQueryRepository.findScopeIdsWithHistory(eq(AnnouncementScopeType.ORGANIZATION), any())).willReturn(List.of(10L));
-        var teamFeed = feed(801L, AnnouncementScopeType.TEAM, 10L, "NORMAL", "MEMBERS_AND_ABOVE", "チーム", null,
-                LocalDateTime.now(), null, null);
-        var orgFeed = feed(802L, AnnouncementScopeType.ORGANIZATION, 10L, "NORMAL", "MEMBERS_AND_ABOVE", "組織", null,
-                LocalDateTime.now(), null, null);
-        given(feedQueryRepository.findByScope(eq(AnnouncementScopeType.TEAM), eq(10L), any(), any(), eq(500)))
-                .willReturn(List.of(teamFeed));
-        given(feedQueryRepository.findByScope(eq(AnnouncementScopeType.ORGANIZATION), eq(10L), any(), any(), eq(500)))
-                .willReturn(List.of(orgFeed));
-        givenFullGateBatch(801L, 802L);
-        assertThat(adapter.fetch(USER_ID, 500)).extracting(InboxItemDto::sourceId).containsExactly(801L, 802L);
-        verify(feedQueryRepository, org.mockito.Mockito.times(2)).findByScope(any(), any(), any(), any(), eq(500));
-    }
+    @DisplayName("課金の判定は 1000 件ずつに分ける（件数が多いだけで SQL が失敗し、全件が黙って消えるのを防ぐ）")
+    void gateIsCheckedInChunks() {
+        given(membershipScopeQueryService.findActiveTeamIds(USER_ID)).willReturn(List.of(TEAM_ID));
+        givenFreshRole("TEAM", TEAM_ID, ViewerRole.MEMBER);
+        given(inboxQueryService.findRows(any(), anyInt())).willReturn(java.util.stream.LongStream.rangeClosed(1, 2001)
+                .mapToObj(id -> new AnnouncementRow(id, AnnouncementScopeType.TEAM, TEAM_ID, null, null, "NORMAL", null))
+                .toList());
+        List<Integer> chunkSizes = new java.util.ArrayList<>();
+        given(paymentGateService.checkAccessBatch(eq(ContentGateType.ANNOUNCEMENT), any(), eq(USER_ID), any(Map.class)))
+                .willAnswer(call -> {
+                    java.util.Collection<Long> ids = call.getArgument(1);
+                    chunkSizes.add(ids.size());
+                    return ids.stream().collect(java.util.stream.Collectors.toMap(
+                            id -> id, id -> new GateCheckResponse(true, false, List.of())));
+                });
 
-    @Test
-    void 履歴候補の後続chunk失敗は組織も含む元scope全件へ戻す() {
-        List<Long> teams = java.util.stream.LongStream.rangeClosed(1, 1001).boxed().toList();
-        given(membershipScopeQueryService.findActiveTeamIds(USER_ID)).willReturn(teams);
-        given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of(1L));
-        given(feedQueryRepository.findScopeIdsWithHistory(eq(AnnouncementScopeType.TEAM), any()))
-                .willReturn(List.of(1L)).willThrow(new IllegalStateException("履歴候補DB障害"));
-        assertThat(adapter.fetch(USER_ID, 500)).isEmpty();
-        verify(feedQueryRepository, org.mockito.Mockito.times(2))
-                .findScopeIdsWithHistory(eq(AnnouncementScopeType.TEAM), historyChunks.capture());
-        assertThat(historyChunks.getAllValues()).extracting(List::size).containsExactly(1000, 1);
-        assertThat(historyChunks.getAllValues().stream().flatMap(List::stream).toList()).containsExactlyElementsOf(teams);
-        verify(feedQueryRepository, org.mockito.Mockito.times(1002)).findByScope(any(), any(), any(), any(), eq(500));
+        InboxSourceRows all = adapter.fetchRows(USER_ID, 2001);
+
+        assertThat(all.rows()).hasSize(2001);
+        assertThat(all.truncated()).isFalse();
+        assertThat(chunkSizes).containsExactly(1000, 1000, 1);
+        assertThat(adapter.fetchRows(USER_ID, 2000)).satisfies(over -> {
+            assertThat(over.rows()).hasSize(2000);
+            assertThat(over.truncated()).isTrue();
+        });
     }
 
     @Test
@@ -207,32 +195,33 @@ class AnnouncementInboxAdapterTest {
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID)).willReturn(List.of(TEAM_ID));
             given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of());
             givenFreshRole("TEAM", TEAM_ID, ViewerRole.MEMBER);
-            given(feedQueryRepository.findByScope(eq(AnnouncementScopeType.TEAM), eq(TEAM_ID), any(), any(), anyInt()))
-                    .willReturn(List.of(hidden, locked, full));
+            givenFeeds(hidden, locked, full);
             given(paymentGateService.checkAccessBatch(
                     eq(ContentGateType.ANNOUNCEMENT), any(), eq(USER_ID), any(Map.class)))
                     .willReturn(java.util.Map.of(
                             80L, new GateCheckResponse(false, true, List.of()),
                             81L, new GateCheckResponse(false, false, List.of()),
                             82L, new GateCheckResponse(true, false, List.of())));
-            given(readStatusRepository.findByUserIdAndAnnouncementFeedIdIn(eq(USER_ID), any())).willReturn(List.of());
 
-            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+            List<InboxItemDto> items = InboxRowFixtures.read(adapter, USER_ID, 50);
 
             assertThat(items).extracting(InboxItemDto::sourceId).containsExactlyInAnyOrder(81L, 82L);
             InboxItemDto lockedItem = items.stream().filter(item -> item.sourceId().equals(81L)).findFirst().orElseThrow();
             assertThat(lockedItem.excerpt()).isNull();
-            assertThat(lockedItem.canonicalRef()).isEqualTo("ANNOUNCEMENT_FEED:81");
-            verify(paymentGateService).checkAccessBatch(
-                    eq(ContentGateType.ANNOUNCEMENT), any(), eq(USER_ID), any(Map.class));
+            assertThat(lockedItem.canonicalRef()).as("読めない元の投稿と結び付けない").isEqualTo("ANNOUNCEMENT_FEED:81");
+            assertThat(items).filteredOn(item -> item.sourceId().equals(82L)).as("読めるものは元の投稿で名寄せする")
+                    .extracting(InboxItemDto::canonicalRef).containsExactly("BLOG_POST:1082");
+            // 題名も秘匿のお知らせは、2 段目（中身）にも含めない
+            assertThat(adapter.fetchContents(USER_ID, List.of(80L))).doesNotContainKey(80L);
         }
 
         @Test
-        @DisplayName("所属がなければ空を返す（findByScope を呼ばない）")
+        @DisplayName("所属がなければ空を返す（お知らせを読まない）")
         void emptyWhenNoScopes() {
             noScopes();
 
-            assertThat(adapter.fetch(USER_ID, 50)).isEmpty();
+            assertThat(InboxRowFixtures.read(adapter, USER_ID, 50)).isEmpty();
+            org.mockito.Mockito.verifyNoInteractions(inboxQueryService);
         }
 
         @Test
@@ -246,14 +235,10 @@ class AnnouncementInboxAdapterTest {
                     .willReturn(List.of(TEAM_ID));
             given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of());
             givenFreshRole("TEAM", TEAM_ID, ViewerRole.MEMBER);
-            given(feedQueryRepository.findByScope(
-                    eq(AnnouncementScopeType.TEAM), eq(TEAM_ID), any(), any(), anyInt()))
-                    .willReturn(List.of(f));
-            given(readStatusRepository.findByUserIdAndAnnouncementFeedIdIn(eq(USER_ID), any()))
-                    .willReturn(List.of());
+            givenFeeds(f);
             givenFullGateBatch(30L);
 
-            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+            List<InboxItemDto> items = InboxRowFixtures.read(adapter, USER_ID, 50);
 
             assertThat(items).hasSize(1);
             InboxItemDto dto = items.get(0);
@@ -282,14 +267,10 @@ class AnnouncementInboxAdapterTest {
                     .willReturn(List.of(TEAM_ID));
             given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of());
             givenFreshRole("TEAM", TEAM_ID, ViewerRole.MEMBER);
-            given(feedQueryRepository.findByScope(
-                    eq(AnnouncementScopeType.TEAM), eq(TEAM_ID), any(), any(), anyInt()))
-                    .willReturn(List.of(u, i, n));
-            given(readStatusRepository.findByUserIdAndAnnouncementFeedIdIn(eq(USER_ID), any()))
-                    .willReturn(List.of());
+            givenFeeds(u, i, n);
             givenFullGateBatch(31L, 32L, 33L);
 
-            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+            List<InboxItemDto> items = InboxRowFixtures.read(adapter, USER_ID, 50);
 
             assertThat(items).extracting(InboxItemDto::sourceId, InboxItemDto::priority)
                     .containsExactlyInAnyOrder(
@@ -306,19 +287,15 @@ class AnnouncementInboxAdapterTest {
                     "MEMBERS_AND_ABOVE", "read", "e", now, null, null);
             AnnouncementFeedEntity unread = feed(41L, AnnouncementScopeType.TEAM, TEAM_ID, "NORMAL",
                     "MEMBERS_AND_ABOVE", "unread", "e", now, null, null);
-            AnnouncementReadStatusEntity rs = readStatus(40L);
             given(membershipScopeQueryService.findActiveTeamIds(USER_ID))
                     .willReturn(List.of(TEAM_ID));
             given(membershipScopeQueryService.findActiveOrganizationIds(USER_ID)).willReturn(List.of());
             givenFreshRole("TEAM", TEAM_ID, ViewerRole.MEMBER);
-            given(feedQueryRepository.findByScope(
-                    eq(AnnouncementScopeType.TEAM), eq(TEAM_ID), any(), any(), anyInt()))
-                    .willReturn(List.of(read, unread));
-            given(readStatusRepository.findByUserIdAndAnnouncementFeedIdIn(eq(USER_ID), any()))
-                    .willReturn(List.of(rs));
+            givenFeeds(read, unread);
+            given(inboxQueryService.findReadIds(eq(USER_ID), any())).willReturn(Set.of(40L));
             givenFullGateBatch(40L, 41L);
 
-            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+            List<InboxItemDto> items = InboxRowFixtures.read(adapter, USER_ID, 50);
 
             assertThat(items).extracting(InboxItemDto::sourceId, InboxItemDto::state)
                     .containsExactlyInAnyOrder(
@@ -327,8 +304,8 @@ class AnnouncementInboxAdapterTest {
         }
 
         @Test
-        @DisplayName("チームと組織の両スコープから集約し、重複 feed.id は 1 件に集約する")
-        void aggregatesTeamAndOrgDeduped() {
+        @DisplayName("チームと組織の両スコープを、それぞれのロールを付けて読み、集約する")
+        void aggregatesTeamAndOrg() {
             LocalDateTime now = LocalDateTime.now();
             AnnouncementFeedEntity teamFeed = feed(50L, AnnouncementScopeType.TEAM, TEAM_ID, "NORMAL",
                     "MEMBERS_AND_ABOVE", "t", "e", now, null, null);
@@ -340,20 +317,16 @@ class AnnouncementInboxAdapterTest {
                     .willReturn(List.of(ORG_ID));
             givenFreshRole("TEAM", TEAM_ID, ViewerRole.MEMBER);
             givenFreshRole("ORGANIZATION", ORG_ID, ViewerRole.MEMBER);
-            given(feedQueryRepository.findByScope(
-                    eq(AnnouncementScopeType.TEAM), eq(TEAM_ID), any(), any(), anyInt()))
-                    .willReturn(List.of(teamFeed));
-            given(feedQueryRepository.findByScope(
-                    eq(AnnouncementScopeType.ORGANIZATION), eq(ORG_ID), any(), any(), anyInt()))
-                    .willReturn(List.of(orgFeed));
-            given(readStatusRepository.findByUserIdAndAnnouncementFeedIdIn(eq(USER_ID), any()))
-                    .willReturn(List.of());
+            givenFeeds(teamFeed, orgFeed);
             givenFullGateBatch(50L, 51L);
 
-            List<InboxItemDto> items = adapter.fetch(USER_ID, 50);
+            List<InboxItemDto> items = InboxRowFixtures.read(adapter, USER_ID, 50);
 
             assertThat(items).extracting(InboxItemDto::sourceId)
                     .containsExactlyInAnyOrder(50L, 51L);
+            verify(inboxQueryService).findRows(List.of(
+                    new ScopeAccess(AnnouncementScopeType.TEAM, TEAM_ID, "MEMBER"),
+                    new ScopeAccess(AnnouncementScopeType.ORGANIZATION, ORG_ID, "MEMBER")), 51);
         }
     }
 

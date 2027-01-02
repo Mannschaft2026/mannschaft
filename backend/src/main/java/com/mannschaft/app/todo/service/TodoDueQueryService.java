@@ -34,18 +34,30 @@ public class TodoDueQueryService {
     private final TodoAssigneeRepository assigneeRepository;
     private final TodoAccessGuard todoAccessGuard;
 
-    /** 期限の近い担当 TODO。 */
-    public record DueTodo(Long id, String title, String description, LocalDate dueDate, LocalTime dueTime,
-                          TodoScopeType scopeType, Long scopeId) {
+    /** 期限の近い担当 TODO（判定用。題名・説明は持たない）。 */
+    public record DueTodo(Long id, LocalDate dueDate, LocalTime dueTime, TodoScopeType scopeType, Long scopeId) {
+    }
+
+    /** 期限の近い担当 TODO の中身。 */
+    public record DueTodoContent(Long id, String title, String description) {
     }
 
     /** 期限が {@code cutoff} 以前の未完了の担当 TODO を、期限の早い順に最大 {@code limit} 件返す。 */
     public List<DueTodo> findDueTodos(Long userId, LocalDate cutoff, int limit) {
         ViewableTodoScopes scopes = todoAccessGuard.findViewableAssignedScopes(userId);
-        return todoRepository.findMyDueTodos(userId, cutoff, orNone(scopes.teamIds()),
+        return todoRepository.findMyDueTodoRows(userId, cutoff, orNone(scopes.teamIds()),
                         orNone(scopes.organizationIds()), Limit.of(limit)).stream()
-                .map(todo -> new DueTodo(todo.getId(), todo.getTitle(), todo.getDescription(), todo.getDueDate(),
-                        todo.getDueTime(), todo.getScopeType(), todo.getScopeId()))
+                .map(todo -> new DueTodo(todo.getId(), todo.getDueDate(), todo.getDueTime(), todo.getScopeType(),
+                        todo.getScopeId()))
+                .toList();
+    }
+
+    /** 指定した TODO のうち、いまも {@link #findDueTodos} の条件に合うものの中身（合わないものは含めない）。 */
+    public List<DueTodoContent> findDueTodoContents(Long userId, LocalDate cutoff, Collection<Long> todoIds) {
+        ViewableTodoScopes scopes = todoAccessGuard.findViewableAssignedScopes(userId);
+        return todoRepository.findMyDueTodoContents(userId, cutoff, orNone(scopes.teamIds()),
+                        orNone(scopes.organizationIds()), todoIds).stream()
+                .map(todo -> new DueTodoContent(todo.getId(), todo.getTitle(), todo.getDescription()))
                 .toList();
     }
 

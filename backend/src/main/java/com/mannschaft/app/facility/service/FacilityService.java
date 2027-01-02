@@ -1,5 +1,9 @@
 package com.mannschaft.app.facility.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard.AuthorizedFacility;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard.AuthorizedScope;
+
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
@@ -43,6 +47,7 @@ public class FacilityService {
 
     private static final int SLOT_MINUTES = 30;
 
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final SharedFacilityRepository facilityRepository;
     private final FacilityUsageRuleRepository usageRuleRepository;
     private final FacilityBookingRepository bookingRepository;
@@ -71,8 +76,14 @@ public class FacilityService {
      * 施設を作成する。
      */
     @Transactional
-    public FacilityResponse createFacility(String scopeType, Long scopeId, Long userId,
-                                            CreateFacilityRequest request) {
+    public FacilityResponse createFacility(AuthorizedScope scope, Long userId, CreateFacilityRequest request) {
+        scope.lock(scopeLifecycleLockService);
+        return createFacilityInScope(scope, userId, request);
+    }
+
+    private FacilityResponse createFacilityInScope(AuthorizedScope scope, Long userId, CreateFacilityRequest request) {
+        String scopeType = scope.kind().name();
+        Long scopeId = scope.id();
         if (facilityRepository.existsByScopeTypeAndScopeIdAndNameAndDeletedAtIsNull(
                 scopeType, scopeId, request.getName())) {
             throw new BusinessException(FacilityErrorCode.FACILITY_NAME_DUPLICATE);
@@ -116,11 +127,12 @@ public class FacilityService {
      * 施設を一括作成する。
      */
     @Transactional
-    public List<FacilityResponse> bulkCreateFacilities(String scopeType, Long scopeId, Long userId,
+    public List<FacilityResponse> bulkCreateFacilities(AuthorizedScope scope, Long userId,
                                                         List<CreateFacilityRequest> requests) {
+        scope.lock(scopeLifecycleLockService);
         List<FacilityResponse> results = new ArrayList<>();
         for (CreateFacilityRequest request : requests) {
-            results.add(createFacility(scopeType, scopeId, userId, request));
+            results.add(createFacilityInScope(scope, userId, request));
         }
         return results;
     }
@@ -129,9 +141,10 @@ public class FacilityService {
      * 施設を更新する。
      */
     @Transactional
-    public FacilityDetailResponse updateFacility(String scopeType, Long scopeId, Long facilityId,
-                                                  UpdateFacilityRequest request) {
-        SharedFacilityEntity entity = findFacilityOrThrow(scopeType, scopeId, facilityId);
+    public FacilityDetailResponse updateFacility(AuthorizedFacility facility, UpdateFacilityRequest request) {
+        facility.scope().lock(scopeLifecycleLockService);
+        SharedFacilityEntity entity = findFacilityOrThrow(
+                facility.scope().kind().name(), facility.scope().id(), facility.facilityId());
 
         String imageUrlsJson = serializeImageUrls(request.getImageUrls());
 
@@ -161,8 +174,10 @@ public class FacilityService {
      * 施設を削除する（論理削除）。
      */
     @Transactional
-    public void deleteFacility(String scopeType, Long scopeId, Long facilityId) {
-        SharedFacilityEntity entity = findFacilityOrThrow(scopeType, scopeId, facilityId);
+    public void deleteFacility(AuthorizedFacility facility) {
+        facility.scope().lock(scopeLifecycleLockService);
+        SharedFacilityEntity entity = findFacilityOrThrow(
+                facility.scope().kind().name(), facility.scope().id(), facility.facilityId());
         entity.softDelete();
     }
 

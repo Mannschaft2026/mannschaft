@@ -142,7 +142,7 @@ public class ContactInviteTokenService {
 
         // サイレントブロックチェック
         boolean blocked = userBlockRepository.existsByBlockerIdAndBlockedId(currentUserId, issuerId)
-                || userBlockRepository.existsByBlockedIdAndBlockerId(issuerId, currentUserId);
+                || userBlockRepository.existsByBlockedIdAndBlockerId(currentUserId, issuerId);
         if (blocked) {
             return new SendContactRequestResponse(null, "PENDING");
         }
@@ -163,6 +163,8 @@ public class ContactInviteTokenService {
         if (!issuer.getContactApprovalRequired()) {
             // 自動承認: 双方の連絡先フォルダに追加
             contactService.addContactBidirectional(currentUserId, issuerId);
+            // 連絡先の関係の根拠として承認済みの記録を残す
+            contactService.recordInviteAcceptance(currentUserId, issuerId, entity.getId());
             // 招待URL使用通知
             sendInviteUsedNotification(currentUserId, issuerId, entity.getId());
             return new SendContactRequestResponse(null, "ACCEPTED");

@@ -23,6 +23,25 @@ async function open(isActive: boolean, isAnonymous: boolean) {
   return { paths: mocks.api.mock.calls.map(([path]) => path), hasResponded: data.hasResponded }
 }
 
+describe('useSurveyApi.getSurvey: 結果を伏せた理由（CMP-261231-0026）', () => {
+  beforeEach(() => mocks.api.mockReset())
+
+  it.each([
+    ['BEFORE_CLOSE', 'BEFORE_CLOSE'],
+    ['FEW_RESPONDENTS', 'FEW_RESPONDENTS'],
+    [null, null],
+    [undefined, null],
+  ])('応答の %s を %s として画面へ渡す', async (wire, expected) => {
+    mocks.support.isActive = false
+    mocks.api.mockImplementation((path: string) =>
+      Promise.resolve({
+        data: path === MINE ? [] : { id: 9, policy: { isAnonymous: true }, resultsWithheldReason: wire },
+      }))
+    const { data } = await useSurveyApi().getSurvey('TEAM', 'my-team', 9)
+    expect(data.resultsWithheldReason).toBe(expected)
+  })
+})
+
 describe('useSurveyApi.getSurvey: サポート閲覧中の自分の回答', () => {
   beforeEach(() => mocks.api.mockReset())
 

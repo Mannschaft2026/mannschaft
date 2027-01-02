@@ -81,7 +81,8 @@ class TeamScheduleControllerScheduledTaskTest {
         TeamScheduleController controller = new TeamScheduleController(
                 scheduleService, attendanceService, crossRefService,
                 reminderService, scheduledTaskService, nameResolverService,
-                org.mockito.Mockito.mock(com.mannschaft.app.common.activityschedule.ActivityScheduleFacade.class));
+                org.mockito.Mockito.mock(com.mannschaft.app.common.activityschedule.ActivityScheduleFacade.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.schedule.service.ScheduleWriteAccessGuard.class));
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setConversionService(scopeConversionService())

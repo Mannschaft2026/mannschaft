@@ -139,7 +139,7 @@ public class ChatChannelFacade {
                 channelService.inviteToZimmer(channelId, callerId, request), callerId, participantNames);
     }
 
-    /** F10.7: 問い合わせチャンネル設定を更新する（当該チームの ADMIN / DEPUTY_ADMIN、または SYSTEM_ADMIN）。 */
+    /** F10.7: 問い合わせチャンネル設定を更新する（当該チームの ADMIN、または MANAGE_CHAT を持つ DEPUTY_ADMIN）。 */
     public ChannelResponse updateInquiryChannel(Long channelId, UpdateInquiryChannelRequest request, Long userId) {
         ChatChannelEntity channel = channelService.findChannelOrThrow(channelId);
         ChatChannelMutationScope.Snapshot snapshot = channelLifecycleAccess.capture(channel);
@@ -150,7 +150,7 @@ public class ChatChannelFacade {
     /** チャンネルにメンバーを追加する（チャンネルの OWNER / ADMIN のみ）。 */
     public List<MemberResponse> addMembers(Long channelId, Long operatorUserId, AddMemberRequest request) {
         ChatChannelMutationScope.Snapshot snapshot = authorizeChannelManagerWrite(channelId, operatorUserId);
-        return writeChannel(snapshot, () -> memberService.addMembers(channelId, operatorUserId, request));
+        return writeUnreadChannel(snapshot, () -> memberService.addMembers(channelId, operatorUserId, request));
     }
 
     /**
@@ -182,7 +182,7 @@ public class ChatChannelFacade {
         ChatChannelEntity channel = channelService.findChannelOrThrow(channelId);
         ChatChannelMutationScope.Snapshot snapshot = channelLifecycleAccess.capture(channel);
         channelAccessGuard.requireSelfJoinable(channel, userId);
-        return writeChannel(snapshot, () -> memberService.joinChannel(channelId, userId));
+        return writeUnreadChannel(snapshot, () -> memberService.joinChannel(channelId, userId));
     }
 
     /** メンバーのロールを変更する（チャンネルの OWNER / ADMIN のみ。権限昇格の防止）。 */
@@ -194,30 +194,31 @@ public class ChatChannelFacade {
 
     /** 自分のメンバー行にあるチャンネル個人設定を更新する。 */
     public MemberResponse updateSettings(Long channelId, Long userId, ChannelSettingsRequest request) {
-        return writeOwnMemberState(channelId, userId, () -> memberService.updateSettings(channelId, userId, request));
+        return writeOwnMemberState(channelId, userId, false, () -> memberService.updateSettings(channelId, userId, request));
     }
 
     /** 自分のメンバー行にある通知・ピン留め・カテゴリの設定を更新する。 */
     public MemberResponse updateMySettings(Long channelId, Long userId, UpdateMyChannelSettingsRequest request) {
-        return writeOwnMemberState(channelId, userId, () -> memberService.updateMySettings(channelId, userId, request));
+        return writeOwnMemberState(channelId, userId, false, () -> memberService.updateMySettings(channelId, userId, request));
     }
 
     /** 自分のメンバー行の未読件数をリセットする。 */
     public void markAsRead(Long channelId, Long userId) {
-        writeOwnMemberState(channelId, userId, () -> {
+        writeOwnMemberState(channelId, userId, true, () -> {
             memberService.markAsRead(channelId, userId);
             return null;
         });
     }
 
-    private <T> T writeOwnMemberState(Long channelId, Long userId, Supplier<T> write) {
+    private <T> T writeOwnMemberState(Long channelId, Long userId, boolean unread, Supplier<T> write) {
         var captured = channelService.findChannel(channelId).map(channelLifecycleAccess::capture);
         // チャンネルが見えない場合も、従来どおり本人のメンバー行が無ければ同じ応答を返す。
         channelAccessGuard.requireOwnMemberForWrite(channelId, userId);
         ChatChannelMutationScope.Snapshot snapshot = captured.orElseThrow(
                 () -> new BusinessException(ChatErrorCode.MEMBER_NOT_FOUND));
         channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.MEMBER_NOT_FOUND);
-        return channelWriteTransaction.execute(snapshot, ChatErrorCode.MEMBER_NOT_FOUND, write);
+        return unread ? channelWriteTransaction.executeUnread(snapshot, ChatErrorCode.MEMBER_NOT_FOUND, write)
+                : channelWriteTransaction.execute(snapshot, ChatErrorCode.MEMBER_NOT_FOUND, write);
     }
 
     private ChatChannelMutationScope.Snapshot authorizeChannelAdminWrite(Long channelId, Long userId) {
@@ -232,6 +233,11 @@ public class ChatChannelFacade {
         ChatChannelMutationScope.Snapshot snapshot = channelLifecycleAccess.capture(channel);
         channelAccessGuard.requireChannelManagerRole(channel, operatorUserId, ChatErrorCode.CHANNEL_ACCESS_DENIED);
         return snapshot;
+    }
+
+    private <T> T writeUnreadChannel(ChatChannelMutationScope.Snapshot snapshot, Supplier<T> write) {
+        channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND);
+        return channelWriteTransaction.executeUnread(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND, write);
     }
 
     private <T> T writeChannel(ChatChannelMutationScope.Snapshot snapshot, Supplier<T> write) {

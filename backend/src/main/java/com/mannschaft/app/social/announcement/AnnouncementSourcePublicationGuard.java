@@ -1,6 +1,7 @@
 package com.mannschaft.app.social.announcement;
 
 import com.mannschaft.app.bulletin.service.BulletinThreadSurveySourceService;
+import com.mannschaft.app.bulletin.service.BulletinThreadSurveySourceService.LiveThreads;
 import com.mannschaft.app.circulation.service.CirculationPublicationStatusService;
 import com.mannschaft.app.cms.service.BlogPostPublicationStatusService;
 import com.mannschaft.app.common.BusinessException;
@@ -19,7 +20,7 @@ import java.util.function.Function;
 import java.util.stream.Stream;
 
 /**
- * お知らせの元コンテンツ（ブログ記事・タイムライン投稿・アンケート・回覧板）が公開済みかを判定する<b>唯一の窓口</b>
+ * お知らせの元コンテンツ（ブログ記事・タイムライン投稿・アンケート・回覧板・掲示板スレッド）が公開済みかを判定する<b>唯一の窓口</b>
  * （F02.6 §5.3「元コンテンツの公開状態」・N9）。
  *
  * <h2>定義（一覧クエリと同じ）</h2>
@@ -30,9 +31,10 @@ import java.util.stream.Stream;
  * {@link AnnouncementSourceType#SURVEY} は PUBLISHED / CLOSED、{@link AnnouncementSourceType#CIRCULATION_DOCUMENT} は
  * ACTIVE / COMPLETED の未削除の元が存在するときだけ公開済みとする（CMP-261122-1300。下書き・アーカイブ・取消・論理削除・孤児・
  * ソース ID が {@code null} は非公開。許す状態は各ドメインの Service が持つ）。
- * {@link AnnouncementSourceType#BULLETIN_THREAD} は、アンケートの専用スレッド（{@code source_type = 'SURVEY'}）に限り
- * 親アンケートが {@code SURVEY} と同じ基準（PUBLISHED / CLOSED の未削除）で公開済みのときだけ公開済みとする
- * （ALIC-1。下書きアンケートの題名をお知らせ経由で漏らさない）。それ以外のスレッドは従来どおり判定しない。
+ * {@link AnnouncementSourceType#BULLETIN_THREAD} は、<b>論理削除されていないスレッドが存在する</b>ときだけ公開済みとする
+ * （CMP-261231-1138。削除済み・孤児・ソース ID が {@code null} は非公開）。アンケートの専用スレッド
+ * （{@code source_type = 'SURVEY'}）はさらに、親アンケートが {@code SURVEY} と同じ基準（PUBLISHED / CLOSED の未削除）で
+ * 公開済みであること（ALIC-1。下書きアンケートの題名をお知らせ経由で漏らさない）。
  * 他のソース種別は判定しない（常に公開済み扱い）。一覧の正準 WHERE 句
  * （{@code AnnouncementFeedQueryRepository#SOURCE_PUBLISHED_CONDITION}）と同じ定義である。</p>
  *
@@ -42,6 +44,7 @@ import java.util.stream.Stream;
  *       不在と同じ {@code ANNOUNCE_006} にする。他人の下書きの存在を応答差で悟らせない）</li>
  *   <li>お知らせ ID 指定の経路（ピン留め・削除の入口 Guard、単件既読・read-batch の判定部品、インボックスの可視判定、
  *       F00 Resolver の投影読込）。公開済みでなければ<b>お知らせが不在</b>と同じ扱いにする（タイトル・抜粋のキャッシュを返さない）</li>
+ *   <li>本文プレビュー（{@link AnnouncementPreviewService}）の掲示板の告知（ブログはプレビュー側の F00 に従う）</li>
  * </ul>
  *
  * <p>元コンテンツのドメインへは、リポジトリ・エンティティではなく各ドメインの Service 経由で問う。
@@ -84,11 +87,17 @@ public class AnnouncementSourcePublicationGuard {
         };
     }
 
-    /** アンケートの専用スレッドなら親アンケートの公開状態に従う（他のスレッドは判定しない）。 */
+    /** 生きているスレッドで、アンケートの専用スレッドなら親アンケートも公開済みか。 */
     private boolean isBulletinThreadPublished(Long threadId) {
-        return bulletinThreadSurveySource.findParentSurveyId(threadId)
-                .map(surveyStatus::isPublished)
-                .orElse(true);
+        if (threadId == null) {
+            return false;
+        }
+        LiveThreads live = bulletinThreadSurveySource.findLiveThreads(List.of(threadId));
+        if (live.plainThreadIds().contains(threadId)) {
+            return true;
+        }
+        Long parentSurveyId = live.surveyParents().get(threadId);
+        return parentSurveyId != null && surveyStatus.isPublished(parentSurveyId);
     }
 
     /**
@@ -105,8 +114,9 @@ public class AnnouncementSourcePublicationGuard {
         List<Long> surveyIds = idsOf(items, AnnouncementSourceType.SURVEY, sourceType, sourceId);
         List<Long> circulationIds = idsOf(items, AnnouncementSourceType.CIRCULATION_DOCUMENT, sourceType, sourceId);
         List<Long> threadIds = idsOf(items, AnnouncementSourceType.BULLETIN_THREAD, sourceType, sourceId);
-        Map<Long, Long> threadParentSurveys =
-                threadIds.isEmpty() ? Map.of() : bulletinThreadSurveySource.findParentSurveyIds(threadIds);
+        LiveThreads liveThreads = threadIds.isEmpty()
+                ? new LiveThreads(Set.of(), Map.of()) : bulletinThreadSurveySource.findLiveThreads(threadIds);
+        Map<Long, Long> threadParentSurveys = liveThreads.surveyParents();
         // 専用スレッドの親アンケートは、SURVEY 種別と合わせて 1 回で照会する
         List<Long> surveyQueryIds = threadParentSurveys.isEmpty() ? surveyIds
                 : Stream.concat(surveyIds.stream(), threadParentSurveys.values().stream())
@@ -130,7 +140,8 @@ public class AnnouncementSourcePublicationGuard {
                 case BULLETIN_THREAD -> {
                     Long threadId = sourceId.apply(item);
                     Long parentSurveyId = threadId == null ? null : threadParentSurveys.get(threadId);
-                    yield parentSurveyId == null || publishedSurveys.contains(parentSurveyId);
+                    yield containsId(liveThreads.plainThreadIds(), threadId)
+                            || containsId(publishedSurveys, parentSurveyId);
                 }
                 default -> true;
             };
