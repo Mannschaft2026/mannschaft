@@ -45,6 +45,8 @@ mockNuxtImport('useActivityPublicApi', () => () => ({
   fetchPublicOrgActivities: async () => [],
   fetchPublicTeamActivities: async () => [],
 }))
+// 公開組織ページの大会タブ用（タブを開くまで呼ばれない）
+mockNuxtImport('useTournamentBase', () => () => ({ getPublicTournaments: async () => ({ data: [] }) }))
 mockNuxtImport('useFaqApi', () => () => ({
   fetchPublicOrgFaqs: async () => [],
   fetchPublicTeamFaqs: async () => [],
