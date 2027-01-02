@@ -38,7 +38,6 @@ public class EventRegistrationService {
     private final EventGuestInviteTokenRepository inviteTokenRepository;
     private final SecretTokenVault vault;
     private final EventService eventService;
-    private final EventWriteFacade eventWrites;
     private final EventWriteTransaction writeTransaction;
     private final EventTicketService ticketService;
     private final EventMapper eventMapper;
@@ -138,11 +137,11 @@ public class EventRegistrationService {
      */
     public RegistrationResponse createGuestRegistration(Long eventId, GuestRegistrationRequest request) {
         EventEntity event = eventService.findEventOrThrow(eventId);
-        var scope = eventWrites.captureEvent(eventId);
+        var scope = writeTransaction.capture(event.getScopeType(), event.getScopeId());
         validateRegistrationOpen(event);
         String tokenHash = vault.hash(request.getInviteToken());
         requireUsableInvite(eventId, tokenHash);
-        eventWrites.requireLiveParent(scope);
+        writeTransaction.requireLiveParent(scope);
         return writeTransaction.execute(scope, () -> saveGuestRegistration(eventId, request, tokenHash));
     }
 

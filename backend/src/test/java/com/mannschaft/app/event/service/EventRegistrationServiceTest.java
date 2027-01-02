@@ -71,9 +71,6 @@ class EventRegistrationServiceTest {
     private com.mannschaft.app.common.token.SecretTokenVault vault = new com.mannschaft.app.common.token.SecretTokenVault();
 
     @Mock
-    private EventWriteFacade eventWrites;
-
-    @Mock
     private EventWriteTransaction writeTransaction;
 
     @InjectMocks
@@ -344,7 +341,7 @@ class EventRegistrationServiceTest {
             given(ticketTypeRepository.save(any(EventTicketTypeEntity.class))).willReturn(ticketType);
             given(eventMapper.toRegistrationResponse(savedEntity)).willReturn(response);
 
-            given(writeTransaction.execute(any(), any()))
+            given(writeTransaction.execute(org.mockito.ArgumentMatchers.isNull(), any()))
                     .willAnswer(invocation -> invocation.<Supplier<?>>getArgument(1).get());
 
             // When

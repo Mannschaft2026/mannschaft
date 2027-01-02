@@ -60,9 +60,6 @@ class EventRegistrationServiceAdditionalTest {
     private com.mannschaft.app.common.token.SecretTokenVault vault = new com.mannschaft.app.common.token.SecretTokenVault();
 
     @Mock
-    private EventWriteFacade eventWrites;
-
-    @Mock
     private EventWriteTransaction writeTransaction;
 
     @InjectMocks
