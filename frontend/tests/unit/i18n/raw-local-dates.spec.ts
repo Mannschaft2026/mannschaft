@@ -24,6 +24,8 @@ const FILES = [
   'components/payment/PaymentAdminPanel.vue',
   'components/project/ProjectMilestoneList.vue',
   'components/project/ProjectRelatedTodoRow.vue',
+  'components/reservation/ReservationList.vue',
+  'components/reservation/ReservationUnavailabilityManager.vue',
   'components/school/StudentTimelineCard.vue',
   'components/school/TeacherInboxNoticeList.vue',
   'components/shift-budget/AllocationFormModal.vue',
@@ -35,6 +37,7 @@ const FILES = [
   'pages/activities/[id].vue',
   'pages/activity/[id].vue',
   'pages/admin/ad-credit-limit-requests.vue',
+  'pages/admin/ad-rate-cards.vue',
   'pages/admin/advertiser-accounts.vue',
   'pages/admin/organizations.vue',
   'pages/admin/shift-budget/close-corrections.vue',
@@ -68,7 +71,9 @@ const FILES = [
   'pages/teams/[slug]/settings/hourly-rate.vue',
   'pages/villages/[id]/calendar.vue',
 ]
-const RAW = /\{\{\s*[\w.?]*\b(?:\w+Date|\w+Until|effectiveFrom|date(?:From|To)|recordedOn|startOn|endOn|\w+(?:Starts|Ends)On|createdAt\?\.substring\(0, 10\))\s*(?:(?:\?\?|\|\|)[^}]*)?\}\}/g
+/** 表の列に値をそのまま出させる書き方（本文のスロットが無い列）。 */
+const RAW_COLUMN = /<Column\b[^>]*\bfield="[\w.]*(?:Date|From|Until)"[^>]*\/>/g
+const RAW = /\{\{\s*[\w.?]*\b(?:\w+Date|w\.date|\w+Until|effectiveFrom|date(?:From|To)|recordedOn|startOn|endOn|\w+(?:Starts|Ends)On|createdAt\?\.substring\(0, 10\))\s*(?:(?:\?\?|\|\|)[^}]*)?\}\}/g
 
 describe('日付だけの値の表示', () => {
   afterEach(async () => { await useNuxtApp().$i18n.setLocale('en') })
@@ -87,7 +92,7 @@ describe('日付だけの値の表示', () => {
   it('対象の画面が、日付の値をそのまま出していない', () => {
     const raw = FILES.flatMap((f) => {
       const source = readFileSync(resolve(process.cwd(), 'app', f), 'utf-8')
-      return (source.match(RAW) ?? []).map((hit) => `${f}: ${hit}`)
+      return [...(source.match(RAW) ?? []), ...(source.match(RAW_COLUMN) ?? [])].map((hit) => `${f}: ${hit}`)
     })
     expect(raw).toEqual([])
   })

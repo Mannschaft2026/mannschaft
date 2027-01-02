@@ -9,7 +9,11 @@ const api = vi.hoisted(() => ({
 }))
 mockNuxtImport('useReservationApi', () => () => api)
 mockNuxtImport('useResourceName', () => () => ({ resourceName: '担当者', load: async () => undefined }))
-mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
+mockNuxtImport('useI18n', async () => {
+  const { ref } = await import('vue')
+  const locale = ref('ja')
+  return () => ({ t: (key: string) => key, locale })
+})
 
 afterEach(() => vi.useRealTimers())
 

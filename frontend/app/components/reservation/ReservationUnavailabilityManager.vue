@@ -16,6 +16,7 @@
 import dayjs from 'dayjs'
 import type { components } from '~/types/generated'
 import type { BlockedResourceType } from '~/composables/useReservationApi'
+import { formatNumericLocalDate } from '~/utils/localDate'
 
 type BlockedTimeResponse = components['schemas']['BlockedTimeResponse'] & {
   endsNextDay?: boolean
@@ -31,7 +32,7 @@ const props = defineProps<{
   disabled?: boolean
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const reservationApi = useReservationApi()
 const notification = useNotification()
 const { handleApiError } = useErrorHandler()
@@ -601,7 +602,7 @@ onMounted(async () => {
             <div class="flex flex-wrap items-center gap-2 text-sm">
               <Tag :value="targetLabel(item)" :severity="item.resource?.resourceType === 'STAFF' ? 'info' : 'secondary'" />
               <span class="font-medium text-surface-700 dark:text-surface-300">
-                {{ item.timeSlot?.blockedDate }}
+                {{ formatNumericLocalDate(item.timeSlot?.blockedDate, locale) }}
               </span>
               <span class="text-surface-500">{{ timeRangeLabel(item) }}</span>
             </div>
