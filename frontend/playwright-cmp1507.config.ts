@@ -16,8 +16,8 @@ export default defineConfig({
   workers: 1,
   reporter: [['list']],
   globalSetup: './tests/e2e/real/helpers/cmp1507-global-setup.ts',
-  // 後始末は n1p1 と同じ記録ファイル方式（記録の逆順に削除し、204/404 以外は失敗させる）
-  globalTeardown: './tests/e2e/real/helpers/n1p1-global-teardown.ts',
+  // 後始末は CMP-1507 専用台帳から行い、N1P1 の世界を削除しない。
+  globalTeardown: './tests/e2e/real/helpers/cmp1507-global-teardown.ts',
   use: {
     ...devices['Desktop Chrome'],
     baseURL: process.env.BASE_URL,

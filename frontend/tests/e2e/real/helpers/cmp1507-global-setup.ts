@@ -7,6 +7,7 @@ import { createActor, createOrg, createTeam, joinAsMember, must, recordAsset, RU
  * 画面で確かめる対象（チャットの並び・学期の作成と削除）は spec 側で必ず画面から操作する。
  */
 export const WORLD_FILE = path.resolve('tests', 'e2e', '.auth', 'cmp1507-world.json')
+export const CMP1507_ASSET_FILE = path.resolve('tests', 'e2e', '.auth', 'cmp1507-assets.json')
 
 export interface World {
   tag: string
@@ -35,12 +36,12 @@ export default async function globalSetup(): Promise<void> {
   const member = await createActor('Member')
   const outsider = await createActor('Outsider')
 
-  const orgA = await createOrg(admin, `C1507組織A ${tag}`)
-  const orgB = await createOrg(outsider, `C1507組織B ${tag}`)
+  const orgA = await createOrg(admin, `C1507組織A ${tag}`, 'PUBLIC', CMP1507_ASSET_FILE)
+  const orgB = await createOrg(outsider, `C1507組織B ${tag}`, 'PUBLIC', CMP1507_ASSET_FILE)
   await joinAsMember('organizations', admin, orgA.slug, member)
 
-  const t1 = await createTeam(admin, `C1507チーム ${tag}`)
-  await createTeam(outsider, `C1507別組織チーム ${tag}`)
+  const t1 = await createTeam(admin, `C1507チーム ${tag}`, 'PUBLIC', CMP1507_ASSET_FILE)
+  await createTeam(outsider, `C1507別組織チーム ${tag}`, 'PUBLIC', CMP1507_ASSET_FILE)
   await joinAsMember('teams', admin, t1.slug, member)
 
   const name = `C1507話題 ${tag}`
@@ -52,7 +53,7 @@ export default async function globalSetup(): Promise<void> {
   })
   const channel = { id: created.data.id as number, name }
   // チャンネルはチーム削除に連動して消えないため、個別に後始末する
-  recordAsset(`channel ${channel.id}`, `/api/v1/chat/channels/${channel.id}`, admin)
+  recordAsset(`channel ${channel.id}`, `/api/v1/chat/channels/${channel.id}`, admin, CMP1507_ASSET_FILE)
 
   // プロジェクト（#4306 の確認用）: マイルストーン2件（1件完了）、TODO 2件（1件完了・期限と担当者あり。マイルストーンは紐付くTODOの完了で自動的に完了になる）
   const project = (await must(admin, 'POST', `/api/v1/teams/${t1.slug}/projects`, { title: `C1507計画 ${tag}` })).data
