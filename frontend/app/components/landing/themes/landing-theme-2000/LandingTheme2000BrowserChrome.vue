@@ -1,10 +1,11 @@
 <script setup lang="ts">
 // ブラウザ風クロームフレーム（装飾用、すべて aria-hidden / role=complementary）
 // 振る舞いなし・純粋な見た目用コンポーネント
+const { t } = useI18n()
 </script>
 
 <template>
-  <div class="browser-chrome" role="complementary" aria-label="ブラウザフレーム（装飾）">
+  <div class="browser-chrome" role="complementary" :aria-label="t('landing.era_themes.y2000.browser_frame_label')">
     <div class="chrome-toolbar">
       <div class="chrome-buttons" aria-hidden="true">
         <span class="chrome-btn chrome-btn--back">◀</span>

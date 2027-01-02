@@ -450,12 +450,13 @@ class GlobalBulletinServiceTest {
                     .willReturn(List.of(THREAD_ID, THREAD_ID + 1, THREAD_ID + 2));
             // THREAD_ID は既読済み → スキップ。残り2件を既読化。
             given(readStatusRepository.findReadThreadIds(any(), eq(USER_ID))).willReturn(List.of(THREAD_ID));
-            given(threadRepository.findById(any())).willReturn(Optional.of(villageThread(false)));
-
             int marked = service.markAllAsReadGlobal(ScopeType.VILLAGE, 0L, VILLAGE_ID, USER_ID);
 
             assertThat(marked).isEqualTo(2);
             verify(villageBulletinAccessService).checkVillageBulletinViewAccess(VILLAGE_ID, USER_ID);
+            verify(readStatusRepository).saveAll(any());
+            verify(threadRepository).incrementReadCounts(eq(List.of(THREAD_ID + 1, THREAD_ID + 2)), any());
+            verify(threadRepository, never()).findById(any());
         }
 
         @Test

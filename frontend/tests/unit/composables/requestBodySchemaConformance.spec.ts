@@ -168,6 +168,8 @@ const {
 const { buildBlogPublishBody } = await import('~/composables/useBlogApi')
 const { buildDigestPeriod } = await import('~/composables/useTimelineDigestApi')
 const { useDatetime } = await import('~/composables/useDatetime')
+const { buildDigestConfigRequest, defaultDigestConfigForm, digestConfigFormFromResponse } =
+  await import('~/utils/digestConfigForm')
 
 // useDatetime は useAuthStore（Pinia）を参照する。未ログイン時は 'Asia/Tokyo' が既定。
 setActivePinia(createPinia())
@@ -299,6 +301,39 @@ describe('送信ボディ ↔ BE スキーマ 整合性', () => {
     it('snake_case の published_at を送らない', () => {
       const body = buildBlogPublishBody(new Date(), () => '2026-12-01T10:00:00+09:00')
       expect(body).not.toHaveProperty('published_at')
+    })
+  })
+
+  describe('DigestConfigRequest（ダイジェスト自動生成設定の保存）', () => {
+    const stored = digestConfigFormFromResponse({
+      id: 1,
+      scheduleType: 'WEEKLY',
+      scheduleTime: '21:15:00',
+      scheduleDayOfWeek: 0,
+      lastExecutedAt: null,
+      timezone: 'Asia/Tokyo',
+      digestStyle: 'SUMMARY',
+      includeReactions: true,
+      includePolls: true,
+      includeDiffFromPrevious: false,
+      autoPublish: false,
+      stylePresets: null,
+      minPostsThreshold: 3,
+      maxPostsPerDigest: 100,
+      contentMaxChars: 500,
+      language: 'ja',
+      customPromptSuffix: null,
+      autoTagIds: '[1, 2]',
+      isEnabled: true,
+    })
+
+    it.each([
+      ['未設定の既定値', defaultDigestConfigForm()],
+      ['保存済み設定', stored],
+    ])('設定フォームが送る本文（%s）がスキーマに適合する', (_, form) => {
+      const body = buildDigestConfigRequest('TEAM', 1, form)
+      expect(body).toHaveProperty('isEnabled')
+      assertConformsToSchema('DigestConfigRequest', body)
     })
   })
 

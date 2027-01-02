@@ -15,6 +15,8 @@ const props = defineProps<{
   canReply: boolean
   editing: boolean
   editSubmitting: boolean
+  /** このコメントの削除を処理中。 */
+  deleting?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -120,6 +122,7 @@ function confirmDelete() {
               size="small"
               severity="danger"
               :aria-label="t('schedule.comment.delete')"
+              :loading="deleting"
               @click="confirmDelete"
             />
           </div>

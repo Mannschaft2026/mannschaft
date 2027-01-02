@@ -11,7 +11,7 @@ import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.dashboard.controller.DashboardController;
 import com.mannschaft.app.dashboard.service.ActivityFeedService;
-import com.mannschaft.app.dashboard.service.ChatHubService;
+import com.mannschaft.app.dashboard.service.ChatHubFacade;
 import com.mannschaft.app.dashboard.service.DashboardService;
 import com.mannschaft.app.dashboard.service.DashboardWidgetService;
 import com.mannschaft.app.notification.repository.NotificationRepository;
@@ -110,7 +110,7 @@ class DashboardScheduleBatchN1Test {
     private DashboardService dashboardService;
 
     // ============ Controller 用の追加モック ============
-    @Mock private ChatHubService chatHubService;
+    @Mock private ChatHubFacade chatHubFacade;
     @Mock private TeamRepository teamRepository;
     @Mock private OrganizationRepository organizationRepository;
     @Mock private ContentVisibilityChecker contentVisibilityChecker;
@@ -156,7 +156,7 @@ class DashboardScheduleBatchN1Test {
                 dashboardServiceMock,
                 widgetService,
                 activityFeedService,
-                chatHubService,
+                chatHubFacade,
                 accessControlService,
                 notificationRepository,
                 timelinePostRepository,

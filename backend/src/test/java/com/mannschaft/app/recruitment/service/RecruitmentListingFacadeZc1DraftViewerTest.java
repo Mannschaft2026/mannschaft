@@ -77,6 +77,8 @@ class RecruitmentListingFacadeZc1DraftViewerTest {
     void setUp() {
         facade = new RecruitmentListingFacade(listingService, participantService, templateService,
                 accessControlService, visibilityChecker, scopeContentAccessGate,
+                // CMP-261217-1436: 募集管理の門（下書きの閲覧は PR-2 の範囲で、この試験では呼ばれない）
+                org.mockito.Mockito.mock(RecruitmentManageAccessGate.class),
                 scopeLifecycleLockService, teamLifecycleQuery, organizationLifecycleQuery);
         given(accessControlService.isSystemAdmin(PLATFORM)).willReturn(true);
         given(accessControlService.isSystemAdmin(OUTSIDER)).willReturn(false);
