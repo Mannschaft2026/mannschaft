@@ -166,9 +166,43 @@ node scripts/boundary-coordination.mjs handoff --territory common-core --owner <
 node scripts/boundary-coordination.mjs handoff --lane L1-A --owner <自UUID> --from existing:L1-A --to <自UUID> --confirmed-stopped --evidence '<既存担当の明示解放コメントURL・引継書>'
 ```
 
+### 旧ownerと連絡不能な場合の例外移管
+
+CMP-261231-2233 の例外手順は foundation・repayment-a・repayment-b・closure に適用する。旧ownerが応答可能なら、停止・保全・合意を確認して本人から通常の `handoff` を行う。
+
+1. 管理担当は、旧ownerへの連絡結果、旧セッション・足軽・ジョブ・共有編集の停止または隔離、未コミット・未追跡資産と計測原本・引継書の保全、受け手本人とUUIDの対応を確認する。証跡は親Issue #4022 のコメントに記録する。機密の原本は所定の保全先に留め、Issue には参照と確認結果だけを残す。
+2. リポジトリ管理者は、確認済み証跡を参照する個別裁可を親Issue #4022 に新規コメントする。本文は下のJSONブロックのみとし、`head` は正規 `status` の調整枝先端、`from` と `to` は実際の旧・新owner UUIDv4、4つの証跡は親Issueコメント ID の文字列に置き換える。状態・証跡・対象が変わった場合は、確認をやり直して新規裁可を発行する。
+
+```json
+{
+  "kind": "boundary-recovery/v1",
+  "campaign": "CMP-261021-0017",
+  "territory": "foundation",
+  "from": "<旧owner UUIDv4>",
+  "to": "<新owner UUIDv4>",
+  "head": "<statusで得た調整枝先端の40桁SHA>",
+  "unreachable": "<連絡不能を確認したコメントID>",
+  "isolation": "<停止または隔離を確認したコメントID>",
+  "preservation": "<資産保全を確認したコメントID>",
+  "recipient": "<受け手本人とUUIDを確認したコメントID>"
+}
+```
+
+3. 実行するリポジトリ管理者は、公式HTTPS originと、本人の認証済み `gh` を使い、main採用済みのCLIで実行する。
+
+```bash
+node scripts/boundary-coordination.mjs recover --territory foundation --from <旧UUID> --to <新UUID> --approval <裁可コメントID>
+```
+
+CLI は GitHub API で実行者・裁可者の管理権限と、親Issueの未編集の裁可および裁可時点までの証跡を確認する。証拠の内容と実際の停止・保全は手順1の管理担当が検証する。裁可の対象と現在の調整枝先端が一致するときだけ、通常pushで一度だけ適用する。競合や裁可の再利用は停止し、送信応答を失った場合は候補commitの到達性と新ownerを確認する。
+
+対象領地の owner を更新し、同領地の `working` は `paused` にする。既存hold・予約・履歴、他領地とゲートは維持する。裁可者・実行者・裁可コメント・旧新UUID・対象headと証跡を領地noteに記録する。新owner本人は `status --territory <領地>` で owner と共有予約を読み戻し、定期実行の接続・認証と自領の着手条件を確認する。
+
 ## 検証と受け入れ条件
 
 `node --test scripts/boundary-coordination.test.mjs` がAC1〜9の根拠である。ローカルbareを使う実Git競合、異なる領地の再試行、応答喪失/送信失敗、担当保持、UUID/移管、入口/gate、共有resource、L2並行、L5終結排他、依頼追記、dirty作業木/index/調整用追跡ref以外のref不変を検証する。PR軽量検査（`.github/workflows/pr-light-checks.yml` の `[Harness]` step。旧Harness CI）でも同じ試験を実行する。
+
+例外移管の試験は GitHub API 応答を検体化し、書き込みは隔離した実Git台帳に限定する。個別裁可による移管と予約・履歴の維持、権限不足・証跡不備・裁可対象の相違の拒否、競合時の停止、送信前と送信後の障害の区別を確認する。
 
 L0-M依存免除の追加試験は `計測免除AC1/2`（L1-B着手・完了、L0-Mと他lane不変、schema/keys/digest不変）、`計測免除AC3` の2本（build/weights・owner・L5排他、L1-G/L2入口・measurement停止条件）、`計測免除AC4`（status APIと実CLI全体/gradleの裁可表示）の4本。既存のL1-M未解消依存試験も維持し、CAS・通信失敗・dirty資産保全試験を削除しない。
 

@@ -127,6 +127,146 @@ test('AC4: 明示handoff後は旧ownerを拒否し新ownerのみ再開できる'
   assert.ok(resumed.territories['common-core'].note.includes(evidence));
   assert.ok(resumed.territories['common-core'].note.endsWith('\n引継書確認'));
 });
+
+const recoveryRepo = 'Mannschaft2026/mannschaft';
+const recoveryIssue = `https://api.github.com/repos/${recoveryRepo}/issues/4022`;
+const recoveryApprover = { id: 4, login: 'approval-admin', type: 'User' };
+const recoveryActor = { id: 5, login: 'execution-admin', type: 'User' };
+const evidenceTime = '2026-12-31T01:00:00Z';
+const approvalTime = '2026-12-31T02:00:00Z';
+async function recoveryFixture(t) {
+  const { c, repo } = await fixture(t);
+  await c.mutate('claim', { territory: 'foundation', owner });
+  const current = await c.read();
+  // 計測予約のあるplanningレーンと、停止済みでも引継ぎまでworking表示のレーンを再現する。
+  current.state.lanes['L0-M'].hold = null;
+  current.state.lanes['L0-M'].state = 'planning';
+  current.state.lanes['L1-M'].state = 'working';
+  current.state.lanes['L1-M'].held = [...manifest.lanes['L1-M'].resources];
+  const checkpoint = await c.commit(validateState(current.state, manifest), current.head);
+  await git(repo, ['push', 'origin', `${checkpoint}:${REF}`]);
+  const base = await c.read();
+  const options = { territory: 'foundation', from: owner, to: other, approval: '10' };
+  const record = {
+    kind: 'boundary-recovery/v1', campaign: manifest.campaign, territory: options.territory,
+    from: options.from, to: options.to, head: base.head,
+    unreachable: '11', isolation: '12', preservation: '13', recipient: '14',
+  };
+  const approval = {
+    id: 10, issue_url: recoveryIssue, user: recoveryApprover,
+    created_at: approvalTime, updated_at: approvalTime,
+  };
+  const permissions = { 'approval-admin': 'admin', 'execution-admin': 'admin' };
+  const state = { origin: `https://github.com/${recoveryRepo}.git`, evidenceUpdated: evidenceTime, alternateScript: false, beforePush: null, afterPush: null, pushes: 0 };
+  const actor = async (_repo, path) => {
+    if (path === 'user') return recoveryActor;
+    if (path.endsWith('/permission')) {
+      const user = [recoveryApprover, recoveryActor].find(entry => path.includes(`/${entry.login}/`));
+      assert.ok(user);
+      return { permission: permissions[user.login], user };
+    }
+    const id = Number(path.split('/').at(-1));
+    if (id === 10) return { ...approval, body: '\x60\x60\x60json\n' + JSON.stringify(record) + '\n\x60\x60\x60' };
+    if (id >= 11 && id <= 14) return { id, issue_url: recoveryIssue, body: '確認記録', created_at: evidenceTime, updated_at: state.evidenceUpdated };
+    throw new Error('証跡なし');
+  };
+  const runner = async (dir, args, input) => {
+    if (args[0] === 'remote' && args[1] === 'get-url') return state.origin;
+    if (state.alternateScript && args[0] === 'show' && args[1].endsWith(`:${script}`)) return '// mainに未採用';
+    if (args.includes('push')) {
+      assert.deepEqual(args.slice(0, 6), ['-c', 'credential.helper=', '-c', 'credential.helper=!gh auth git-credential', '-c', 'http.extraHeader=']);
+      state.pushes++;
+      await state.beforePush?.();
+      const result = await git(dir, args, input);
+      await state.afterPush?.();
+      return result;
+    }
+    return git(dir, args, input);
+  };
+  return { c, repo, base, options, record, approval, permissions, state, recovery: new Coordinator(repo, manifest, runner, actor) };
+}
+
+test('例外移管: 管理者の個別裁可を使い既存予約・履歴・他領地を維持して実Git台帳を移管する', async t => {
+  const { base, options, recovery, state } = await recoveryFixture(t);
+  const result = await recovery.recover(options);
+  const expected = structuredClone(base.state);
+  expected.operation = result.state.operation;
+  expected.territories.foundation.owner = other;
+  assert.match(result.state.territories.foundation.note, /裁可者: approval-admin \/ 実行者: execution-admin/);
+  assert.match(result.state.territories.foundation.note, /#issuecomment-10.*isolation=#issuecomment-12/);
+  expected.territories.foundation.note = result.state.territories.foundation.note;
+  expected.lanes['L1-M'].state = 'paused';
+  assert.deepEqual(result.state, expected);
+  assert.equal(result.owner, other);
+  assert.equal(result.recovered, false);
+  assert.equal(state.pushes, 1);
+  await assert.rejects(recovery.recover(options), /再裁可/);
+  assert.equal(state.pushes, 1);
+});
+
+test('例外移管: 権限、裁可の所在と改訂、本人性、証跡、対象領地が不正なら書き込まない', async t => {
+  const f = await recoveryFixture(t);
+  const { base, options, record, approval, permissions, recovery, state } = f;
+  const reject = async (pattern, overrides) => {
+    await assert.rejects(recovery.recover({ ...options, ...overrides }), pattern);
+    assert.equal(state.pushes, 0);
+    assert.equal((await recovery.read()).head, base.head);
+  };
+  permissions['execution-admin'] = 'write';
+  await reject(/管理者権限/);
+  permissions['execution-admin'] = 'admin';
+  permissions['approval-admin'] = 'write';
+  await reject(/管理者権限/);
+  permissions['approval-admin'] = 'admin';
+  approval.issue_url = recoveryIssue.replace('4022', '7048');
+  await reject(/親Issue/);
+  approval.issue_url = recoveryIssue;
+  approval.updated_at = '2026-12-31T03:00:00Z';
+  await reject(/編集されていない/);
+  approval.updated_at = approvalTime;
+  await reject(/対象が一致しない/, { to: randomUUID() });
+  await reject(/対象領地/, { territory: 'common-core' });
+  record.recipient = '10';
+  await reject(/別に証跡/);
+  record.recipient = '14';
+  state.evidenceUpdated = '2026-12-31T03:00:00Z';
+  await reject(/裁可より前/);
+  state.evidenceUpdated = evidenceTime;
+  record.preservation = '';
+  await reject(/コメントID/);
+  record.preservation = '13';
+  state.alternateScript = true;
+  await reject(/main未採用/);
+  state.alternateScript = false;
+  record.from = randomUUID();
+  await reject(/旧ownerが台帳と一致しない/, { from: record.from });
+  record.from = options.from;
+  await reject(/異なる旧・新owner/, { to: options.from.toUpperCase() });
+  state.origin = 'https://github.com/other/mannschaft.git';
+  await reject(/公式HTTPS/);
+});
+
+test('例外移管: 裁可対象headへのCASが競合したら新しい台帳に再適用しない', async t => {
+  const { c, base, options, recovery, state } = await recoveryFixture(t);
+  let competing;
+  state.beforePush = async () => { competing = await c.mutate('claim', { territory: 'gradle', owner: randomUUID() }); };
+  await assert.rejects(recovery.recover(options), /再裁可/);
+  assert.equal(state.pushes, 1);
+  assert.deepEqual(await c.read(), { head: competing.head, state: competing.state });
+  assert.equal(competing.state.territories.foundation.owner, base.state.territories.foundation.owner);
+});
+
+test('例外移管: 送信前の障害と送信済みの応答喪失を実Git台帳の読戻しで区別する', async t => {
+  const { c, base, options, recovery, state } = await recoveryFixture(t);
+  state.beforePush = () => { throw new Error('送信不能'); };
+  await assert.rejects(recovery.recover(options), /送信不能/);
+  assert.deepEqual(await c.read(), base);
+  state.beforePush = null;
+  state.afterPush = () => { throw new Error('応答喪失'); };
+  const result = await recovery.recover(options);
+  assert.equal(result.recovered, true);
+  assert.equal((await c.read()).state.territories.foundation.owner, other);
+});
 test('AC4: 既存lane移管には保持者名・解放証拠・停止確認・取得UUIDの一致が必要', () => {
   const s = claim(initialState(manifest), 'common-core');
   const args = { owner, lane: 'L1-A', from: 'existing:L1-A', to: owner, evidence, confirmedStopped: true };
