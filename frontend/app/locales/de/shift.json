@@ -661,6 +661,18 @@
         "periodExpired": "Die Archivierung kann nicht aufgehoben werden, da der Zeitraum vor mehr als 7 Tagen endete.",
         "neverPublished": "Die Archivierung kann nicht aufgehoben werden, da der Plan nie veröffentlicht wurde."
       }
+    },
+    "authoring": {
+      "title": "Schichtkandidaten",
+      "date": "Datum",
+      "slots": "Zeitfensterwünsche",
+      "day": "Tageswunsch",
+      "default": "Wochenvorgabe",
+      "unset": "Nicht festgelegt",
+      "allDay": "Ganztägig",
+      "nextDay": "Endet am Folgetag",
+      "empty": "Keine Kandidaten",
+      "guide": "Teilen Sie das Zeitfenster für einen teilweisen Einsatz. Wünsche garantieren keine Verfügbarkeit für das gesamte Zeitfenster."
     }
   },
   "my_shift_guide": {

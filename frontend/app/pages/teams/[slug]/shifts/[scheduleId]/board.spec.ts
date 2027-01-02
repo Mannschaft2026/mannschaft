@@ -12,6 +12,7 @@ import type { AssignmentRun, ProposedAssignment } from '~/types/shift'
 
 // ページ・メンバー欄・取得失敗表示は実物。シフト表／メンバー取得の通信境界だけ差し替える。
 const mocks = vi.hoisted(() => ({
+  getAuthoringCandidates: vi.fn(),
   getShiftSchedule: vi.fn(),
   getPositions: vi.fn(),
   getAssignmentRuns: vi.fn(),
@@ -39,8 +40,10 @@ mockNuxtImport('useRoute', () => () => ({ params }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useDatetime', () => () => ({
   formatDate: (date: string) => date,
+  formatCalendarDay: (date: string) => date,
   formatTimeRange: (start: string, end: string) => `${start}–${end}`,
 }))
+mockNuxtImport('useApi', () => () => mocks.getAuthoringCandidates)
 mockNuxtImport('useShiftApi', () => () => ({
   getShiftSchedule: mocks.getShiftSchedule,
   getPositions: mocks.getPositions,
@@ -131,8 +134,9 @@ beforeEach(() => {
   roleState.scopeAdmin = true
   roleState.permissions = []
   mocks.getShiftSchedule.mockResolvedValue({
-    data: { id: 425, teamId: 9, content: { title: '11月シフト' }, status: { status: 'DRAFT' } },
+    data: { id: 425, teamId: 9, content: { title: '11月シフト' }, period: { startDate: '2026-11-01', endDate: '2026-11-07', requestDeadline: null }, status: { status: 'DRAFT' } },
   })
+  mocks.getAuthoringCandidates.mockImplementation((url: string) => Promise.resolve({ data: { date: new URL(url, 'http://localhost').searchParams.get('date'), candidates: [] } }))
   mocks.getPositions.mockResolvedValue({ data: [] })
   mocks.getAssignmentRuns.mockResolvedValue({ data: [] })
   mocks.getAssignmentRunDetail.mockReset()
@@ -272,6 +276,8 @@ describe('シフトボード: 割当操作の出し分け（CMP-261125-1336）',
 
   it('ADMIN には未割当プール・自動割当・プール開閉ボタンを出す', async () => {
     const w = await renderAs('ADMIN', true)
+    expect(w.find('[data-testid="candidate-date"]').exists()).toBe(true)
+    expect(mocks.getAuthoringCandidates).toHaveBeenCalledWith('/api/v1/shifts/schedules/425/authoring-candidates?date=2026-11-01')
     expect(w.find('[data-testid="member-pool-aside"]').exists()).toBe(true)
     expect(w.find('[data-testid="auto-assign-button"]').exists()).toBe(true)
     expect(w.find('[data-testid="member-pool-open"]').exists()).toBe(true)
@@ -280,12 +286,16 @@ describe('シフトボード: 割当操作の出し分け（CMP-261125-1336）',
 
   it('MANAGE_SHIFTS を持つ DEPUTY_ADMIN には出す', async () => {
     const w = await renderAs('DEPUTY_ADMIN', false, ['MANAGE_SHIFTS'])
+    expect(w.find('[data-testid="candidate-date"]').exists()).toBe(true)
+    expect(mocks.getAuthoringCandidates).toHaveBeenCalledWith('/api/v1/shifts/schedules/425/authoring-candidates?date=2026-11-01')
     expect(w.find('[data-testid="member-pool-aside"]').exists()).toBe(true)
     expect(w.find('[data-testid="auto-assign-button"]').exists()).toBe(true)
   })
 
   it('MANAGE_SHIFTS を持たない DEPUTY_ADMIN には出さず、閲覧のみ', async () => {
     const w = await renderAs('DEPUTY_ADMIN', false, ['MANAGE_TEAM'])
+    expect(w.find('[data-testid="candidate-date"]').exists()).toBe(false)
+    expect(mocks.getAuthoringCandidates).not.toHaveBeenCalled()
     expect(w.find('[data-testid="member-pool-aside"]').exists()).toBe(false)
     expect(w.find('[data-testid="auto-assign-button"]').exists()).toBe(false)
     expect(w.find('[data-testid="member-pool-open"]').exists()).toBe(false)
@@ -296,6 +306,8 @@ describe('シフトボード: 割当操作の出し分け（CMP-261125-1336）',
 
   it('一般 MEMBER には出さない。MANAGE_SHIFTS 権限があっても DEPUTY_ADMIN 以外には出さない', async () => {
     const w = await renderAs('MEMBER', false, ['MANAGE_SHIFTS'])
+    expect(w.find('[data-testid="candidate-date"]').exists()).toBe(false)
+    expect(mocks.getAuthoringCandidates).not.toHaveBeenCalled()
     expect(w.find('[data-testid="member-pool-aside"]').exists()).toBe(false)
     expect(w.find('[data-testid="auto-assign-button"]').exists()).toBe(false)
     expect(w.findComponent(ShiftBoardMatrix).props('canAssign')).toBe(false)
@@ -303,6 +315,8 @@ describe('シフトボード: 割当操作の出し分け（CMP-261125-1336）',
 
   it('SYSTEM_ADMIN は（チーム ADMIN と兼任でなければ）出さない', async () => {
     const w = await renderAs('SYSTEM_ADMIN', false)
+    expect(w.find('[data-testid="candidate-date"]').exists()).toBe(false)
+    expect(mocks.getAuthoringCandidates).not.toHaveBeenCalled()
     expect(w.find('[data-testid="member-pool-aside"]').exists()).toBe(false)
   })
 
@@ -335,7 +349,7 @@ describe('シフトボード: 自動割当の目視確認と確定（CMP-261202-
   function enableAutoAssign(runSummary = run, version?: number) {
     autoAssignEnabled.value = true
     mocks.getShiftSchedule.mockResolvedValue({
-      data: { id: 425, teamId: 9, version, content: { title: '11月シフト' }, status: { status: 'ADJUSTING' } },
+      data: { id: 425, teamId: 9, version, content: { title: '11月シフト' }, period: { startDate: '2026-11-01', endDate: '2026-11-07', requestDeadline: null }, status: { status: 'ADJUSTING' } },
     })
     mocks.getAssignmentRuns.mockResolvedValue({ data: [runSummary] })
   }
@@ -379,7 +393,7 @@ describe('シフトボード: 自動割当の目視確認と確定（CMP-261202-
 
     const review = await openReview(page)
     mocks.getShiftSchedule.mockResolvedValue({
-      data: { id: 425, teamId: 9, version: 7, content: { title: '11月シフト' }, status: { status: 'ADJUSTING' } },
+      data: { id: 425, teamId: 9, version: 7, content: { title: '11月シフト' }, period: { startDate: '2026-11-01', endDate: '2026-11-07', requestDeadline: null }, status: { status: 'ADJUSTING' } },
     })
     expect(review.props('rows')).toEqual([
       { id: 701, member: 'メンバーB', slot: 'shift.visualReview.slotId' },
@@ -572,7 +586,7 @@ describe('シフトボード: PDF ボタンの出し分け（CMP-261125-2114 D5�
     roleState.roleName = canView ? 'ADMIN' : 'MEMBER'
     roleState.scopeAdmin = canView
     mocks.getShiftSchedule.mockResolvedValue({
-      data: { id: 425, teamId: 9, content: { title: '11月シフト' }, status: { publishedAt: null, ...status } },
+      data: { id: 425, teamId: 9, content: { title: '11月シフト' }, period: { startDate: '2026-11-01', endDate: '2026-11-07', requestDeadline: null }, status: { publishedAt: null, ...status } },
     })
     const w = renderPage()
     await flushPromises()
@@ -632,7 +646,7 @@ describe('シフトボード: 権限なし副管理者への案内（CMP-261125-
     const w = renderPage()
     await flushPromises()
     expect(w.find('[data-testid="shift-manage-notice-deputy"]').exists()).toBe(false)
-    resolveSchedule({ data: { id: 425, teamId: 9, content: { title: '11月シフト' }, status: { status: 'DRAFT' } } })
+    resolveSchedule({ data: { id: 425, teamId: 9, content: { title: '11月シフト' }, period: { startDate: '2026-11-01', endDate: '2026-11-07', requestDeadline: null }, status: { status: 'DRAFT' } } })
     await flushPromises()
     expect(w.find('[data-testid="shift-manage-notice-deputy"]').exists()).toBe(true)
   })
@@ -685,7 +699,7 @@ describe('シフトボード: 労基法34条の休憩不足の警告（CMP-26090
     roleState.roleName = 'MEMBER'
     roleState.scopeAdmin = false
     mocks.getShiftSchedule.mockResolvedValue({
-      data: { id: 425, teamId: 9, content: { title: '11月シフト' }, status: { status: 'PUBLISHED', publishedAt: '2026-10-01T00:00:00Z' } },
+      data: { id: 425, teamId: 9, content: { title: '11月シフト' }, period: { startDate: '2026-11-01', endDate: '2026-11-07', requestDeadline: null }, status: { status: 'PUBLISHED', publishedAt: '2026-10-01T00:00:00Z' } },
     })
     const w = renderPage()
     await flushPromises()

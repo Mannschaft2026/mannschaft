@@ -661,6 +661,18 @@
         "periodExpired": "期间结束已超过7天，无法解除归档。",
         "neverPublished": "因从未发布过，无法解除归档。"
       }
+    },
+    "authoring": {
+      "title": "排班候选人",
+      "date": "日期",
+      "slots": "时段意愿",
+      "day": "当天意愿",
+      "default": "每周默认设置",
+      "unset": "未设置",
+      "allDay": "全天",
+      "nextDay": "次日结束",
+      "empty": "没有候选人",
+      "guide": "如只能在部分时间工作，请拆分时段后分配。意愿不代表整个时段均可工作。"
     }
   },
   "my_shift_guide": {

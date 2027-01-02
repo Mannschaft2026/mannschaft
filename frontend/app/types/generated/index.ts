@@ -41207,6 +41207,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/shifts/schedules/{scheduleId}/authoring-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** シフト作成用の候補と希望時間帯を取得 */
+        get: operations["getAuthoringCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/shifts/schedules/{scheduleId}/assignment-runs": {
         parameters: {
             query?: never;
@@ -85348,6 +85365,41 @@ export interface components {
             workDate?: string;
             /** Format: int64 */
             workMinutes?: number;
+        };
+        ApiResponseShiftAuthoringCandidatesResponse: {
+            data?: components["schemas"]["ShiftAuthoringCandidatesResponse"];
+        };
+        ShiftAuthoringAvailability: {
+            endTime?: string;
+            note?: string;
+            preference?: string;
+            startTime?: string;
+        };
+        ShiftAuthoringCandidate: {
+            dayPreference?: components["schemas"]["ShiftAuthoringPreference"] | null;
+            defaultAvailability?: components["schemas"]["ShiftAuthoringAvailability"] | null;
+            displayName?: string | null;
+            slotPreferences?: components["schemas"]["ShiftAuthoringSlotPreference"][];
+            /** Format: int64 */
+            userId?: number;
+        };
+        ShiftAuthoringCandidatesResponse: {
+            candidates?: components["schemas"]["ShiftAuthoringCandidate"][];
+            /** Format: date */
+            date?: string;
+        };
+        ShiftAuthoringPreference: {
+            note?: string;
+            preference?: string;
+        };
+        ShiftAuthoringSlotPreference: {
+            endTime?: string;
+            endsNextDay?: boolean;
+            note?: string;
+            preference?: string;
+            /** Format: int64 */
+            slotId?: number;
+            startTime?: string;
         };
         ApiResponseListAssignmentRunResponse: {
             data?: components["schemas"]["AssignmentRunResponse"][];
@@ -174320,6 +174372,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseListShiftBreakWarningResponse"];
+                };
+            };
+        };
+    };
+    getAuthoringCandidates: {
+        parameters: {
+            query: {
+                date: string;
+            };
+            header?: never;
+            path: {
+                scheduleId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseShiftAuthoringCandidatesResponse"];
                 };
             };
         };

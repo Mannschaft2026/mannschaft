@@ -228,6 +228,8 @@ class AuthzTxFacadeRegistryArchTest {
                 "listSlots", "createSlot", "bulkCreateSlots", "updateSlot", "deleteSlot", "patchSlotAssignments",
                 "moveSlotAssignment"); // moveSlotAssignment: CMP-261010-1432 枠間移動
         add(list, "W6a", SHIFT + "controller.ShiftPdfController", SHIFT + "service.ShiftPdfFacade", "exportPdf");
+        add(list, "1142", SHIFT + "controller.ShiftAuthoringCandidatesController",
+                SHIFT + "service.ShiftAuthoringCandidatesFacade", "getAuthoringCandidates");
         // 2155: CMP-260909-2155 労基法34条の休憩不足の警告（閲覧。充足サマリーと同じ認可の作り分け）
         add(list, "2155", SHIFT + "controller.ShiftBreakWarningController", SHIFT + "service.ShiftBreakWarningFacade",
                 "listBreakWarnings");
@@ -304,6 +306,8 @@ class AuthzTxFacadeRegistryArchTest {
                 method(REC + "service.RecruitmentParticipantService"),
                 method(REC + "service.RecruitmentTemplateService")));
         // scope 解決（readOnly・認可なし）に ShiftSlotService#resolveScheduleScope を使うため、それも tx 本体として固定する
+        map.put(SHIFT + "service.ShiftAuthoringCandidatesFacade", List.of(
+                cls(SHIFT + "service.ShiftAuthoringCandidatesService"), cls(SHIFT + "service.ShiftSlotService")));
         map.put(SHIFT + "service.ShiftBreakWarningFacade", List.of(
                 cls(SHIFT + "service.ShiftBreakWarningService"),
                 cls(SHIFT + "service.ShiftSlotService")));
