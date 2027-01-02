@@ -9,6 +9,7 @@ import com.mannschaft.app.event.dto.DismissalStatusResponse;
 import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.service.EventDismissalService;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
+import com.mannschaft.app.event.service.EventWriteFacade;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -40,8 +41,8 @@ import java.util.List;
  *
  * <p><b>認可（認可根治 Wave3-B12event）:</b> {@link EventDismissalService#sendDismissalNotification} /
  * {@link EventDismissalService#getDismissalStatus} は {@code findByIdAndTeamScopeId} で
- * イベント帰属を検証するのに加え、Controller 入口で {@link EventScopeAccessGuard} により
- * 操作者がスコープメンバーであることを検証する（Service 側の帰属検証は二重防御として維持）。
+ * イベント帰属を検証する。送信は {@link EventWriteFacade} がチームの管理権限を確認し、状態取得は
+ * {@link EventScopeAccessGuard} がチーム所属を確認する。
  * {@code getMyDismissalReminderTargets} は Service 内で {@code createdBy=userId} のみを返す設計のため
  * スコープ侵害が起きず対象外（Javadoc 参照）。</p>
  */
@@ -52,6 +53,7 @@ import java.util.List;
 public class EventDismissalController {
 
     private final EventDismissalService eventDismissalService;
+    private final EventWriteFacade eventWrites;
     private final EventScopeAccessGuard eventScopeAccessGuard;
 
     /**
@@ -75,8 +77,7 @@ public class EventDismissalController {
             @Valid @RequestBody DismissalRequest request) {
 
         Long operatorUserId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireScopeAdmin(operatorUserId, EventScopeType.TEAM, teamId, eventId);
-        eventDismissalService.sendDismissalNotification(eventId, teamId, operatorUserId, request);
+        eventWrites.sendDismissal(teamId, eventId, operatorUserId, request);
 
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(null));
     }
