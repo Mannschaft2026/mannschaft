@@ -11,7 +11,7 @@
 // 使い方: node scripts/authz-scope-in-classification-check.mjs [--strict] [--ledger <台帳.tsv>] [--source <元.tsv>]
 //   既定では、構造の違反（1・2）だけが exit 1。未確定の残りは件数を出すだけで exit 0。
 //   --strict を付けると、UNDETERMINED・UNRESOLVED が1件でもあれば exit 1（受け入れ条件 AC-2 の確認用）。
-// 依存パッケージなし。CI には組み込まない。
+// 依存パッケージなし。CI は backend-ci.yml の detect ジョブが全 PR・merge group で走らせ、gate（Compile & Test）が判定する。
 
 import { readFileSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';

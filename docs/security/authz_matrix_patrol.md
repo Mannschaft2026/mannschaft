@@ -105,6 +105,17 @@ node ../scripts/authz-matrix-patrol-aggregate.mjs --ledger > src/test/resources/
 
 再生成モードは、突き合わせをせず、shard ごとに `backend/build/authz-patrol/ledger-shard<N>.tsv` を書く。既存の行の理由は引き継ぎ、新しい行には「初回実測」の理由が入る。
 
+## 分類台帳の食い違いは PR の段階で止める（CMP-261227-2201）
+
+巡回は夜間だけで、PR の必須チェックに載せていない。そのため API を足した PR が分類台帳を追わなくても緑のまま main に入り、夜間検査（`PatrolShardGuardTest` の「分類台帳と元 TSV の一致」）が赤のまま溜まった。
+
+対策として、`scripts/authz-scope-in-classification-check.mjs`（分類台帳と元 TSV のキー集合の一致。Java も Docker も要らず 1 秒未満）を、`backend-ci.yml` の `detect` ジョブで全 PR・merge group に対して走らせ、必須チェック「Compile & Test」の gate で判定する。
+
+- 新しい必須ジョブを足さない理由: ランナーの順番待ちが増える。また `paths` で絞った必須チェックは、該当しない PR で永久に pending になる。
+- パス条件を付けない理由: 1 秒未満で終わり、FE だけ・docs だけの PR でも元 TSV や台帳は変わりうる。
+- 元 TSV の再生成漏れは、同じジョブの「範囲内画面 API 一覧の照合」が止める。2つ合わせて、API の増減が台帳まで届くことを保証する。
+- 検査しないもの: 契約表（`delegated_contracts.tsv`・`child_existence_contracts.tsv`）の追従、区分の正しさ、例外台帳との一致。これらは従来どおり夜間の巡回で分かる。
+
 ## 走らせ方
 
 専用タスク `authzPatrolTest`（タグ `authz-patrol`）だけが走らせる。**通常の `test` には含まれず、PR 必須ジョブには載せていない**（夜間実行は `.github/workflows/authz-patrol-nightly.yml`。下の「第2段の結果」）。Docker（Testcontainers の MySQL）が要る。Windows 側の Gradle から Docker に届かない環境では、WSL に固定 HEAD を展開して WSL 内で実行する（[ローカル検証環境](../development/local-verification.md)・[worktree 運用](../development/worktree_operations.md#wsl検証コピーの寿命管理)）。

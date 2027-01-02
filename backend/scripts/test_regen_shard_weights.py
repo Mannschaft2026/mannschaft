@@ -541,8 +541,8 @@ class CiShardWorkflowStaticTest(unittest.TestCase):
         detect = job_block("backend-ci.yml", "detect")
         self.assertIn("timeout-minutes: 20", detect)
         self.assertNotIn("continue-on-error", detect, "同居 step に continue-on-error は使わない")
-        for key in ("d5_lint", "regen_test", "build_logic_test", "shard_coverage", "screen_api_list"):
-            expected = f"steps.{key}.outputs.result" if key == "screen_api_list" else f"steps.{key}.outcome"
+        for key in ("d5_lint", "regen_test", "build_logic_test", "shard_coverage", "screen_api_list", "authz_classification"):
+            expected = f"steps.{key}.outputs.result" if key in ("screen_api_list", "authz_classification") else f"steps.{key}.outcome"
             self.assertIn(expected, detect, f"detect の outputs に {key} の結果を出すこと")
             self.assertIn(f"needs.detect.outputs.{key}", gate, f"gate が {key} の outcome を検査すること")
 
@@ -601,7 +601,7 @@ class GateJudgementExecutionTest(unittest.TestCase):
         "DETECT_RESULT": "success", "CHANGED": "true", "SIDEBAR_CHANGED": "false", "SIDEBAR_RESULT": "skipped", "SHARD_RESULT": "success", "NON_JST_RESULT": "success",
         "ARCH_TEST_RESULT": "success", "DOCKER_IMAGE_RESULT": "success", "D5_LINT_OUTCOME": "success", "REGEN_TEST_OUTCOME": "success",
         "BUILD_LOGIC_TEST_OUTCOME": "success", "SHARD_COVERAGE_OUTCOME": "success",
-        "SCREEN_API_LIST_OUTCOME": "success",
+        "SCREEN_API_LIST_OUTCOME": "success", "AUTHZ_CLASSIFICATION_OUTCOME": "success",
     }
     BAD = ["failure", "cancelled", "skipped", ""]
 
@@ -650,6 +650,25 @@ class GateJudgementExecutionTest(unittest.TestCase):
         self.assertNotIn("exit 1", step)
         self.assertIn("test_screen_api_deps.py", step)
         self.assertIn("extract_screen_api_deps.py --tsv --out docs/features/early_release/scope-in-screen-apis.tsv", step)
+
+    def test_authz_classification_required_even_when_backend_unchanged(self):
+        # CMP-261227-2201: 認可の分類台帳の照合も backend 無変更（docs-only で台帳だけ変える PR 等）で常に走り、success 必須。
+        base = {k: "skipped" for k in self.COLOCATED}
+        base.update(SHARD_RESULT="skipped", NON_JST_RESULT="skipped", ARCH_TEST_RESULT="skipped", DOCKER_IMAGE_RESULT="skipped", CHANGED="false")
+        for bad in self.BAD:
+            with self.subTest(value=bad, changed="false"):
+                self.assertNotEqual(self.run_gate(**base, AUTHZ_CLASSIFICATION_OUTCOME=bad), 0)
+            with self.subTest(value=bad, changed="true"):
+                self.assertNotEqual(self.run_gate(AUTHZ_CLASSIFICATION_OUTCOME=bad), 0)
+
+    def test_authz_classification_step_runs_unconditionally(self):
+        detect = job_block("backend-ci.yml", "detect")
+        at = detect.index("id: authz_classification")
+        step = detect[at:detect.index("- name:", at)]
+        self.assertNotIn("if:", step.split("run:")[0], "パス条件・backend_changed 条件を付けない")
+        self.assertIn("node scripts/authz-scope-in-classification-check.mjs", step)
+        self.assertIn("result=failure", step, "照合が赤でも step は失敗させず、結果を outputs に出して gate に判定させる")
+        self.assertNotIn("exit 1", step)
 
     def test_detect_not_success_fails(self):
         for result in self.BAD:
