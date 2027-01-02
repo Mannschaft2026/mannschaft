@@ -167,10 +167,18 @@ class EventScopeContentAccessMatrixIT extends AbstractW9ScopeContentMatrixIT {
     }
 
     @Test
-    @DisplayName("SYSTEM_ADMIN のイベント詳細は main #5590 以前からの個別の素通し（EventScopeAccessGuard）が残るため 200 のまま（後続の陣で撤去）")
-    void システム管理者の詳細は後続の陣まで従来どおり() throws Exception {
+    @DisplayName("CMP-261229-2359 AC-13: 非所属の SYSTEM_ADMIN はイベント詳細を部外者と同一応答で拒否される（状態・エラーコード・本文まで一致）")
+    void 非所属のシステム管理者のイベント詳細は部外者と同一() throws Exception {
+        // EventScopeAccessGuard#assertMember に残っていた SYSTEM_ADMIN の素通しを CMP-261229-2359 で撤去する
+        // （docs/security/03_role_authority_model.md §3.6）。
         ScopeContentMatrixTable.Route route = new ScopeContentMatrixTable.Route("adhoc", "GET",
                 "/api/v1/teams/{teamId}/events/{eventId}", java.util.Map.of("eventId", "@event"), java.util.Map.of());
-        assertThat(perform(route, Actor.SYSTEM_ADMIN).status()).as("SYSTEM_ADMIN は後続の陣まで 200").isEqualTo(200);
+        Response outsider = perform(route, Actor.OUTSIDER);
+        Response sysAdmin = perform(route, Actor.SYSTEM_ADMIN);
+        assertThat(isRejection(outsider)).as("部外者は拒否: %s", outsider).isTrue();
+        assertThat(sameAsOutsider(sysAdmin, outsider))
+                .as("非所属の SYSTEM_ADMIN は部外者と同一応答: actual=%s outsider=%s", sysAdmin, outsider).isTrue();
+        assertThat(objectMapper.readTree(sysAdmin.body())).as("本文も部外者と完全一致")
+                .isEqualTo(objectMapper.readTree(outsider.body()));
     }
 }

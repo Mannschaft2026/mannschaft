@@ -47,6 +47,7 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -291,7 +292,6 @@ class EventDelegationControllerTest {
         @DisplayName("正常系: ADMIN で 200 + 一覧")
         void list_200() throws Exception {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
-            given(accessControlService.isSystemAdmin(DELEGATE_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(true);
             Page<EventDelegationEntity> page = new PageImpl<>(
                     List.of(buildDelegation(EventDelegationStatus.ACCEPTED)),
@@ -308,11 +308,26 @@ class EventDelegationControllerTest {
         @DisplayName("異常系: ADMIN でない で 403")
         void list_403() throws Exception {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
-            given(accessControlService.isSystemAdmin(DELEGATE_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(false);
 
             mockMvc.perform(get("/api/v1/events/{eventId}/delegations", EVENT_ID))
                     .andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("CMP-261229-2359 AC-11: 所属の無い SYSTEM_ADMIN は ADMIN でない者と同じ 403 COMMON_002（isSystemAdmin を照会しない）")
+        void list_403_systemAdminWithoutMembership() throws Exception {
+            given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
+            // 本来は照会されない。SYSTEM_ADMIN の短絡が残っていれば 200 になって落ちるよう lenient で置く
+            lenient().when(accessControlService.isSystemAdmin(DELEGATE_ID)).thenReturn(true);
+            given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(false);
+
+            mockMvc.perform(get("/api/v1/events/{eventId}/delegations", EVENT_ID))
+                    .andExpect(status().isForbidden())
+                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
+            verify(delegationService, never()).listForAdmin(any(), any());
         }
     }
 
@@ -338,7 +353,6 @@ class EventDelegationControllerTest {
         @DisplayName("正常系: 代理人本人で 201 + checkinType=PROXY")
         void checkin_201_byDelegate() throws Exception {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
-            given(accessControlService.isSystemAdmin(DELEGATE_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(false);
             given(delegationService.proxyCheckin(eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), eq(false)))
                     .willReturn(buildCheckin());
@@ -356,7 +370,6 @@ class EventDelegationControllerTest {
         @DisplayName("正常系: ADMIN は isAdmin=true で proxyCheckin 呼び出し")
         void checkin_201_byAdmin() throws Exception {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
-            given(accessControlService.isSystemAdmin(DELEGATE_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(true);
             given(delegationService.proxyCheckin(eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), eq(true)))
                     .willReturn(buildCheckin());
@@ -372,7 +385,6 @@ class EventDelegationControllerTest {
         @DisplayName("異常系: status が ACCEPTED でない で 422")
         void checkin_422_notAccepted() throws Exception {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
-            given(accessControlService.isSystemAdmin(DELEGATE_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(false);
             given(delegationService.proxyCheckin(eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), anyBoolean()))
                     .willThrow(new BusinessException(EventErrorCode.DELEGATION_CHECKIN_NOT_ACCEPTED));
@@ -385,7 +397,6 @@ class EventDelegationControllerTest {
         @DisplayName("異常系: 既にチェックイン済みで 409")
         void checkin_409_alreadyCheckedIn() throws Exception {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
-            given(accessControlService.isSystemAdmin(DELEGATE_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(false);
             given(delegationService.proxyCheckin(eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), anyBoolean()))
                     .willThrow(new BusinessException(EventErrorCode.DELEGATION_ALREADY_CHECKED_IN));
@@ -398,13 +409,34 @@ class EventDelegationControllerTest {
         @DisplayName("異常系: 権限なし で 403")
         void checkin_403_forbidden() throws Exception {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
-            given(accessControlService.isSystemAdmin(DELEGATE_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(false);
             given(delegationService.proxyCheckin(eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), anyBoolean()))
                     .willThrow(new BusinessException(EventErrorCode.DELEGATION_CHECKIN_FORBIDDEN));
 
             mockMvc.perform(post("/api/v1/events/{eventId}/delegations/{id}/checkin", EVENT_ID, DELEGATION_ID))
                     .andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("CMP-261229-2359 AC-11: 所属の無い SYSTEM_ADMIN（代理人でもない）は管理者扱いされず isAdmin=false で渡り 403")
+        void checkin_403_systemAdminWithoutMembership() throws Exception {
+            given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
+            // 本来は照会されない。SYSTEM_ADMIN の短絡が残っていれば isAdmin=true で渡り 201 になって落ちるよう lenient で置く
+            lenient().when(accessControlService.isSystemAdmin(DELEGATE_ID)).thenReturn(true);
+            given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(false);
+            lenient().when(delegationService.proxyCheckin(eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), eq(true)))
+                    .thenReturn(EventCheckinEntity.builder().id(9999L).eventId(EVENT_ID)
+                            .checkinType(CheckinType.PROXY).delegationId(DELEGATION_ID).build());
+            lenient().when(delegationService.getById(DELEGATION_ID))
+                    .thenReturn(buildDelegation(EventDelegationStatus.ACCEPTED));
+            lenient().when(delegationService.proxyCheckin(eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), eq(false)))
+                    .thenThrow(new BusinessException(EventErrorCode.DELEGATION_CHECKIN_FORBIDDEN));
+
+            mockMvc.perform(post("/api/v1/events/{eventId}/delegations/{id}/checkin", EVENT_ID, DELEGATION_ID))
+                    .andExpect(status().isForbidden());
+
+            verify(accessControlService, never()).isSystemAdmin(anyLong());
+            verify(delegationService, never()).proxyCheckin(any(), any(), any(), eq(true));
         }
     }
 }
