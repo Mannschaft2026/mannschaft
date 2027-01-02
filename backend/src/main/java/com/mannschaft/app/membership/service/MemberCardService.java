@@ -268,8 +268,9 @@ public class MemberCardService {
                     "QRコードの署名が不正です。再生成された可能性があります。"));
         }
 
-        // 5. スキャンしたユーザーがスコープの ADMIN/DEPUTY_ADMIN であることを検証
-        accessControlService.checkAdminOrAbove(
+        // 5. スキャンしたユーザーがスコープの ADMIN/DEPUTY_ADMIN であることを検証。
+        //    運営の共通会員証（PLATFORM・scopeId=null）は SYSTEM_ADMIN だけが読み取れる（F02.1 認証処理フロー 5）
+        accessControlService.checkAdminOrAboveIncludingPlatform(
                 adminUserId, card.getScopeId(), card.getScopeType().name());
 
         // 6. ステータスチェック

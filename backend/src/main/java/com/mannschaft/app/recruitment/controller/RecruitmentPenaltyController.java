@@ -1,6 +1,8 @@
 package com.mannschaft.app.recruitment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.ScopeContentAccessGate;
@@ -131,8 +133,14 @@ public class RecruitmentPenaltyController {
         return ResponseEntity.ok(ApiResponse.of(responses));
     }
 
+    /** ペナルティの管理はチーム・組織だけが対象。それ以外の種別は、権限の確認より前に入力エラー（400 COMMON_001）にする。 */
     private RecruitmentScopeType parseScopeType(String scopeType) {
-        return EnumInputParser.parse(RecruitmentScopeType.class, scopeType.toUpperCase(Locale.ROOT), "scopeType");
+        RecruitmentScopeType scope = EnumInputParser.parse(
+                RecruitmentScopeType.class, scopeType.toUpperCase(Locale.ROOT), "scopeType");
+        if (scope != RecruitmentScopeType.TEAM && scope != RecruitmentScopeType.ORGANIZATION) {
+            throw new BusinessException(CommonErrorCode.COMMON_001);
+        }
+        return scope;
     }
 
     // ===========================================

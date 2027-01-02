@@ -52,7 +52,7 @@ public class ReceiptIssuerSettingsController {
     public ResponseEntity<ApiResponse<IssuerSettingsResponse>> getSettings(
             @RequestParam String scopeType,
             @RequestParam Long scopeId) {
-        ReceiptScopeType type = ReceiptScopeType.from(scopeType);
+        ReceiptScopeType type = ReceiptScopeType.fromTenantScope(scopeType);
         IssuerSettingsResponse response = issuerSettingsService.getSettings(
                 type, scopeId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -70,7 +70,7 @@ public class ReceiptIssuerSettingsController {
             @RequestParam String scopeType,
             @RequestParam Long scopeId,
             @Valid @RequestBody UpdateIssuerSettingsRequest request) {
-        ReceiptScopeType type = ReceiptScopeType.from(scopeType);
+        ReceiptScopeType type = ReceiptScopeType.fromTenantScope(scopeType);
         IssuerSettingsResponse response = issuerSettingsService.upsertSettings(
                 type, scopeId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -86,7 +86,7 @@ public class ReceiptIssuerSettingsController {
             @RequestParam String scopeType,
             @RequestParam Long scopeId,
             @RequestParam("file") MultipartFile file) {
-        ReceiptScopeType type = ReceiptScopeType.from(scopeType);
+        ReceiptScopeType type = ReceiptScopeType.fromTenantScope(scopeType);
         IssuerSettingsResponse response = issuerSettingsService.uploadLogo(
                 type, scopeId, SecurityUtils.getCurrentUserId(), file);
         return ResponseEntity.ok(ApiResponse.of(response));
@@ -101,7 +101,7 @@ public class ReceiptIssuerSettingsController {
     public ResponseEntity<Void> deleteLogo(
             @RequestParam String scopeType,
             @RequestParam Long scopeId) {
-        ReceiptScopeType type = ReceiptScopeType.from(scopeType);
+        ReceiptScopeType type = ReceiptScopeType.fromTenantScope(scopeType);
         issuerSettingsService.deleteLogo(type, scopeId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }

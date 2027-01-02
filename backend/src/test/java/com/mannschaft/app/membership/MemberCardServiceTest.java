@@ -424,7 +424,7 @@ class MemberCardServiceTest {
                     .willReturn(Optional.of(card));
             given(qrTokenService.verifyMemberCardSignature(payload, QR_SECRET)).willReturn(true);
             doNothing().when(accessControlService)
-                    .checkAdminOrAbove(ADMIN_USER_ID, SCOPE_ID, "TEAM");
+                    .checkAdminOrAboveIncludingPlatform(ADMIN_USER_ID, SCOPE_ID, "TEAM");
             given(checkinRepository.findTopByMemberCardIdOrderByCheckedInAtDesc(any()))
                     .willReturn(Optional.empty());
             given(checkinRepository.save(any(MemberCardCheckinEntity.class)))
@@ -533,7 +533,7 @@ class MemberCardServiceTest {
                     .willReturn(Optional.of(card));
             given(qrTokenService.verifyMemberCardSignature(payload, QR_SECRET)).willReturn(true);
             doNothing().when(accessControlService)
-                    .checkAdminOrAbove(ADMIN_USER_ID, SCOPE_ID, "TEAM");
+                    .checkAdminOrAboveIncludingPlatform(ADMIN_USER_ID, SCOPE_ID, "TEAM");
 
             // When
             ApiResponse<VerifyResponse> response = memberCardService.verify(request, ADMIN_USER_ID);
@@ -558,7 +558,7 @@ class MemberCardServiceTest {
                     .willReturn(Optional.of(card));
             given(qrTokenService.verifyMemberCardSignature(payload, QR_SECRET)).willReturn(true);
             doNothing().when(accessControlService)
-                    .checkAdminOrAbove(ADMIN_USER_ID, SCOPE_ID, "TEAM");
+                    .checkAdminOrAboveIncludingPlatform(ADMIN_USER_ID, SCOPE_ID, "TEAM");
 
             // When
             ApiResponse<VerifyResponse> response = memberCardService.verify(request, ADMIN_USER_ID);
@@ -589,7 +589,7 @@ class MemberCardServiceTest {
                     .willReturn(Optional.of(card));
             given(qrTokenService.verifyMemberCardSignature(payload, QR_SECRET)).willReturn(true);
             doNothing().when(accessControlService)
-                    .checkAdminOrAbove(ADMIN_USER_ID, SCOPE_ID, "TEAM");
+                    .checkAdminOrAboveIncludingPlatform(ADMIN_USER_ID, SCOPE_ID, "TEAM");
             given(checkinRepository.findTopByMemberCardIdOrderByCheckedInAtDesc(any()))
                     .willReturn(Optional.of(recentCheckin));
 

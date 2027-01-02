@@ -247,6 +247,13 @@ circulation / shift / chat / faq の一部 EP は、`@EnableMethodSecurity` 未�
 
 これらは SpEL ガード化した後も **そのまま残置してよい**（多重防御＝宣言と Service 層の二重で安全側）。method-security が将来何らかの理由で無効化されても Service 層が最後の砦として機能するため、**削除はリスクであり推奨しない**。新規 EP は「宣言（SpEL ガード）を第一防御、Service 層明示呼出を第二防御」とする方針を標準とする。
 
+#### 3.3.4 スコープ種別の検査（CMP-261230-0814）
+
+- **共通判定**: `AccessControlService` の管理者判定（`isAdmin` / `isAdminOrAbove` / `checkAdminOrAbove` / `checkScopeAdminOnly` / `checkOwnerOrAdmin` / `canActAsScopeAdminOnly`）と `resolveEffectiveRoleNames` は、種別が `TEAM` / `ORGANIZATION` の**完全一致**で、かつスコープ ID があるときだけ役割を返す。それ以外は「役割なし」（false・空・403 `COMMON_002`）。種別の既定値（「TEAM でなければ組織」など）を置かない。
+- **入口**: 種別を文字列で受け取る API は、権限の確認より前に種別を検査し、対象外は入力エラー（400 `COMMON_001`）にする。別表記（小文字・複数形）を受け付ける API は、検査と同時に `TEAM` / `ORGANIZATION` へ正規化し、以後の判定・保存には正規化した値だけを使う。領収書のテナント向け API での `PLATFORM` は 403（F08.4 D-5）。
+- **運営スコープ（PLATFORM）を正当に扱う処理**は `checkAdminOrAboveIncludingPlatform` を使う（SYSTEM_ADMIN だけが通る）。チーム・組織の判定では SYSTEM_ADMIN を理由に通さない（§3.6）。
+- 固定するテスト: `AccessControlScopeTypeExactMatchTest`・`ScopeTypeExactMatchContractIT`。
+
 ### 3.4 所有者リソース
 
 ユーザー本人のみがアクセスすべきリソース（メモ・履歴書・個人時間割等）は、**所有者スコープのクエリで限定**する。
@@ -693,6 +700,7 @@ tournament ドメインに `TournamentContactAccessService` を新設し、read�
 
 | 日付 | 変更 |
 |---|---|
+| 2027-01-01 | §3.3.4「スコープ種別の検査」を追加（CMP-261230-0814）。共通判定は種別の完全一致とし、入口は対象外の種別を権限の確認より前に拒否する |
 | 2027-01-01 | §3.6「チャットへの適用」の未撤去（別課題）を撤去済みに改めた（CMP-261229-2358）。チャットのモデレーション削除・チャンネル管理・問い合わせ設定も、所属の無い SYSTEM_ADMIN は部外者と同一の 404 |
 | 2026-12-29 | §3.7 のフィードバックを更新（CMP-261228-0549）。非公開チームの在籍の無い元管理者を部外者と同じ扱いにし、サポート閲覧中は `GET /feedbacks/me` を断る |
 | 2026-12-25 | §3.6.1 を新設（CMP-261225-1332、マスター裁定「規則 B」）。副管理者は ADMIN と自分以外の副管理者を除名・降格できない（403 `ROLE_022`）。チーム・組織共通で `RoleService` の 1 か所で判定し、従来の ADMIN の降格の拒否（`COMMON_002`）も `ROLE_022` にそろえた。誰が誰を除名・降格・ブロックできるかの表と判定の順を記載。 |
