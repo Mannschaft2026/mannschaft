@@ -1,0 +1,167 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261231-1514",
+  "scope": "app",
+  "implementation": {
+    "pr": 7209,
+    "sha": "26e137d0897c8d1fbab279ed15323a882616a924"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "チーム・組織・個人のプロジェクトの編集を開くと、今の説明が編集欄に入る",
+      "tests": [
+        {
+          "name": "開くと説明欄に今の説明が入っている",
+          "evidence": "frontend/tests/unit/pages/projects/project-edit-description.spec.ts"
+        },
+        {
+          "name": "説明を保持する（未設定は null のまま）",
+          "evidence": "frontend/app/utils/projectDetail.spec.ts"
+        },
+        {
+          "name": "D-1 ${label} ${device}: 編集欄に今の説明が入り、題名だけ直して保存してもほかの項目は消えない",
+          "evidence": "frontend/tests/e2e/real/cmp-261231-1514-project-edit-description.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "題名だけ直して更新しても、説明・絵文字・色・期限・公開範囲・状態が変わらず、未設定の項目は未設定のまま残る",
+      "tests": [
+        {
+          "name": "題名だけ直して更新すると、ほかの項目は元の値のまま送り、公開範囲と状態は送らない",
+          "evidence": "frontend/tests/unit/pages/projects/project-edit-description.spec.ts"
+        },
+        {
+          "name": "題名だけ直して更新すると、未設定の項目は送らない",
+          "evidence": "frontend/tests/unit/pages/projects/project-edit-description.spec.ts"
+        },
+        {
+          "name": "編集欄の全項目に今の値を入れ、公開範囲と状態は含めない",
+          "evidence": "frontend/app/utils/projectDetail.spec.ts"
+        },
+        {
+          "name": "D-2 ${label} ${device}: 完了済みのプロジェクトを編集しても、完了のまま変わらない",
+          "evidence": "frontend/tests/e2e/real/cmp-261231-1514-project-edit-description.real.spec.ts"
+        },
+        {
+          "name": "D-6 ${label} ${device}: 題名だけのプロジェクトの題名を直しても、ほかの項目は未設定のまま残る",
+          "evidence": "frontend/tests/e2e/real/cmp-261231-1514-project-edit-description.real.spec.ts"
+        },
+        {
+          "name": "R-1 ${label} ${device} 副管理者: 題名だけ直して保存してもほかの項目は消えない",
+          "evidence": "frontend/tests/e2e/real/cmp-261231-1514-project-edit-description.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "説明の書き換えと、意図して空にする保存ができる",
+      "tests": [
+        {
+          "name": "説明を空にして更新すると、空で送る",
+          "evidence": "frontend/tests/unit/pages/projects/project-edit-description.spec.ts"
+        },
+        {
+          "name": "D-3 ${label} ${device}: 説明を書き換えて保存でき、空にして保存すると空になる",
+          "evidence": "frontend/tests/e2e/real/cmp-261231-1514-project-edit-description.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "書きかけをキャンセルして開き直すと、保存済みの値が出る",
+      "tests": [
+        {
+          "name": "書きかけをキャンセルして開き直すと、保存済みの値に戻っている",
+          "evidence": "frontend/tests/unit/pages/projects/project-edit-description.spec.ts"
+        },
+        {
+          "name": "D-4 ${label} ${device}: 書きかけをやめて開き直すと保存済みの値に戻り、そのまま保存しても消えない",
+          "evidence": "frontend/tests/e2e/real/cmp-261231-1514-project-edit-description.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "更新に失敗したら伝えて入力を残し、保存後の読み直しに失敗しても古い値へ戻さない",
+      "tests": [
+        {
+          "name": "保存に失敗したら伝え、開いたまま入力を残す",
+          "evidence": "frontend/tests/unit/pages/projects/project-edit-description.spec.ts"
+        },
+        {
+          "name": "保存した値を反映し、編集欄に無い値は保つ",
+          "evidence": "frontend/app/utils/projectDetail.spec.ts"
+        },
+        {
+          "name": "D-5 ${label} ${device}: 更新の通信に失敗したら伝え、入力を残す。もう一度押せば保存できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261231-1514-project-edit-description.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "編集の権限が無い人・他のチームや組織の人は編集できず、DB は変わらない",
+      "tests": [
+        {
+          "name": "R-2 ${label} ${device} 一般メンバー: 詳細は見られるが編集ボタンは無く、直接の更新も拒まれる",
+          "evidence": "frontend/tests/e2e/real/cmp-261231-1514-project-edit-description.real.spec.ts"
+        },
+        {
+          "name": "R-3 ${label} ${device} 他の${label}の管理者: URL を直接開いても見られず、どの入口からの更新も拒まれる",
+          "evidence": "frontend/tests/e2e/real/cmp-261231-1514-project-edit-description.real.spec.ts"
+        },
+        {
+          "name": "R-4 個人 ${device} 他人: URL を直接開いても見られず、更新も拒まれる",
+          "evidence": "frontend/tests/e2e/real/cmp-261231-1514-project-edit-description.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53291587311
+    },
+    {
+      "runId": 53291587444
+    },
+    {
+      "runId": 53291587428
+    },
+    {
+      "runId": 53291587242
+    },
+    {
+      "runId": 53291587244
+    },
+    {
+      "runId": 53291587248
+    },
+    {
+      "runId": 53291587256
+    },
+    {
+      "runId": 53291587229
+    },
+    {
+      "runId": 53291587290
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7209"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-1514-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-1514-exploratory.md"
+    }
+  },
+  "regressions": []
+}
