@@ -27,7 +27,7 @@
       "openMatching": "Bewerbungen verwalten",
       "manageParticipants": "Bewerbungen verwalten",
       "noListings": "Diese Gruppe hat noch keine Aushänge erstellt.",
-      "permissionRequired": "Zum Erstellen von Aushängen und Verwalten von Bewerbungen sind Administratorrechte erforderlich."
+      "permissionRequired": "Zum Erstellen von Aushängen und Verwalten von Bewerbungen ist die Berechtigung zum Verwalten von Ausschreibungen erforderlich."
     },
     "action": {
       "post": "Aushang erstellen",
@@ -140,7 +140,7 @@
       "title": "Keine Aushänge gefunden",
       "cta": {
         "canPost": "Erstelle den ersten Aushang für dein Team!",
-        "noPermission": "Um einen Aushang zu erstellen, werde Administrator oder frage einen Admin.",
+        "noPermission": "Um einen Aushang zu erstellen, brauchst du die Berechtigung zum Verwalten von Ausschreibungen. Frage einen Admin.",
         "guest": "Anmelden zum Erstellen oder Bewerben"
       }
     },

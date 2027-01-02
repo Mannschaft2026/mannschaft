@@ -27,7 +27,7 @@
       "openMatching": "Gestionar solicitantes",
       "manageParticipants": "Gestionar solicitantes",
       "noListings": "Este grupo todavía no ha publicado anuncios.",
-      "permissionRequired": "Se requieren permisos de administrador para publicar anuncios o gestionar solicitantes."
+      "permissionRequired": "Para publicar anuncios o gestionar solicitantes se necesita permiso para gestionar convocatorias."
     },
     "action": {
       "post": "Publicar",
@@ -140,7 +140,7 @@
       "title": "Sin anuncios",
       "cta": {
         "canPost": "¡Sé el primero en publicar un anuncio para tu equipo!",
-        "noPermission": "Para publicar, conviértete en administrador o pídele a uno que lo haga.",
+        "noPermission": "Para publicar necesitas permiso para gestionar convocatorias. Pídeselo a un administrador.",
         "guest": "Inicia sesión para publicar o postularte"
       }
     },

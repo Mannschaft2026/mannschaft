@@ -27,7 +27,7 @@
       "openMatching": "管理报名者",
       "manageParticipants": "管理报名者",
       "noListings": "当前主体尚未发布招募。",
-      "permissionRequired": "发布招募和管理报名者需要管理员权限。"
+      "permissionRequired": "发布招募和管理报名者需要招募管理权限。"
     },
     "action": {
       "post": "发布招募",
@@ -140,7 +140,7 @@
       "title": "未找到招募信息",
       "cta": {
         "canPost": "为您的团队发布第一条招募吧！",
-        "noPermission": "发布招募需要成为团队/组织管理员，或请管理员操作。",
+        "noPermission": "发布招募需要招募管理权限，请向管理员申请。",
         "guest": "登录以发布招募或应募"
       }
     },

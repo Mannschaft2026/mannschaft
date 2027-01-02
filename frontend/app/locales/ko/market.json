@@ -27,7 +27,7 @@
       "openMatching": "신청자 관리",
       "manageParticipants": "신청자 관리",
       "noListings": "현재 주체가 올린 모집이 아직 없습니다.",
-      "permissionRequired": "모집 작성 및 신청자 관리에는 관리자 권한이 필요합니다."
+      "permissionRequired": "모집 작성 및 신청자 관리에는 모집 관리 권한이 필요합니다."
     },
     "action": {
       "post": "모집 올리기",
@@ -140,7 +140,7 @@
       "title": "모집 정보가 없습니다",
       "cta": {
         "canPost": "팀의 첫 번째 모집을 올려보세요！",
-        "noPermission": "모집을 올리려면 팀/조직의 관리자가 되거나 관리자에게 요청하세요.",
+        "noPermission": "모집을 올리려면 모집 관리 권한이 필요합니다. 관리자에게 요청하세요.",
         "guest": "로그인하여 모집을 올리거나 응모하세요"
       }
     },
