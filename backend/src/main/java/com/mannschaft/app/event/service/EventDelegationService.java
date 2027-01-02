@@ -215,12 +215,7 @@ public class EventDelegationService {
      */
     @Transactional
     public EventCheckinEntity proxyCheckin(Long eventId, UUID delegationId, Long actingUserId, boolean isAdmin) {
-        EventDelegationEntity delegation = findOrThrow(delegationId);
-
-        // 実行権限: 代理人本人または ADMIN
-        if (!isAdmin && !delegation.getDelegateId().equals(actingUserId)) {
-            throw new BusinessException(EventErrorCode.DELEGATION_CHECKIN_FORBIDDEN);
-        }
+        EventDelegationEntity delegation = requireProxyCheckinActor(eventId, delegationId, actingUserId, isAdmin);
         // status = ACCEPTED
         if (delegation.getStatus() != EventDelegationStatus.ACCEPTED) {
             throw new BusinessException(EventErrorCode.DELEGATION_CHECKIN_NOT_ACCEPTED);
@@ -246,6 +241,18 @@ public class EventDelegationService {
     }
 
     // ---- 一覧/取得（第三陣 Controller が呼ぶ） ----
+
+    /** 代理本人・管理者の認可を、親ロック取得前にも実行する。 */
+    EventDelegationEntity requireProxyCheckinActor(Long eventId, UUID delegationId, Long actingUserId, boolean isAdmin) {
+        var delegation = findOrThrow(delegationId);
+        if (!delegation.getEventId().equals(eventId)) {
+            throw new BusinessException(EventErrorCode.DELEGATION_NOT_FOUND);
+        }
+        if (!isAdmin && !delegation.getDelegateId().equals(actingUserId)) {
+            throw new BusinessException(EventErrorCode.DELEGATION_CHECKIN_FORBIDDEN);
+        }
+        return delegation;
+    }
 
     /** ADMIN 向け代理一覧（§4.2）。 */
     public Page<EventDelegationEntity> listForAdmin(Long eventId, Pageable pageable) {
