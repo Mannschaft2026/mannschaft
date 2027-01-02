@@ -630,6 +630,8 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
      *   <li>プレビューが LOCKED の組み合わせ（D7）: access_state=LOCKED で題名だけ（source_*・excerpt_cache・target_audience の
      *       キーが無い。D8 の告知 LOCKED と同じ形）</li>
      *   <li>元を読める者（D9）: FULL で元の情報を返す（正しい表示。変えない）</li>
+     *   <li>既読資格（D4〜D6。Codex 検分 1134c 中1）: S7 は既読の経路を絞らないので、ダッシュボードに出ず本文も読めない告知を
+     *       T3 の者が ID 指定で新しく既読にできる。その実測を「既読資格の増加の記録」として固定する（{@link #observeRead}）</li>
      * </ul>
      *
      * <p>値は「キーがある／値が null／非空」の区別で固定する（{@link #fields}）。各ケースで、DB から読み戻した保存値
@@ -642,7 +644,7 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
 
         @ParameterizedTest(name = "閲覧者={0}")
         @ValueSource(strings = {"S3", "A2S3"})
-        @DisplayName("PUBLIC 告知×会員限定記事・T3 の SUPPORTER（純 SUPPORTER／宛先外 T2 ADMIN 兼 T3 SUPPORTER）: プレビュー 404。S7 の是正後、T3 のダッシュボードに項目が無く、ID・題名・抜粋・元の ID が1つも無い（新しい露出なし）")
+        @DisplayName("PUBLIC 告知×会員限定記事・T3 の SUPPORTER（純 SUPPORTER／宛先外 T2 ADMIN 兼 T3 SUPPORTER）: プレビュー 404。S7 の是正後、T3 のダッシュボードに項目が無く、ID・題名・抜粋・元の ID が1つも無い（掲載・本文の新しい露出なし）。【既読資格の増加の記録】ただし ID 指定の既読は通る（単件 200・read-batch 1件・既読行1。応答は id・isRead・markedCount だけで題名・抜粋・元の情報なし）")
         void publicFeedOverMembersBlogForSupporter(String who) throws Exception {
             BlogPostEntity post = saveBlog(Visibility.MEMBERS_AND_ABOVE);
             AnnouncementFeedEntity feed = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
@@ -652,12 +654,13 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             Observed o = observe("PUBLIC×会員限定/" + who, feed, who);
             assertThat(o.preview()).as("プレビュー（AC-ALIC1-B03 と同じ）").isEqualTo("404");
             assertNoTrace(o, feed, who);
+            assertReadEligibility(observeRead(o.label(), feed, who), feed);
         }
 
         @ParameterizedTest(name = "元記事={0} 閲覧者={1}")
         @org.junit.jupiter.params.provider.CsvSource({"PRIVATE, M3", "PRIVATE, A3", "ADMINS_AND_ABOVE, M3",
                 "ADMINS_AND_ABOVE, A3"})
-        @DisplayName("PUBLIC 告知×PRIVATE／管理者限定記事・T3 の MEMBER・ADMIN: 委任でもプレビュー 404。S7 の是正後、T3 のダッシュボードに項目が無く、ID・題名・抜粋・元の ID が1つも無い（新しい露出なし）")
+        @DisplayName("PUBLIC 告知×PRIVATE／管理者限定記事・T3 の MEMBER・ADMIN: 委任でもプレビュー 404。S7 の是正後、T3 のダッシュボードに項目が無く、ID・題名・抜粋・元の ID が1つも無い（掲載・本文の新しい露出なし）。【既読資格の増加の記録】ただし ID 指定の既読は通る（単件 200・read-batch 1件・既読行1。応答は id・isRead・markedCount だけで題名・抜粋・元の情報なし）")
         void publicFeedOverPrivateOrAdminBlog(String blogVisibility, String who) throws Exception {
             BlogPostEntity post = saveBlog(Visibility.valueOf(blogVisibility));
             AnnouncementFeedEntity feed = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
@@ -667,11 +670,12 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             Observed o = observe("PUBLIC×" + blogVisibility + "/" + who, feed, who);
             assertThat(o.preview()).as("プレビュー（AC-ALIC1-B04 と同じ）").isEqualTo("404");
             assertNoTrace(o, feed, who);
+            assertReadEligibility(observeRead(o.label(), feed, who), feed);
         }
 
         @ParameterizedTest(name = "閲覧者={0}")
         @ValueSource(strings = {"M3", "A3"})
-        @DisplayName("告知 FULL×元ブログ HIDDEN・T3 の MEMBER・ADMIN: 課金前は委任 200、課金 HIDDEN でプレビュー 404（C05）。S7 の是正後、T3 のダッシュボードに項目が無く、ID・題名・抜粋・元の ID が1つも無い（新しい露出なし）")
+        @DisplayName("告知 FULL×元ブログ HIDDEN・T3 の MEMBER・ADMIN: 課金前は委任 200、課金 HIDDEN でプレビュー 404（C05）。S7 の是正後、T3 のダッシュボードに項目が無く、ID・題名・抜粋・元の ID が1つも無い（掲載・本文の新しい露出なし）。【既読資格の増加の記録】ただし ID 指定の既読は通る（単件 200・read-batch 1件・既読行1。応答は id・isRead・markedCount だけで題名・抜粋・元の情報なし）")
         void fullFeedOverHiddenBlog(String who) throws Exception {
             BlogPostEntity post = saveBlog(Visibility.MEMBERS_AND_ABOVE);
             AnnouncementFeedEntity feed = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
@@ -689,6 +693,7 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
                     .containsEntry("source_id", "値:" + post.getId());
             assertThat(o.preview()).as("元ブログ HIDDEN のプレビュー").isEqualTo("404");
             assertNoTrace(o, feed, who);
+            assertReadEligibility(observeRead(o.label(), feed, who), feed);
         }
 
         @ParameterizedTest(name = "閲覧者={0}")
@@ -775,6 +780,73 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
         private void assertNoTrace(Observed o, AnnouncementFeedEntity feed, String who) {
             assertThat(o.fields()).as(o.label() + "（T3 のダッシュボードに項目が無い）").isEqualTo(Map.of("掲載", "なし"));
             assertNoTraceInTeamNotices(who, t3, o.label(), feed);
+        }
+
+        /** 単件の既読・read-batch の実測（状態・応答本文・既読行）。read-batch は同じ元・同じ宛先の別の告知（双子）で測る。 */
+        private record ReadObserved(String label, int singleStatus, String singleBody, long singleRows,
+                                    int batchStatus, String batchBody, int batchMarked, long batchRows,
+                                    AnnouncementFeedEntity twin) { }
+
+        /**
+         * 元を読めない（ダッシュボードに出ない・プレビュー 404）告知を、T3 の者が ID 指定で既読にできるかを実測し、
+         * 主張の前に RECORD 行へ書く（Codex 検分 1134c 中1。既読の経路は宛先資格と告知自身の課金だけを見る）。
+         */
+        private ReadObserved observeRead(String label, AnnouncementFeedEntity feed, String who) throws Exception {
+            AnnouncementFeedEntity twin = saveFeed(feed.getSourceType(), feed.getSourceId(), author, feed.getVisibility(),
+                    feed.getTargetTeamIds());
+            assertLegacyMissesT3(twin);
+            Long viewer = people.get(who);
+            flushAndClear();
+            String singlePath = "/api/v1/organizations/" + orgX + "/announcements/" + feed.getId() + "/read";
+            MvcResult single = mockMvc.perform(post(singlePath).servletPath(singlePath).with(user(viewer.toString())))
+                    .andReturn();
+            em.flush();
+            long singleRows = countRead(feed.getId(), viewer);
+            flushAndClear();
+            String batchPath = "/api/v1/organizations/" + orgX + "/announcements/read-batch";
+            MvcResult batch = mockMvc.perform(post(batchPath).servletPath(batchPath).with(user(viewer.toString()))
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"feedIds\":[" + twin.getId() + "]}")).andReturn();
+            em.flush();
+            long batchRows = countRead(twin.getId(), viewer);
+            String batchBody = batch.getResponse().getContentAsString();
+            int marked = batch.getResponse().getStatus() == 200
+                    ? objectMapper.readTree(batchBody).path("data").path("markedCount").asInt() : -1;
+            ReadObserved r = new ReadObserved(label, single.getResponse().getStatus(),
+                    single.getResponse().getContentAsString(), singleRows, batch.getResponse().getStatus(), batchBody,
+                    marked, batchRows, twin);
+            System.out.println("AC-B2d RECORD 既読 " + label + " feed=" + feed.getId() + " single=" + r.singleStatus()
+                    + " body=" + r.singleBody() + " rows=" + r.singleRows() + " | twin=" + twin.getId() + " batch="
+                    + r.batchStatus() + " body=" + r.batchBody() + " marked=" + r.batchMarked() + " rows=" + r.batchRows());
+            return r;
+        }
+
+        /** 既読の応答本文に、告知の題名・抜粋・元の ID・元の種別・本文の鍵が無いこと（既読の結果に依らず主張する）。 */
+        private void assertReadResponsesCarryNoContent(ReadObserved r, AnnouncementFeedEntity feed) {
+            for (String body : List.of(r.singleBody(), r.batchBody())) {
+                assertThat(body).as(r.label() + " の既読の応答に題名・抜粋が無い")
+                        .doesNotContain(feed.getTitleCache(), feed.getExcerptCache(),
+                                r.twin().getTitleCache(), r.twin().getExcerptCache());
+                assertThat(body).as(r.label() + " の既読の応答に元の情報・本文の鍵が無い")
+                        .doesNotContain("sourceId", "sourceType", "source_id", "source_type", "titleCache",
+                                "excerptCache", "title_cache", "excerpt_cache", "blogPost", "body");
+            }
+        }
+
+        /**
+         * 【既読資格の増加の記録】ダッシュボードに出ず本文も読めない告知を、T3 の者が ID 指定で既読にできること（実測の固定）。
+         * S7 は掲載とプレビューだけを元の資格で絞り、既読の経路（{@code AnnouncementReadCommandService}）は宛先資格と告知自身の
+         * 課金だけを見るので、②で宛先に新しく一致した T3 の者は単件 200・read-batch 1件で既読行が書かれる。旧照合では T3 に
+         * 一致しない（{@link #assertLegacyMissesT3}）ので、修正前は 404・0件と推定（旧の既読は未実測）。応答は id・isRead・
+         * markedCount だけで、題名・抜粋・元の情報は返さない（{@link #assertReadResponsesCarryNoContent}）。この増加を是正する
+         * （既読も元の資格で絞る）なら、ここの期待を反転させること（期待を緩めて通さない）。
+         */
+        private void assertReadEligibility(ReadObserved r, AnnouncementFeedEntity feed) {
+            assertThat(r.singleStatus()).as(r.label() + "【既読資格の増加の記録】単件の既読が通る").isEqualTo(200);
+            assertThat(r.singleRows()).as(r.label() + " 単件の既読で既読行が書かれる").isEqualTo(1);
+            assertThat(r.batchStatus()).as(r.label() + " read-batch").isEqualTo(200);
+            assertThat(r.batchMarked()).as(r.label() + "【既読資格の増加の記録】read-batch で既読になる").isEqualTo(1);
+            assertThat(r.batchRows()).as(r.label() + " read-batch で既読行が書かれる").isEqualTo(1);
+            assertReadResponsesCarryNoContent(r, feed);
         }
 
         /** 最終結果が LOCKED の項目の形（題名だけ。元の種別・ID・抜粋・宛先の記録のキーが無い）を主張する（D7・D8）。 */
