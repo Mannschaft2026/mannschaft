@@ -63,8 +63,9 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 /**
  * CMP-261231-1134（CMP-261020-1559 から分離）試練: 「チームを選ぶ」の 2 番目以降の宛先チームを、
  * Matcher を通るすべての経路で取りこぼさないこと・広がりすぎないこと（陣立て書 PR-B の AC-B1・B2・B2q・B2r・B6・B6m・B8）。
- * あわせて、②が T3 へ新しく起こす露出・押し出しを新旧で比較できる形で記録する（AC-B2d・B8d・B8・B8f・B8s。
- * Codex 検分 1134 の差し戻し対応。事項7・11 の材料）。
+ * あわせて、②が T3 へ新しく起こす押し出しを新旧で比較できる形で記録する（AC-B8・B8f・B8s。Codex 検分 1134 の差し戻し対応。
+ * 事項7・11 の材料）。AC-B2d・B8d は、S7（CMP-261231-1620・元コンテンツの資格）と S3（CMP-261231-1138・正式に削除した
+ * 掲示板の除外）が main に入った後の<b>正しい挙動</b>（T3 にも新しい露出が無いこと）を主張する（陣立て書 §4-3 の反転）。
  *
  * <p><b>なぜ既存の IT で拾えなかったか</b>: 既存の IT は告知を {@code em.persist} した直後、同じ永続化文脈のまま観測する。
  * 文脈に残った Entity の {@code targetTeamIds} は Java が書いた空白なしの {@code [1,3]} なので、旧 Matcher の正規表現でも一致する。
@@ -386,6 +387,35 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             assertThat(orgList("M2").ids()).as("T2 だけ").doesNotContain(publicOpen.getId());
         }
 
+        /**
+         * 組織一覧の元ブログ課金 LOCKED（S7 の AC-1620-15 を T3 だけの人で。陣立て書 §4-3「AC-B2q の T3 だけの人の行に
+         * 元 LOCKED は抜粋なし」）。PUBLIC×公開記事は Qd が成り立つので②で T3 だけの人の一覧に新しく出る（D2）。その記事に
+         * 組織の課金（題名は伏せない）があるとき、一覧の行は accessState=LOCKED で元の種別・ID・抜粋・宛先の記録が null で、
+         * 題名だけを返す（買っていない人への有料記事の先頭の露出が、T3 にも広がらないこと）。
+         */
+        @ParameterizedTest(name = "閲覧者={0}")
+        @ValueSource(strings = {"M3", "G3"})
+        @DisplayName("T3 だけの MEMBER・GUEST: PUBLIC×公開記事に組織の課金（LOCKED）があるとき、一覧には出るが accessState=LOCKED で sourceType・sourceId・excerptCache・targetAudience が null（題名だけ）")
+        void lockedSourceInListHidesExcerptForT3Only(String who) throws Exception {
+            AnnouncementFeedEntity locked = blogFeed(AnnouncementVisibility.PUBLIC, Visibility.PUBLIC, t1, t3);
+            addOrgGate("POST", locked.getSourceId(), false);
+            AnnouncementFeedEntity open = blogFeed(AnnouncementVisibility.PUBLIC, Visibility.PUBLIC, t1, t3);
+            assertLegacyMissesT3(locked);
+
+            JsonNode lockedItem = orgListItem(who, locked.getId());
+            JsonNode openItem = orgListItem(who, open.getId());
+            System.out.println("AC-B2q RECORD 組織一覧の元 LOCKED who=" + who + " locked=" + lockedItem + " open=" + openItem);
+            assertThat(openItem.path("accessState").asText()).as("陽性対照: 課金の無い記事は FULL").isEqualTo("FULL");
+            assertThat(openItem.path("sourceId").asLong()).isEqualTo(open.getSourceId());
+            assertThat(lockedItem.path("accessState").asText()).as("元ブログ LOCKED の行").isEqualTo("LOCKED");
+            for (String k : List.of("sourceType", "sourceId", "excerptCache", "targetAudience")) {
+                assertThat(lockedItem.path(k).isNull() || lockedItem.path(k).isMissingNode()).as(who + " の " + k + " は null")
+                        .isTrue();
+            }
+            assertThat(lockedItem.path("titleCache").asText()).as("題名は残す").isEqualTo(locked.getTitleCache());
+            assertThat(lockedItem.toString()).as("行のどこにも抜粋が無い").doesNotContain(locked.getExcerptCache());
+        }
+
         @Test
         @DisplayName("T3 だけの GUEST（memberships 行なし）: PUBLIC×公開ブログは一覧に出てプレビュー 200・既読の資格が成り立つ。掲示板・会員限定は 404、ダッシュボードは 403 のまま")
         void guestOfT3() throws Exception {
@@ -589,38 +619,45 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
      * T3 の閲覧者（直属なし）について、ダッシュボードの返却項目（id・title_cache・source_type・source_id・excerpt_cache・
      * access_state）とプレビューを組み合わせて記録・主張する（陣立て書 AC-B2d の表。Codex 検分 1134 指摘1）。
      *
-     * <p>ダッシュボードは告知自身の課金（{@code ContentGateType.ANNOUNCEMENT}）だけを評価し、元ブログの個別の可視性・課金を
-     * 評価しない（{@code DashboardService.java:1119-1146}）。告知が FULL なら {@code source_type}・{@code source_id}・
-     * {@code excerpt_cache} を返す（{@code :1072-1085}）。修正後は T3 が [t1,t3] の 2 番目として新しく一致するので、
-     * <b>元記事の資格で読めない T3 の者に、これらの項目が新しく返る</b>。これは②が T3 へ新たに広げる露出で、根治は S7
-     * （事項11）。本 IT はその実測値を「キーがある／値が null／非空」の区別で固定する（{@link #fields}）。S7 で是正されたら、
-     * ここの「露出の記録」の期待を反転させること（期待を緩めて通さない）。</p>
+     * <p>S7（CMP-261231-1620。PR #7146）の前は、ダッシュボードが告知自身の課金だけを評価し、元ブログの個別の可視性・課金を
+     * 評価しなかったため、修正後に [t1,t3] の 2 番目として新しく一致する T3 の者に、元記事の資格で読めなくても
+     * {@code source_type}・{@code source_id}・{@code excerpt_cache} が FULL で新しく返っていた（②が T3 へ広げる露出。
+     * 旧版の本 IT はその実測を「露出の記録」として固定していた）。S7 でダッシュボードが本文プレビューと同じ判定で元を評価する
+     * ようになったので、本 IT は<b>是正後の正しい挙動</b>を主張する（陣立て書 §4-3 の反転。期待を緩めたのではなく、仕様に基づく反転）:</p>
+     * <ul>
+     *   <li>プレビューが 404 の組み合わせ（D4〜D6）: T3 のダッシュボードに項目が無く、応答のどの項目にも、その告知の ID・題名・
+     *       抜粋・元の（種別, ID）の組が無い（{@link #assertNoTrace}。旧版の「FULL で返る」より強い主張）</li>
+     *   <li>プレビューが LOCKED の組み合わせ（D7）: access_state=LOCKED で題名だけ（source_*・excerpt_cache・target_audience の
+     *       キーが無い。D8 の告知 LOCKED と同じ形）</li>
+     *   <li>元を読める者（D9）: FULL で元の情報を返す（正しい表示。変えない）</li>
+     * </ul>
      *
-     * <p>新旧の比較: 各ケースで、DB から読み戻した保存値（{@code [t1, t3]}）が旧照合（{@link #legacyTeamSelected}。
-     * 35b89408 の {@code teamSelected} の再現）では T3 に一致しないことを前提として主張する。つまり修正前の T3 の
-     * ダッシュボードにはこの告知の項目が1つも無い（修正を一時的に戻した実行の記録は scratchpad/b/ に残す）。</p>
+     * <p>値は「キーがある／値が null／非空」の区別で固定する（{@link #fields}）。各ケースで、DB から読み戻した保存値
+     * （{@code [t1, t3]}）が旧照合（{@link #legacyTeamSelected}。35b89408 の {@code teamSelected} の再現）では T3 に一致しない
+     * ことを前提として主張する（修正前の T3 にはもともと項目が無い。修正後も、元を読めない者には項目が無いまま＝新しい露出なし）。</p>
      */
     @Nested
     @DisplayName("AC-B2d 告知×元ブログの資格差（T3・直属なし）: ダッシュボードの返却項目とプレビュー")
     class B2dSourceEligibility {
 
-        @Test
-        @DisplayName("PUBLIC 告知×会員限定記事・T3 の SUPPORTER: プレビュー 404。ダッシュボードには【露出の記録】source_type・source_id・非空の excerpt_cache が FULL で新しく返る（S7）")
-        void publicFeedOverMembersBlogForSupporter() throws Exception {
+        @ParameterizedTest(name = "閲覧者={0}")
+        @ValueSource(strings = {"S3", "A2S3"})
+        @DisplayName("PUBLIC 告知×会員限定記事・T3 の SUPPORTER（純 SUPPORTER／宛先外 T2 ADMIN 兼 T3 SUPPORTER）: プレビュー 404。S7 の是正後、T3 のダッシュボードに項目が無く、ID・題名・抜粋・元の ID が1つも無い（新しい露出なし）")
+        void publicFeedOverMembersBlogForSupporter(String who) throws Exception {
             BlogPostEntity post = saveBlog(Visibility.MEMBERS_AND_ABOVE);
             AnnouncementFeedEntity feed = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
                     AnnouncementVisibility.PUBLIC, teams(t1, t3));
             assertLegacyMissesT3(feed);
 
-            Observed o = observe("PUBLIC×会員限定/S3", feed, "S3");
+            Observed o = observe("PUBLIC×会員限定/" + who, feed, who);
             assertThat(o.preview()).as("プレビュー（AC-ALIC1-B03 と同じ）").isEqualTo("404");
-            assertExposedFull(o, feed, post.getId());
+            assertNoTrace(o, feed, who);
         }
 
         @ParameterizedTest(name = "元記事={0} 閲覧者={1}")
         @org.junit.jupiter.params.provider.CsvSource({"PRIVATE, M3", "PRIVATE, A3", "ADMINS_AND_ABOVE, M3",
                 "ADMINS_AND_ABOVE, A3"})
-        @DisplayName("PUBLIC 告知×PRIVATE／管理者限定記事・T3 の MEMBER・ADMIN: 委任でもプレビュー 404。ダッシュボードには【露出の記録】元の ID・抜粋が FULL で新しく返る（S7）")
+        @DisplayName("PUBLIC 告知×PRIVATE／管理者限定記事・T3 の MEMBER・ADMIN: 委任でもプレビュー 404。S7 の是正後、T3 のダッシュボードに項目が無く、ID・題名・抜粋・元の ID が1つも無い（新しい露出なし）")
         void publicFeedOverPrivateOrAdminBlog(String blogVisibility, String who) throws Exception {
             BlogPostEntity post = saveBlog(Visibility.valueOf(blogVisibility));
             AnnouncementFeedEntity feed = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
@@ -629,38 +666,45 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
 
             Observed o = observe("PUBLIC×" + blogVisibility + "/" + who, feed, who);
             assertThat(o.preview()).as("プレビュー（AC-ALIC1-B04 と同じ）").isEqualTo("404");
-            assertExposedFull(o, feed, post.getId());
+            assertNoTrace(o, feed, who);
         }
 
-        @Test
-        @DisplayName("告知 FULL×元ブログ HIDDEN・T3 の MEMBER: プレビュー 404（C05）。ダッシュボードには【露出の記録】元の ID・抜粋が FULL で新しく返る（S7）")
-        void fullFeedOverHiddenBlog() throws Exception {
+        @ParameterizedTest(name = "閲覧者={0}")
+        @ValueSource(strings = {"M3", "A3"})
+        @DisplayName("告知 FULL×元ブログ HIDDEN・T3 の MEMBER・ADMIN: 課金前は委任 200、課金 HIDDEN でプレビュー 404（C05）。S7 の是正後、T3 のダッシュボードに項目が無く、ID・題名・抜粋・元の ID が1つも無い（新しい露出なし）")
+        void fullFeedOverHiddenBlog(String who) throws Exception {
             BlogPostEntity post = saveBlog(Visibility.MEMBERS_AND_ABOVE);
             AnnouncementFeedEntity feed = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
                     AnnouncementVisibility.MEMBERS_AND_ABOVE, teams(t1, t3));
-            String beforeGate = observePreview(feed, "M3");
+            String beforeGate = observePreview(feed, who);
+            Map<String, String> beforeGateFields = teamNotice(who, t3, feed.getId())
+                    .map(OrgAnnouncementTeamSelectionReadbackIT::fields).orElseGet(() -> Map.of("掲載", "なし"));
             addOrgGate("POST", post.getId(), true);
             assertLegacyMissesT3(feed);
 
-            Observed o = observe("FULL×HIDDEN/M3（課金前のプレビュー=" + beforeGate + "）", feed, "M3");
+            Observed o = observe("FULL×HIDDEN/" + who + "（課金前のプレビュー=" + beforeGate + "）", feed, who);
             assertThat(beforeGate).as("陽性対照: 課金を掛ける前は委任 200").isEqualTo("委");
+            assertThat(beforeGateFields).as("陽性対照: 課金を掛ける前は T3 のダッシュボードに FULL で出る（元を委任で読める）")
+                    .containsEntry("access_state", "値:FULL")
+                    .containsEntry("source_id", "値:" + post.getId());
             assertThat(o.preview()).as("元ブログ HIDDEN のプレビュー").isEqualTo("404");
-            assertExposedFull(o, feed, post.getId());
+            assertNoTrace(o, feed, who);
         }
 
-        @Test
-        @DisplayName("告知 FULL×元ブログ LOCKED・T3 の MEMBER: プレビューは LOCKED で本文・ID・URL が null（C04）。ダッシュボードには【露出の記録】元の ID・抜粋が FULL で新しく返る（S7）")
-        void fullFeedOverLockedBlog() throws Exception {
+        @ParameterizedTest(name = "閲覧者={0}")
+        @ValueSource(strings = {"M3", "A3"})
+        @DisplayName("告知 FULL×元ブログ LOCKED・T3 の MEMBER・ADMIN（チームの ADMIN は組織の課金を素通ししない）: プレビューは LOCKED で本文・ID・URL が null（C04）。S7 の是正後、T3 のダッシュボードは access_state=LOCKED で題名だけ（source_*・excerpt・target_audience のキーが無い）")
+        void fullFeedOverLockedBlog(String who) throws Exception {
             BlogPostEntity post = saveBlog(Visibility.CUSTOM);
             addOrgGate("POST", post.getId(), false);
             AnnouncementFeedEntity feed = saveFeed(AnnouncementSourceType.BLOG_POST, post.getId(), author,
                     AnnouncementVisibility.MEMBERS_AND_ABOVE, teams(t1, t3));
             assertLegacyMissesT3(feed);
 
-            Observed o = observe("FULL×LOCKED/M3", feed, "M3");
+            Observed o = observe("FULL×LOCKED/" + who, feed, who);
             assertThat(o.preview()).as("プレビュー").isEqualTo("200(LOCKED)");
             assertLockedPreviewHidesSource(o.previewData());
-            assertExposedFull(o, feed, post.getId());
+            assertTitleOnlyLocked(o, feed);
         }
 
         @Test
@@ -675,14 +719,7 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             Observed o = observe("LOCKED/A3", feed, "A3");
             assertThat(o.preview()).as("プレビュー").isEqualTo("200(LOCKED)");
             assertLockedPreviewHidesSource(o.previewData());
-            assertThat(o.fields()).as("T3 の ADMIN のダッシュボードに出る（access_state=LOCKED）")
-                    .containsEntry("id", "値:" + feed.getId())
-                    .containsEntry("title_cache", "非空")
-                    .containsEntry("access_state", "値:LOCKED")
-                    .containsEntry("source_type", "キーなし")
-                    .containsEntry("source_id", "キーなし")
-                    .containsEntry("excerpt_cache", "キーなし")
-                    .containsEntry("target_audience", "キーなし");
+            assertTitleOnlyLocked(o, feed);
         }
 
         /**
@@ -691,7 +728,7 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
          * （{@code AnnouncementPreviewService.java:94-108}）。AC-ALIC1-B01/B02 のグループ宛てを [t1,t3] のチーム指定に置き換えた版。
          */
         @Test
-        @DisplayName("組織直属 SUPPORTER 兼 T3 MEMBER: SUPPORTERS 告知×会員限定ブログは委任で 200（sourceUrl=null・attachments=[]。修正前は 404）、SUPPORTERS 告知×掲示板は直属経路で 200・添付ありのまま。ダッシュボードの返却項目も記録する")
+        @DisplayName("組織直属 SUPPORTER 兼 T3 MEMBER: SUPPORTERS 告知×会員限定ブログは委任で 200（sourceUrl=null・attachments=[]。修正前は 404）、SUPPORTERS 告知×掲示板は直属経路で 200・添付ありのまま。元を読めるので、S7 の後も T3 のダッシュボードは FULL で元の情報を返す（正しい表示）")
         void orgSupporterAndT3Member() throws Exception {
             Long u = teamPerson("os3m", t3, RoleKind.MEMBER);
             MembershipTestHelper.insertMembership(em, u, ScopeType.ORGANIZATION, orgX, RoleKind.SUPPORTER);
@@ -711,8 +748,8 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             assertThat(b.preview()).as("SUPPORTERS×会員限定ブログ（Qa が新しく成り立つ）").isEqualTo("委");
             assertThat(d.preview()).as("掲示板は直属経路（sourceUrl あり）のまま").isEqualTo("直");
             assertThat(d.previewData().path("attachments").size()).as("直属経路の添付の取得は維持").isEqualTo(1);
-            assertExposedFull(b, blog, post.getId());
-            assertExposedFull(d, bulletin, thread.getId());
+            assertReadableFull(b, blog, post.getId());
+            assertReadableFull(d, bulletin, thread.getId());
         }
 
         private record Observed(String label, String preview, JsonNode previewData, Map<String, String> fields) { }
@@ -730,8 +767,36 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             return new Observed(label, summary, data, f);
         }
 
-        /** 告知 FULL の項目として元の種別・ID・非空の抜粋が返ったこと（露出の記録）を区別付きで主張する。 */
-        private void assertExposedFull(Observed o, AnnouncementFeedEntity feed, Long sourceId) {
+        /**
+         * 元を読めない者（プレビュー 404）について、S7 の是正後の正しい挙動を主張する: T3 のダッシュボードにその告知の項目が無く、
+         * 応答のどの項目にも、その告知の ID・題名・抜粋・元の（種別, ID）の組が無い（旧版の「FULL で返る」の反転。
+         * {@code DashboardAnnouncementSourceEligibilityIT#assertNoTrace} と同じ観点に ID を足した）。
+         */
+        private void assertNoTrace(Observed o, AnnouncementFeedEntity feed, String who) {
+            assertThat(o.fields()).as(o.label() + "（T3 のダッシュボードに項目が無い）").isEqualTo(Map.of("掲載", "なし"));
+            List<Map<String, Object>> items = teamNotices(people.get(who), t3);
+            assertThat(items).as(o.label() + "（T3 の応答に ID・題名・抜粋・元の ID が無い）")
+                    .noneMatch(i -> feed.getId().equals(asLong(i.get("id")))
+                            || feed.getTitleCache().equals(i.get("title_cache"))
+                            || feed.getExcerptCache().equals(i.get("excerpt_cache"))
+                            || (feed.getSourceId().equals(asLong(i.get("source_id")))
+                                && feed.getSourceType().name().equals(i.get("source_type"))));
+        }
+
+        /** 最終結果が LOCKED の項目の形（題名だけ。元の種別・ID・抜粋・宛先の記録のキーが無い）を主張する（D7・D8）。 */
+        private void assertTitleOnlyLocked(Observed o, AnnouncementFeedEntity feed) {
+            assertThat(o.fields()).as(o.label() + "（T3 のダッシュボードは access_state=LOCKED で題名だけ）")
+                    .containsEntry("id", "値:" + feed.getId())
+                    .containsEntry("title_cache", "非空")
+                    .containsEntry("access_state", "値:LOCKED")
+                    .containsEntry("source_type", "キーなし")
+                    .containsEntry("source_id", "キーなし")
+                    .containsEntry("excerpt_cache", "キーなし")
+                    .containsEntry("target_audience", "キーなし");
+        }
+
+        /** 元を読める者について、告知 FULL の項目として元の種別・ID・非空の抜粋が返ること（正しい表示）を区別付きで主張する。 */
+        private void assertReadableFull(Observed o, AnnouncementFeedEntity feed, Long sourceId) {
             assertThat(o.fields()).as(o.label() + "（T3 のダッシュボード）")
                     .containsEntry("id", "値:" + feed.getId())
                     .containsEntry("title_cache", "非空")
@@ -755,35 +820,107 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
 
     /**
      * 正式の削除操作 {@code BulletinThreadService#deleteThread}（{@code softDelete}）で元スレッドを消した同じ告知 ID について、
-     * T3 の閲覧者でダッシュボード・プレビュー・単件の既読・read-batch を確かめる（陣立て書 AC-B8d。SQL の
-     * {@code source_deleted_at} 直書きの試験 {@link #b8_existingExclusionsStillApply} とは別条件）。
+     * ダッシュボード・プレビュー・単件の既読・read-batch を確かめる（陣立て書 AC-B8d。SQL の {@code source_deleted_at} 直書きの試験
+     * {@link #b8_existingExclusionsStillApply} とは別条件）。
      *
-     * <p>正式の削除は {@code bulletin_threads.deleted_at} を立てるだけで、告知の {@code source_deleted_at} を立てない
-     * （{@code BulletinThreadService.java:439-467}）。告知の検索条件は通常スレッドの論理削除を除かない
-     * （{@code AnnouncementFeedQueryRepository.java:73-110}。S3）。したがって修正後の T3 には、削除済みスレッドの告知が
-     * <b>新しく掲載され、既読にもできる</b>（②が T3 へ新たに起こす露出。事項7で裁可）。プレビューは元スレッドが読めないので
-     * 404。修正前の T3 は旧照合で不一致なので、ダッシュボード不掲載・単件の既読 404・read-batch 0件（前提として
-     * {@link #legacyTeamSelected} で主張。修正を戻した実行の記録は scratchpad/b/）。</p>
+     * <p>正式の削除は {@code bulletin_threads.deleted_at} を立てるだけで、告知の {@code source_deleted_at} を立てない。S3
+     * （CMP-261231-1138。PR #7077）の前は告知の検索条件が通常スレッドの論理削除を除かなかったので、修正後の T3 には削除済み
+     * スレッドの告知が新しく掲載され、既読にもできた（旧版の本 IT はその実測を「露出の記録」として固定していた）。S3 で正式に
+     * 削除した掲示板の告知は全経路（ダッシュボード・一覧・単件の既読・read-batch）から除かれるようになったので、本 IT は
+     * <b>是正後の正しい挙動</b>を主張する（陣立て書 §4-3 の反転。期待を緩めたのではなく、仕様に基づく反転）: T3 の MEMBER・
+     * ADMIN・SUPPORTER にも、先頭の T1 にも掲載されず、単件の既読は 404 で既読行が書かれず、read-batch は 0 件。プレビューは 404。
+     * 削除前は同じ閲覧者に掲載・委任 200 であることを陽性対照として主張する。修正前の T3 は旧照合で不一致なので、もともと
+     * 不掲載・404・0件（前提として {@link #legacyTeamSelected} で主張）。つまり②は T3 へ新しい露出を起こさない。</p>
      */
     @Nested
-    @DisplayName("AC-B8d 正式に削除した通常の掲示板の告知（[t1,t3]・T3 の MEMBER）")
+    @DisplayName("AC-B8d 正式に削除した通常の掲示板の告知（[t1,t3]。S3 の是正後は T3・T1 とも全経路で除く）")
     class B8dFormalBulletinDelete {
 
         @Autowired private com.mannschaft.app.bulletin.service.BulletinThreadService bulletinThreadService;
 
+        @ParameterizedTest(name = "閲覧者={0} 告知={1}")
+        @org.junit.jupiter.params.provider.CsvSource({"M3, MEMBERS_AND_ABOVE", "A3, MEMBERS_AND_ABOVE",
+                "S3, SUPPORTERS_AND_ABOVE"})
+        @DisplayName("T3 の MEMBER・ADMIN・SUPPORTER: BulletinThreadService#deleteThread の後、source_deleted_at は未設定のままでも、T3 のダッシュボードに掲載されず、単件の既読 404（既読行0）・read-batch 0件・プレビュー 404（新しい露出なし。削除前は掲載・委任 200）")
+        void formallyDeletedThreadFeed(String who, String visibility) throws Exception {
+            BulletinThreadEntity thread1 = orgThread(author);
+            AnnouncementFeedEntity single = saveFeed(AnnouncementSourceType.BULLETIN_THREAD, thread1.getId(), author,
+                    visibility, teams(t1, t3));
+            BulletinThreadEntity thread2 = orgThread(author);
+            AnnouncementFeedEntity batch = saveFeed(AnnouncementSourceType.BULLETIN_THREAD, thread2.getId(), author,
+                    visibility, teams(t1, t3));
+            String beforeDelete = observePreview(single, who);
+            boolean beforeDeleteOnT3 = teamNotice(who, t3, single.getId()).isPresent();
+            assertLegacyMissesT3(single);
+            assertLegacyMissesT3(batch);
+
+            deleteThreads(thread1, thread2, single, batch);
+
+            boolean onDashboardSingle = teamNotice(who, t3, single.getId()).isPresent();
+            boolean onDashboardBatch = teamNotice(who, t3, batch.getId()).isPresent();
+            String previewSingle = observePreview(single, who);
+            String previewBatch = observePreview(batch, who);
+            int singleRead = singleReadStatus(single, who);
+            int batchMarked = readBatchMarked(List.of(batch.getId()), who);
+            System.out.println("AC-B8d RECORD who=" + who + " 削除前のプレビュー=" + beforeDelete + " 削除前の掲載T3="
+                    + beforeDeleteOnT3 + " single=" + single.getId() + " dashboardT3=" + onDashboardSingle
+                    + " preview=" + previewSingle + " singleRead=" + singleRead + " | batch=" + batch.getId()
+                    + " dashboardT3=" + onDashboardBatch + " preview=" + previewBatch + " readBatchMarked=" + batchMarked);
+
+            assertThat(beforeDelete).as("陽性対照: 削除前は委任 200").isEqualTo("委");
+            assertThat(beforeDeleteOnT3).as("陽性対照: 削除前は T3 のダッシュボードに掲載される").isTrue();
+            assertThat(onDashboardSingle).as("S3 の後: T3 のダッシュボードに掲載されない").isFalse();
+            assertThat(onDashboardBatch).isFalse();
+            assertThat(teamNotices(people.get(who), t3)).as("T3 の応答に題名・抜粋・元の ID が無い")
+                    .noneMatch(i -> List.of(single.getTitleCache(), batch.getTitleCache()).contains(i.get("title_cache"))
+                            || List.of(single.getExcerptCache(), batch.getExcerptCache()).contains(i.get("excerpt_cache"))
+                            || List.of(thread1.getId(), thread2.getId()).contains(asLong(i.get("source_id"))));
+            assertThat(previewSingle).as("プレビューは元スレッドが読めないので 404").isEqualTo("404");
+            assertThat(previewBatch).isEqualTo("404");
+            assertThat(singleRead).as("S3 の後: 単件の既読は 404").isEqualTo(404);
+            assertThat(countRead(single.getId(), people.get(who))).as("既読行は書かれない").isZero();
+            assertThat(batchMarked).as("S3 の後: read-batch は 0 件").isZero();
+            assertThat(countRead(batch.getId(), people.get(who))).isZero();
+        }
+
         @Test
-        @DisplayName("BulletinThreadService#deleteThread の後: source_deleted_at は未設定のまま、T3 のダッシュボードに【露出の記録】掲載・単件の既読 200・read-batch 1件。プレビューは 404")
-        void formallyDeletedThreadFeed() throws Exception {
+        @DisplayName("T1（先頭）の MEMBER: deleteThread の後、T1 のダッシュボードに掲載されず、単件の既読 404（既読行0）・read-batch 0件・プレビュー 404（S3 が先頭にも効く対照。削除前は掲載・委任 200・既読の前には何も書かない）")
+        void formallyDeletedThreadFeedIsRejectedForT1() throws Exception {
             BulletinThreadEntity thread1 = orgThread(author);
             AnnouncementFeedEntity single = saveFeed(AnnouncementSourceType.BULLETIN_THREAD, thread1.getId(), author,
                     AnnouncementVisibility.MEMBERS_AND_ABOVE, teams(t1, t3));
             BulletinThreadEntity thread2 = orgThread(author);
             AnnouncementFeedEntity batch = saveFeed(AnnouncementSourceType.BULLETIN_THREAD, thread2.getId(), author,
                     AnnouncementVisibility.MEMBERS_AND_ABOVE, teams(t1, t3));
-            String beforeDelete = observePreview(single, "M3");
-            assertLegacyMissesT3(single);
-            assertLegacyMissesT3(batch);
+            String beforeDelete = observePreview(single, "M1");
+            boolean beforeDeleteOnT1 = teamNotice("M1", t1, single.getId()).isPresent();
 
+            deleteThreads(thread1, thread2, single, batch);
+
+            boolean onT1Single = teamNotice("M1", t1, single.getId()).isPresent();
+            boolean onT1Batch = teamNotice("M1", t1, batch.getId()).isPresent();
+            String previewSingle = observePreview(single, "M1");
+            int singleRead = singleReadStatus(single, "M1");
+            int batchMarked = readBatchMarked(List.of(batch.getId()), "M1");
+            System.out.println("AC-B8d RECORD who=M1 削除前のプレビュー=" + beforeDelete + " 削除前の掲載T1=" + beforeDeleteOnT1
+                    + " single=" + single.getId() + " dashboardT1=" + onT1Single + " preview=" + previewSingle
+                    + " singleRead=" + singleRead + " | batch=" + batch.getId() + " dashboardT1=" + onT1Batch
+                    + " readBatchMarked=" + batchMarked);
+
+            assertThat(beforeDelete).as("陽性対照: 削除前は委任 200").isEqualTo("委");
+            assertThat(beforeDeleteOnT1).as("陽性対照: 削除前は T1 のダッシュボードに掲載される").isTrue();
+            assertThat(onT1Single).as("S3 の後: T1 のダッシュボードに掲載されない").isFalse();
+            assertThat(onT1Batch).isFalse();
+            assertThat(previewSingle).isEqualTo("404");
+            assertThat(singleRead).as("S3 の後: T1 の単件の既読は 404").isEqualTo(404);
+            assertThat(countRead(single.getId(), people.get("M1"))).as("既読行は書かれない").isZero();
+            assertThat(batchMarked).as("S3 の後: T1 の read-batch は 0 件").isZero();
+            assertThat(countRead(batch.getId(), people.get("M1"))).isZero();
+        }
+
+        /** 正式の操作で 2 つのスレッドを消し、元の deleted_at が立ち、告知の source_deleted_at は立たないことを確かめる。 */
+        private void deleteThreads(BulletinThreadEntity thread1, BulletinThreadEntity thread2,
+                                   AnnouncementFeedEntity single, AnnouncementFeedEntity batch) {
             flushAndClear();
             bulletinThreadService.deleteThread(com.mannschaft.app.bulletin.ScopeType.ORGANIZATION, orgX,
                     thread1.getId(), author);
@@ -792,33 +929,9 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             flushAndClear();
             assertThat(threadDeletedAt(thread1.getId())).as("正式の削除で元スレッドの deleted_at が立つ").isNotNull();
             assertThat(threadDeletedAt(thread2.getId())).isNotNull();
-            assertThat(row(single.getId()).get("source_deleted_at")).as("告知の source_deleted_at は立たない（S3）")
+            assertThat(row(single.getId()).get("source_deleted_at")).as("告知の source_deleted_at は立たない")
                     .isNull();
             assertThat(row(batch.getId()).get("source_deleted_at")).isNull();
-
-            boolean onDashboardSingle = teamNotice("M3", t3, single.getId()).isPresent();
-            boolean onDashboardBatch = teamNotice("M3", t3, batch.getId()).isPresent();
-            String previewSingle = observePreview(single, "M3");
-            String previewBatch = observePreview(batch, "M3");
-            int singleRead = singleReadStatus(single, "M3");
-            int batchMarked = readBatchMarked(List.of(batch.getId()), "M3");
-            boolean onT1 = teamNotice("M1", t1, single.getId()).isPresent();
-            System.out.println("AC-B8d RECORD 削除前のプレビュー=" + beforeDelete + " single=" + single.getId()
-                    + " dashboardT3=" + onDashboardSingle
-                    + " preview=" + previewSingle + " singleRead=" + singleRead + " | batch=" + batch.getId()
-                    + " dashboardT3=" + onDashboardBatch + " preview=" + previewBatch + " readBatchMarked=" + batchMarked
-                    + " | T1(既存の S3 の対照) dashboard=" + onT1);
-
-            assertThat(beforeDelete).as("陽性対照: 削除前は委任 200").isEqualTo("委");
-            assertThat(onDashboardSingle).as("【露出の記録】T3 のダッシュボードに新しく掲載される").isTrue();
-            assertThat(onDashboardBatch).isTrue();
-            assertThat(previewSingle).as("プレビューは元スレッドが読めないので 404").isEqualTo("404");
-            assertThat(previewBatch).isEqualTo("404");
-            assertThat(singleRead).as("【露出の記録】単件の既読が新しく通る").isEqualTo(200);
-            assertThat(countRead(single.getId(), people.get("M3"))).isEqualTo(1);
-            assertThat(batchMarked).as("【露出の記録】read-batch で新しく既読になる").isEqualTo(1);
-            assertThat(countRead(batch.getId(), people.get("M3"))).isEqualTo(1);
-            assertThat(onT1).as("T1（先頭）は修正前から掲載されていた既存の S3 の対照").isTrue();
         }
     }
 
@@ -1147,6 +1260,21 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
         List<Long> ids = new ArrayList<>();
         root.path("data").forEach(item -> ids.add(item.path("id").asLong()));
         return new OrgList(ids, root.path("meta").path("unreadCount").asLong());
+    }
+
+    /** 組織一覧（limit=50）から告知 1 件の行を取り出す（無ければ試験を失敗させる）。 */
+    private JsonNode orgListItem(String who, Long feedId) throws Exception {
+        flushAndClear();
+        String path = "/api/v1/organizations/" + orgX + "/announcements";
+        MvcResult result = mockMvc.perform(get(path).servletPath(path).param("limit", "50")
+                .with(user(people.get(who).toString()))).andReturn();
+        assertThat(result.getResponse().getStatus()).as(who + " の組織一覧").isEqualTo(200);
+        for (JsonNode item : objectMapper.readTree(result.getResponse().getContentAsString()).path("data")) {
+            if (item.path("id").asLong() == feedId) {
+                return item;
+            }
+        }
+        throw new AssertionError(who + " の組織一覧に告知 " + feedId + " が無い");
     }
 
     private Optional<Map<String, Object>> teamNotice(String who, Long teamId, Long feedId) {
