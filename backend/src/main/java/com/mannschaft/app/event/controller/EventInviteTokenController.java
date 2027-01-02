@@ -5,6 +5,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.CreateInviteTokenRequest;
 import com.mannschaft.app.event.dto.InviteTokenIssuedResponse;
 import com.mannschaft.app.event.dto.InviteTokenResponse;
+import com.mannschaft.app.event.service.EventInviteAdminWriteFacade;
 import com.mannschaft.app.event.service.EventInviteTokenService;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import io.swagger.v3.oas.annotations.Operation;
@@ -38,6 +39,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class EventInviteTokenController {
 
     private final EventInviteTokenService inviteTokenService;
+    private final EventInviteAdminWriteFacade inviteWrites;
     private final EventScopeAccessGuard eventScopeAccessGuard;
 
     /**
@@ -63,8 +65,7 @@ public class EventInviteTokenController {
             @PathVariable Long eventId,
             @Valid @RequestBody CreateInviteTokenRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireAdminByEventId(userId, eventId);
-        InviteTokenIssuedResponse response = inviteTokenService.createToken(eventId, userId, request);
+        InviteTokenIssuedResponse response = inviteWrites.create(userId, eventId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -77,9 +78,8 @@ public class EventInviteTokenController {
     public ResponseEntity<ApiResponse<InviteTokenResponse>> deactivateToken(
             @PathVariable Long eventId,
             @PathVariable Long tokenId) {
-        eventScopeAccessGuard.requireAdminByEventId(SecurityUtils.getCurrentUserId(), eventId);
         // 親子BOLA根治: tokenId が eventId に属するかは Service 側で突合し、越境は404秘匿する。
-        InviteTokenResponse response = inviteTokenService.deactivateToken(eventId, tokenId);
+        InviteTokenResponse response = inviteWrites.deactivate(SecurityUtils.getCurrentUserId(), eventId, tokenId);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }
