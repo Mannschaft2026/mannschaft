@@ -22,7 +22,8 @@ import java.util.stream.Collectors;
  * <p><b>目的:</b> {@code /teams/{teamId}/events/{eventId}} ・
  * {@code /organizations/{orgId}/events/{eventId}} 配下のエンドポイントで、URL パスの
  * scopeId（teamId / orgId）と対象イベントの帰属（{@code events.scope_type} / {@code events.scope_id}）が
- * 一致することと、操作者が当該スコープのメンバー（または SYSTEM_ADMIN）であることを検証する。</p>
+ * 一致することと、操作者が当該スコープのメンバーであることを検証する。SYSTEM_ADMIN であることだけでは通さず、
+ * 所属の無い SYSTEM_ADMIN は部外者と同一の応答にする（docs/security/03_role_authority_model.md §3.6）。</p>
  *
  * <p><b>なぜ Controller 入口専用の別コンポーネントにするか:</b> 共有メソッド
  * {@link EventService#getEvent}／{@code findEventOrThrow} は他所（バッチ・チャット連携・
@@ -53,7 +54,7 @@ public class EventScopeAccessGuard {
      *   <li>eventId でイベントを取得（存在しなければ 404 EVENT_NOT_FOUND）。</li>
      *   <li>イベントの scopeType/scopeId が URL パスの scopeType/scopeId と一致することを検証
      *       （不一致は 404 EVENT_NOT_FOUND で秘匿）。</li>
-     *   <li>操作者が当該スコープのメンバー（または SYSTEM_ADMIN）であることを検証（非メンバーは 403 COMMON_002）。</li>
+     *   <li>操作者が当該スコープのメンバーであることを検証（非メンバーは 403 COMMON_002）。</li>
      * </ol>
      *
      * @param userId    操作者ユーザー ID
@@ -82,7 +83,7 @@ public class EventScopeAccessGuard {
     /**
      * イベントの書き込み系操作（更新・公開・ステータス遷移・削除）の認可を検証する。
      *
-     * <p>スコープ帰属を検証したうえで、当該スコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）を要求する。
+     * <p>スコープ帰属を検証したうえで、当該スコープの ADMIN/DEPUTY_ADMIN を要求する。
      * イベントの作成・編集・状態遷移は管理操作であり、単なるメンバーには許可しない
      * （{@code EventDelegationController.requireAdmin} と同水準）。</p>
      *
@@ -106,7 +107,7 @@ public class EventScopeAccessGuard {
      * checkin / registration / ticket / invite-tokens / ticket-types / timetable / channel など
      * eventId のみを path に持つサブリソースには照合対象の URL scopeId が存在しない。
      * 本メソッドはイベント自身の {@code scopeType}/{@code scopeId} を信頼できる帰属源として、
-     * 当該スコープのメンバー（または SYSTEM_ADMIN）であることのみを検証する。</p>
+     * 当該スコープのメンバーであることのみを検証する。</p>
      *
      * @param userId  操作者ユーザー ID
      * @param eventId URL パス由来のイベント ID
@@ -121,7 +122,7 @@ public class EventScopeAccessGuard {
 
     /**
      * {@link #requireMemberByEventId} の書き込み系版。イベント自身のスコープの ADMIN/DEPUTY_ADMIN
-     * （または SYSTEM_ADMIN）であることを検証する。
+     * であることを検証する。
      *
      * @param userId  操作者ユーザー ID
      * @param eventId URL パス由来のイベント ID
@@ -141,7 +142,7 @@ public class EventScopeAccessGuard {
      * エラーコード（例: {@code CHANNEL_ACCESS_DENIED}）で拒否したい場合に、
      * 「当該イベントスコープのメンバーか」を真偽で返す越境窓口。SYSTEM_ADMIN であることだけでは真にならない
      * （docs/security/03_role_authority_model.md §3.6・CMP-261227-2127。Controller 入口の判定
-     * {@code assertMember}・{@code assertAdmin} とは扱いが異なる）。
+     * {@code assertMember}・{@code assertAdmin} も同じ扱い）。
      * village ドメインの {@code PostingIdentityService#isUserVillageMember} と同じ思想
      * （プリミティブのみ返却・ドメイン境界原則1／エンティティを他ドメインへ漏らさない）。</p>
      *
@@ -203,13 +204,10 @@ public class EventScopeAccessGuard {
     }
 
     /**
-     * 操作者が当該スコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）であることを検証する。
+     * 操作者が当該スコープの ADMIN/DEPUTY_ADMIN であることを検証する。
      * 非該当は 403 COMMON_002。
      */
     private void assertAdmin(Long userId, EventScopeType scopeType, Long scopeId) {
-        if (userId != null && accessControlService.isSystemAdmin(userId)) {
-            return;
-        }
         if (userId == null || !accessControlService.isAdminOrAbove(userId, scopeId, scopeType.name())) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
@@ -228,12 +226,9 @@ public class EventScopeAccessGuard {
     }
 
     /**
-     * 操作者が当該スコープのメンバー（または SYSTEM_ADMIN）であることを検証する。非メンバーは 403 COMMON_002。
+     * 操作者が当該スコープのメンバーであることを検証する。非メンバーは 403 COMMON_002。
      */
     private void assertMember(Long userId, EventScopeType scopeType, Long scopeId) {
-        if (userId != null && accessControlService.isSystemAdmin(userId)) {
-            return;
-        }
         if (userId == null || !scopeContentAccessGate.canAccessScopeContent(userId, scopeId, scopeType.name())) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }

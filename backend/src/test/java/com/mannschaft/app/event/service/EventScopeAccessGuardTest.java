@@ -32,7 +32,7 @@ import static org.mockito.Mockito.verify;
  *   <li>URL の scopeType と event.scopeType が不一致なら EVENT_NOT_FOUND（404 秘匿）。</li>
  *   <li>帰属一致でも非メンバーなら COMMON_002（403）。</li>
  *   <li>帰属一致かつメンバーなら通過（検証済みイベントを返す）。</li>
- *   <li>SYSTEM_ADMIN は帰属一致なら常に通過。</li>
+ *   <li>所属の無い SYSTEM_ADMIN は部外者と同じ COMMON_002 で拒否（CMP-261229-2359・docs/security/03 §3.6。isSystemAdmin を照会しない）。</li>
  *   <li>書き込み系（requireScopeAdmin）はメンバーでは 403、ADMIN/DEPUTY_ADMIN のみ通過。</li>
  * </ul>
  */
@@ -98,7 +98,6 @@ class EventScopeAccessGuardTest {
         @Test
         @DisplayName("帰属一致でも非メンバーなら 403 COMMON_002")
         void belongsButNotMember_throws403() {
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> guard.requireScopeMember(
@@ -113,7 +112,6 @@ class EventScopeAccessGuardTest {
         @Test
         @DisplayName("非公開チームの在籍サポーター（親チーム上限越え）は、存在するイベントでも不在のイベントでも同じ 403")
         void cappedSupporter_sameResponseForExistingAndAbsentEvent() {
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             for (Long eventId : new Long[]{EVENT_ID, 999_999L}) {
@@ -130,7 +128,6 @@ class EventScopeAccessGuardTest {
         void belongsAndMember_passes() {
             EventEntity event = teamEvent(TEAM_ID);
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(event);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             EventEntity result = guard.requireScopeMember(USER_ID, EventScopeType.TEAM, TEAM_ID, EVENT_ID);
@@ -139,15 +136,18 @@ class EventScopeAccessGuardTest {
         }
 
         @Test
-        @DisplayName("SYSTEM_ADMIN は帰属一致なら常に通過")
-        void systemAdmin_passes() {
-            EventEntity event = teamEvent(TEAM_ID);
-            given(eventService.findEventOrThrow(EVENT_ID)).willReturn(event);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
+        @DisplayName("CMP-261229-2359 AC-11: 所属の無い SYSTEM_ADMIN は部外者と同じ 403 COMMON_002（isSystemAdmin を照会しない）")
+        void systemAdminWithoutMembership_throws403() {
+            // 本来は照会されない。SYSTEM_ADMIN の短絡が残っていれば通過して落ちるよう lenient で置く
+            lenient().when(accessControlService.isSystemAdmin(USER_ID)).thenReturn(true);
+            lenient().when(eventService.findEventOrThrow(EVENT_ID)).thenReturn(teamEvent(TEAM_ID));
+            given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
-            EventEntity result = guard.requireScopeMember(USER_ID, EventScopeType.TEAM, TEAM_ID, EVENT_ID);
-
-            assertThat(result).isSameAs(event);
+            assertThatThrownBy(() -> guard.requireScopeMember(USER_ID, EventScopeType.TEAM, TEAM_ID, EVENT_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(CommonErrorCode.COMMON_002);
+            verify(accessControlService, never()).isSystemAdmin(any());
         }
 
         @Test
@@ -199,7 +199,6 @@ class EventScopeAccessGuardTest {
         @DisplayName("帰属一致でも単なるメンバー（非 ADMIN）なら 403")
         void memberButNotAdmin_throws403() {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> guard.requireScopeAdmin(
@@ -213,7 +212,6 @@ class EventScopeAccessGuardTest {
         @DisplayName("帰属一致かつ ADMIN/DEPUTY_ADMIN なら通過")
         void adminOrAbove_passes() {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             guard.requireScopeAdmin(USER_ID, EventScopeType.TEAM, TEAM_ID, EVENT_ID);
@@ -233,7 +231,6 @@ class EventScopeAccessGuardTest {
         @DisplayName("requireMemberByEventId: 非メンバーは403（イベント自身のスコープを信頼源とする）")
         void requireMemberByEventId_notMember_throws403() {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> guard.requireMemberByEventId(USER_ID, EVENT_ID))
@@ -247,7 +244,6 @@ class EventScopeAccessGuardTest {
         void requireMemberByEventId_member_passes() {
             EventEntity event = teamEvent(TEAM_ID);
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(event);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(scopeContentAccessGate.canAccessScopeContent(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             EventEntity result = guard.requireMemberByEventId(USER_ID, EVENT_ID);
@@ -271,7 +267,6 @@ class EventScopeAccessGuardTest {
         @DisplayName("requireAdminByEventId: 非ADMINメンバーは403")
         void requireAdminByEventId_memberButNotAdmin_throws403() {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
 
             assertThatThrownBy(() -> guard.requireAdminByEventId(USER_ID, EVENT_ID))
@@ -285,7 +280,6 @@ class EventScopeAccessGuardTest {
         void requireAdminByEventId_admin_passes() {
             EventEntity event = teamEvent(TEAM_ID);
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(event);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             EventEntity result = guard.requireAdminByEventId(USER_ID, EVENT_ID);
@@ -294,15 +288,18 @@ class EventScopeAccessGuardTest {
         }
 
         @Test
-        @DisplayName("requireAdminByEventId: SYSTEM_ADMINは常に通過")
-        void requireAdminByEventId_systemAdmin_passes() {
-            EventEntity event = teamEvent(TEAM_ID);
-            given(eventService.findEventOrThrow(EVENT_ID)).willReturn(event);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
+        @DisplayName("CMP-261229-2359 AC-11: requireAdminByEventId: 所属の無い SYSTEM_ADMIN は非ADMINと同じ 403 COMMON_002（isSystemAdmin を照会しない）")
+        void requireAdminByEventId_systemAdminWithoutMembership_throws403() {
+            given(eventService.findEventOrThrow(EVENT_ID)).willReturn(teamEvent(TEAM_ID));
+            // 本来は照会されない。SYSTEM_ADMIN の短絡が残っていれば通過して落ちるよう lenient で置く
+            lenient().when(accessControlService.isSystemAdmin(USER_ID)).thenReturn(true);
+            lenient().when(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).thenReturn(false);
 
-            EventEntity result = guard.requireAdminByEventId(USER_ID, EVENT_ID);
-
-            assertThat(result).isSameAs(event);
+            assertThatThrownBy(() -> guard.requireAdminByEventId(USER_ID, EVENT_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .extracting(e -> ((BusinessException) e).getErrorCode())
+                    .isEqualTo(CommonErrorCode.COMMON_002);
+            verify(accessControlService, never()).isSystemAdmin(any());
         }
     }
 

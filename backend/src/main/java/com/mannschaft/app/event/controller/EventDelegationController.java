@@ -259,7 +259,8 @@ public class EventDelegationController {
     }
 
     /**
-     * ログインユーザーが当該イベントスコープの ADMIN/DEPUTY_ADMIN（または SYSTEM_ADMIN）かを返す。
+     * ログインユーザーが当該イベントスコープの ADMIN/DEPUTY_ADMIN かを返す。SYSTEM_ADMIN であることだけでは
+     * 真にならない（docs/security/03_role_authority_model.md §3.6）。
      *
      * <p>設計書 §2 では「DEPUTY_ADMIN は CHECKIN_EVENTS 権限を持つ場合に限り代理チェックイン可」と
      * しているが、CHECKIN_EVENTS という Permission マスタは現状未整備である。そのため当面は
@@ -268,9 +269,6 @@ public class EventDelegationController {
      * {@code checkAdminOrHasPermission(..., "CHECKIN_EVENTS")} へ厳格化する（将来課題）。</p>
      */
     private boolean isScopeAdmin(EventEntity event, Long userId) {
-        if (accessControlService.isSystemAdmin(userId)) {
-            return true;
-        }
         Long scopeId = event.getScopeId();
         String scopeType = event.getScopeType().name();
         return scopeId != null && accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
