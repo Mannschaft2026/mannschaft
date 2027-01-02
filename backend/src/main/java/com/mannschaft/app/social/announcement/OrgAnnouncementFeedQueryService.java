@@ -75,6 +75,7 @@ public class OrgAnnouncementFeedQueryService {
                 || "SYSTEM_ADMIN".equalsIgnoreCase(viewerRoleName);
 
         Map<Long, GateCheckResponse> gates = new LinkedHashMap<>();
+        Map<Long, AnnouncementSourceReadability.SourceState> sourceStates = new LinkedHashMap<>();
         List<AnnouncementFeedEntity> gatedRows = new ArrayList<>();
         Set<Long> seenIds = new HashSet<>();
         // 並び（ピン留め→新着→ID）と一致するキーセットで読み進める。API の cursor はサーバが発行した継続トークン（Long）だけを
@@ -101,7 +102,9 @@ public class OrgAnnouncementFeedQueryService {
             position = lastScanned;
             List<AnnouncementFeedEntity> uniqueRows = rows.stream()
                     .filter(row -> row.getId() != null && seenIds.add(row.getId())).toList();
-            List<AnnouncementFeedEntity> readable = readability.filterReadable(uniqueRows, requestUserId);
+            OrgAnnouncementFeedReadability.ReadableFeeds classified = readability.classifyReadable(uniqueRows, requestUserId);
+            sourceStates.putAll(classified.sourceStates());
+            List<AnnouncementFeedEntity> readable = classified.feeds();
             if (!readable.isEmpty()) {
                 Map<Long, GateCheckResponse> fetched = paymentGateService.checkAccessBatch(
                         ContentGateType.ANNOUNCEMENT,
@@ -133,8 +136,7 @@ public class OrgAnnouncementFeedQueryService {
 
         List<AnnouncementFeedService.AnnouncementFeedItem> items = page.stream()
                 .map(feed -> new AnnouncementFeedService.AnnouncementFeedItem(feed, readFeedIds.contains(feed.getId()),
-                        adminBypass || !isLocked(gates.get(feed.getId()))
-                                ? ContentAccessState.FULL.name() : ContentAccessState.LOCKED.name()))
+                        accessStateOf(feed, gates, sourceStates, adminBypass)))
                 .toList();
         // 次ページの位置: 項目が続くなら返した最後の項目の位置、走査上限で打ち切ったなら最後に走査した行の位置。どちらも告知の ID ではなく、
         // サーバが発行する継続トークン（乱数）として返す。発行できなければ続きを隠さず 503 で失敗させる。
@@ -154,7 +156,18 @@ public class OrgAnnouncementFeedQueryService {
         return new ContentGateTarget(feed.getId(), null, feed.getScopeId());
     }
 
-    private static boolean isLocked(GateCheckResponse gate) {
-        return gate != null && !gate.isAccessible() && !gate.isTitleHidden();
+    /**
+     * 告知自身の課金と元の判定を {@link AnnouncementSourceReadability#compose} で合成した返却の状態（CMP-261231-1620 AC-1620-15）。
+     * 元ブログ課金 LOCKED の行は、告知が FULL でも LOCKED（抜粋・元の ID・宛先の記録を返さない）。HIDDEN の行はここに来ない
+     * （上のループで除外済み）。
+     */
+    private static String accessStateOf(AnnouncementFeedEntity feed, Map<Long, GateCheckResponse> gates,
+                                        Map<Long, AnnouncementSourceReadability.SourceState> sourceStates,
+                                        boolean adminBypass) {
+        AnnouncementSourceReadability.FinalState state = AnnouncementSourceReadability.compose(
+                sourceStates.getOrDefault(feed.getId(), AnnouncementSourceReadability.SourceState.NOT_APPLICABLE),
+                AnnouncementSourceReadability.FeedGate.of(gates.get(feed.getId()), adminBypass));
+        return state == AnnouncementSourceReadability.FinalState.FULL
+                ? ContentAccessState.FULL.name() : ContentAccessState.LOCKED.name();
     }
 }

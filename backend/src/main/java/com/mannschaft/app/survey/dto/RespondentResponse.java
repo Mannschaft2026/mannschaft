@@ -31,7 +31,7 @@ public class RespondentResponse {
 
     /**
      * 回答日時。
-     * 未回答 / MEMBER 経路の場合は null。
+     * 未回答 / MEMBER 経路 / 匿名アンケートの場合は null。
      */
     private final LocalDateTime respondedAt;
 }

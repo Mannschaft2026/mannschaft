@@ -558,11 +558,13 @@
       "matrixHeading": "Results grid",
       "bracketHeading": "Bracket",
       "bracketEmpty": "No bracket yet",
+      "hiddenTeam": "Hidden team",
       "divisionLoadFailedTitle": "Could not load this division",
       "prev": "Previous",
       "next": "Next",
       "page": "{page} / {total}"
-    }
+    },
+    "scrollHint": "Scroll sideways to see more"
   },
   "dashboard_widgets": {
     "team_record_title": "Tournament Record",

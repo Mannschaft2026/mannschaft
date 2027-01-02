@@ -44,6 +44,8 @@ class SurveyDetailResponseShapeTest {
      */
     private static final List<String> VIEWER_SCOPED_FIELDS = List.of(
             "viewerCanViewResults",
+            // CMP-261231-0026: 匿名アンケートの結果を伏せている理由（本来見られる閲覧者にだけ非 null）
+            "resultsWithheldReason",
             // CMP-041: 管理操作可否・チーム別内訳可否。FE がロール名で操作ボタンを出し分けると
             // 権限を持たない DEPUTY_ADMIN に「押すと 403 になるボタン」が見えるため、
             // viewerCanViewResults と同じ作法で BE の判定点から載せる。

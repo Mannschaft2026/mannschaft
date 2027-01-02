@@ -3,14 +3,17 @@ package com.mannschaft.app.recruitment.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
 import com.mannschaft.app.recruitment.PenaltyApplyScope;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.repository.RecruitmentPenaltySettingRepository;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -34,8 +37,17 @@ class RecruitmentPenaltySettingServiceTest {
     @Mock
     private AccessControlService accessControlService;
 
-    @InjectMocks
+    @Mock private ScopeLifecycleLockService locks;
+    @Mock private TeamWaiverScopeLifecycleQuery teams;
+    @Mock private OrganizationWaiverScopeLifecycleQuery organizations;
+
     private RecruitmentPenaltySettingService service;
+
+    @BeforeEach
+    void setUp() {
+        var lifecycle = new RecruitmentSettingsWriteLifecycle(accessControlService, locks, teams, organizations);
+        service = new RecruitmentPenaltySettingService(settingRepository, accessControlService, lifecycle);
+    }
 
     private static final Long OUTSIDER_USER_ID = 900L;
     private static final Long OTHER_TENANT_SCOPE_ID = 77L;
@@ -69,6 +81,6 @@ class RecruitmentPenaltySettingServiceTest {
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode())
                 .isEqualTo(CommonErrorCode.COMMON_002);
-        verifyNoInteractions(settingRepository);
+        verifyNoInteractions(settingRepository, teams, organizations);
     }
 }

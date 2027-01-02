@@ -558,11 +558,13 @@
       "matrixHeading": "Cuadro de resultados",
       "bracketHeading": "Cuadro eliminatorio",
       "bracketEmpty": "Todavía no hay cuadro eliminatorio",
+      "hiddenTeam": "Equipo no mostrado",
       "divisionLoadFailedTitle": "No se pudo obtener esta división",
       "prev": "Anterior",
       "next": "Siguiente",
       "page": "{page} / {total}"
-    }
+    },
+    "scrollHint": "Desliza hacia los lados para ver más"
   },
   "dashboard_widgets": {
     "team_record_title": "Historial de torneos",

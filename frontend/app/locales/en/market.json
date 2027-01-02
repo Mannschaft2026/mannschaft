@@ -20,7 +20,7 @@
       "openMatching": "Manage applicants",
       "manageParticipants": "Manage applicants",
       "noListings": "This group has not posted any listings yet.",
-      "permissionRequired": "Administrator permission is required to post listings or manage applicants."
+      "permissionRequired": "You need permission to manage recruitments to post listings or manage applicants."
     },
     "action": {
       "post": "Post listing",
@@ -133,7 +133,7 @@
       "title": "No listings found",
       "cta": {
         "canPost": "Be the first to post a listing for your team!",
-        "noPermission": "To post a listing, become an admin of a team/organization or ask an admin.",
+        "noPermission": "To post a listing, you need permission to manage recruitments. Ask an admin.",
         "guest": "Log in to post listings or apply"
       }
     },

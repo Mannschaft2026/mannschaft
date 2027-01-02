@@ -2,6 +2,7 @@ package com.mannschaft.app.event.service;
 
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
 import com.mannschaft.app.event.CheckinType;
 import com.mannschaft.app.event.EventErrorCode;
 import com.mannschaft.app.event.EventMapper;
@@ -32,7 +33,6 @@ import java.util.List;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class EventCheckinService {
 
     private final EventCheckinRepository checkinRepository;
@@ -43,6 +43,8 @@ public class EventCheckinService {
     private final EventMapper eventMapper;
     private final ApplicationEventPublisher eventPublisher;
     private final EventScopeAccessGuard eventScopeAccessGuard;
+    private final EventWriteFacade eventWrites;
+    private final EventWriteTransaction writeTransaction;
 
     /**
      * イベントのチェックイン一覧をページング取得する。
@@ -51,6 +53,7 @@ public class EventCheckinService {
      * @param pageable ページング情報
      * @return チェックインレスポンスのページ
      */
+    @Transactional(readOnly = true)
     public Page<CheckinResponse> listCheckins(Long eventId, Pageable pageable) {
         return checkinRepository.findByEventIdOrderByCheckedInAtDesc(eventId, pageable)
                 .map(eventMapper::toCheckinResponse);
@@ -68,10 +71,16 @@ public class EventCheckinService {
      * @param request     チェックインリクエスト
      * @return チェックインレスポンス
      */
-    @Transactional
     public CheckinResponse staffCheckin(Long staffUserId, CheckinRequest request) {
         EventTicketEntity ticket = ticketService.findTicketByQrTokenOrThrow(request.getQrToken());
+        ExpectedGeneration scope = eventWrites.captureEvent(ticket.getEventId());
         eventScopeAccessGuard.requireAdminByEventId(staffUserId, ticket.getEventId());
+        eventWrites.requireLiveParent(scope);
+        return writeTransaction.execute(scope, () -> saveStaffCheckin(request, staffUserId));
+    }
+
+    private CheckinResponse saveStaffCheckin(CheckinRequest request, Long staffUserId) {
+        EventTicketEntity ticket = ticketService.findTicketByQrTokenOrThrow(request.getQrToken());
         validateTicketForCheckin(ticket);
 
         ticket.use();
@@ -113,10 +122,16 @@ public class EventCheckinService {
      * @param request       セルフチェックインリクエスト
      * @return チェックインレスポンス
      */
-    @Transactional
     public CheckinResponse selfCheckin(Long currentUserId, SelfCheckinRequest request) {
         EventTicketEntity ticket = ticketService.findTicketByQrTokenOrThrow(request.getQrToken());
+        ExpectedGeneration scope = eventWrites.captureEvent(ticket.getEventId());
         requireTicketOwner(ticket, currentUserId);
+        eventWrites.requireLiveParent(scope);
+        return writeTransaction.execute(scope, () -> saveSelfCheckin(request));
+    }
+
+    private CheckinResponse saveSelfCheckin(SelfCheckinRequest request) {
+        EventTicketEntity ticket = ticketService.findTicketByQrTokenOrThrow(request.getQrToken());
         validateTicketForCheckin(ticket);
 
         ticket.use();
@@ -151,6 +166,7 @@ public class EventCheckinService {
      * @param eventId イベントID
      * @return チェックイン数
      */
+    @Transactional(readOnly = true)
     public long getCheckinCount(Long eventId) {
         return checkinRepository.countByEventId(eventId);
     }

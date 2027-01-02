@@ -1,6 +1,5 @@
 package com.mannschaft.app.recruitment.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.recruitment.RecruitmentErrorCode;
@@ -25,15 +24,14 @@ import java.util.List;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class RecruitmentSubcategoryService {
 
     private final RecruitmentSubcategoryRepository subcategoryRepository;
     private final RecruitmentCategoryRepository categoryRepository;
-    private final AccessControlService accessControlService;
     /** 閲覧の在籍確認に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final RecruitmentMapper mapper;
+    private final RecruitmentSettingsWriteLifecycle lifecycle;
 
     /**
      * 指定スコープのサブカテゴリを取得する。
@@ -42,6 +40,7 @@ public class RecruitmentSubcategoryService {
      * 共通の門 {@link ScopeContentAccessGate#checkScopeContentAccess}（従来の {@code checkMembership} に親チーム上限を足したもの）で
      * 会員に限定する（読取＝会員・変更＝ADMINの通例。書込系は checkAdminOrAbove）。</p>
      */
+    @Transactional(readOnly = true)
     public List<RecruitmentSubcategoryResponse> listByScope(
             RecruitmentScopeType scopeType, Long scopeId, Long categoryId, Long userId) {
         scopeContentAccessGate.checkScopeContentAccess(userId, scopeId, scopeType.name());
@@ -57,12 +56,16 @@ public class RecruitmentSubcategoryService {
     }
 
     /** サブカテゴリを作成する (ADMIN 以上)。 */
-    @Transactional
     public RecruitmentSubcategoryResponse create(
             RecruitmentScopeType scopeType, Long scopeId, Long userId,
             CreateRecruitmentSubcategoryRequest request) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        var mutation = lifecycle.authorize(scopeType, scopeId, userId);
+        return lifecycle.execute(mutation, () -> saveSubcategory(scopeType, scopeId, userId, request));
+    }
 
+    private RecruitmentSubcategoryResponse saveSubcategory(
+            RecruitmentScopeType scopeType, Long scopeId, Long userId,
+            CreateRecruitmentSubcategoryRequest request) {
         if (!categoryRepository.existsById(request.getCategoryId())) {
             throw new BusinessException(RecruitmentErrorCode.CATEGORY_NOT_SPECIFIED);
         }
@@ -89,16 +92,17 @@ public class RecruitmentSubcategoryService {
     }
 
     /** サブカテゴリを論理削除する。 */
-    @Transactional
     public void archive(Long subcategoryId, RecruitmentScopeType scopeType, Long scopeId, Long userId) {
-        accessControlService.checkAdminOrAbove(userId, scopeId, scopeType.name());
+        var mutation = lifecycle.authorize(scopeType, scopeId, userId);
+        lifecycle.execute(mutation, () -> {
+            RecruitmentSubcategoryEntity entity = subcategoryRepository
+                    .findByIdAndScopeTypeAndScopeId(subcategoryId, scopeType, scopeId)
+                    .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
 
-        RecruitmentSubcategoryEntity entity = subcategoryRepository
-                .findByIdAndScopeTypeAndScopeId(subcategoryId, scopeType, scopeId)
-                .orElseThrow(() -> new BusinessException(RecruitmentErrorCode.LISTING_NOT_FOUND));
-
-        entity.softDelete();
-        subcategoryRepository.save(entity);
-        log.info("F03.11 サブカテゴリ削除: id={}", subcategoryId);
+            entity.softDelete();
+            subcategoryRepository.save(entity);
+            log.info("F03.11 サブカテゴリ削除: id={}", subcategoryId);
+            return null;
+        });
     }
 }

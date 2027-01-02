@@ -109,7 +109,7 @@ class ReservationMenuPersistenceIntegrationTest
         Long teamId = createTeam();
 
         ReservationMenuResponse response =
-                menuService.createMenu(teamId, request("カット", 60, null), ACTOR_USER_ID);
+                menuService.createMenu(teamId, request("カット", 60, null), ACTOR_USER_ID, 0L);
 
         assertThat(response.getId()).isNotNull();
         assertThat(response.getRequiredSlotCount()).isEqualTo(2);
@@ -136,7 +136,7 @@ class ReservationMenuPersistenceIntegrationTest
         Long line2 = createLine(teamId, "席2").getId();
 
         ReservationMenuResponse created =
-                menuService.createMenu(teamId, request("ヘッドスパ", 30, List.of(line1, line2)), ACTOR_USER_ID);
+                menuService.createMenu(teamId, request("ヘッドスパ", 30, List.of(line1, line2)), ACTOR_USER_ID, 0L);
 
         assertThat(menuLineRepository.findByMenuId(created.getId())).hasSize(2);
 
@@ -151,24 +151,24 @@ class ReservationMenuPersistenceIntegrationTest
     void 論理削除は上限カウントに入らない() {
         Long teamId = createTeam();
         for (int i = 1; i <= 20; i++) {
-            menuService.createMenu(teamId, request("メニュー" + i, 30, null), ACTOR_USER_ID);
+            menuService.createMenu(teamId, request("メニュー" + i, 30, null), ACTOR_USER_ID, 0L);
         }
         assertThat(menuRepository.countByTeamIdAndDeletedAtIsNull(teamId)).isEqualTo(20);
 
         // 21 件目は上限超過
         assertThatThrownBy(() ->
-                menuService.createMenu(teamId, request("21件目", 30, null), ACTOR_USER_ID))
+                menuService.createMenu(teamId, request("21件目", 30, null), ACTOR_USER_ID, 0L))
                 .isInstanceOf(BusinessException.class);
 
         // 1 件論理削除 → カウントが 19 になり新規作成できる
         UUID victim = menuRepository
                 .findByTeamIdAndDeletedAtIsNullOrderByDisplayOrderAscCreatedAtAscIdAsc(teamId)
                 .get(0).getId();
-        menuService.deleteMenu(teamId, victim, ACTOR_USER_ID);
+        menuService.deleteMenu(teamId, victim, 0L);
         assertThat(menuRepository.countByTeamIdAndDeletedAtIsNull(teamId)).isEqualTo(19);
 
         ReservationMenuResponse recreated =
-                menuService.createMenu(teamId, request("再作成", 30, null), ACTOR_USER_ID);
+                menuService.createMenu(teamId, request("再作成", 30, null), ACTOR_USER_ID, 0L);
         assertThat(recreated.getId()).isNotNull();
     }
 
@@ -177,9 +177,9 @@ class ReservationMenuPersistenceIntegrationTest
     void 削除済みメニューの名前解決の足場が機能する() {
         Long teamId = createTeam();
         ReservationMenuResponse created =
-                menuService.createMenu(teamId, request("整体60分コース", 60, null), ACTOR_USER_ID);
+                menuService.createMenu(teamId, request("整体60分コース", 60, null), ACTOR_USER_ID, 0L);
 
-        menuService.deleteMenu(teamId, created.getId(), ACTOR_USER_ID);
+        menuService.deleteMenu(teamId, created.getId(), 0L);
 
         // 通常クエリでは不可視（@SQLRestriction）
         assertThat(menuRepository.findById(created.getId())).isEmpty();
@@ -198,13 +198,13 @@ class ReservationMenuPersistenceIntegrationTest
         Long teamId = createTeam();
         Long line1 = createLine(teamId, "席1").getId();
         ReservationMenuResponse created =
-                menuService.createMenu(teamId, request("カット", 60, List.of(line1)), ACTOR_USER_ID);
+                menuService.createMenu(teamId, request("カット", 60, List.of(line1)), ACTOR_USER_ID, 0L);
         assertThat(menuLineRepository.findByMenuId(created.getId())).hasSize(1);
 
         UpdateReservationMenuRequest patch = new UpdateReservationMenuRequest(
                 null, null, null, null, null, null, null, List.of());
         ReservationMenuResponse updated =
-                menuService.updateMenu(teamId, created.getId(), patch, ACTOR_USER_ID);
+                menuService.updateMenu(teamId, created.getId(), patch, 0L);
 
         assertThat(updated.getLineIds()).isEmpty();
         assertThat(menuLineRepository.findByMenuId(created.getId())).isEmpty();
@@ -218,7 +218,7 @@ class ReservationMenuPersistenceIntegrationTest
         Long line2 = createLine(teamId, "席2").getId();
         // 既存の提供可否 = [line1]
         ReservationMenuResponse created =
-                menuService.createMenu(teamId, request("カット", 60, List.of(line1)), ACTOR_USER_ID);
+                menuService.createMenu(teamId, request("カット", 60, List.of(line1)), ACTOR_USER_ID, 0L);
         assertThat(menuLineRepository.findByMenuId(created.getId())).hasSize(1);
 
         // [line1, line2] へ全置換: line1 は既存行と重複。Hibernate が INSERT を DELETE より先に
@@ -226,7 +226,7 @@ class ReservationMenuPersistenceIntegrationTest
         UpdateReservationMenuRequest patch = new UpdateReservationMenuRequest(
                 null, null, null, null, null, null, null, List.of(line1, line2));
         ReservationMenuResponse updated =
-                menuService.updateMenu(teamId, created.getId(), patch, ACTOR_USER_ID);
+                menuService.updateMenu(teamId, created.getId(), patch, 0L);
 
         assertThat(updated.getLineIds()).containsExactlyInAnyOrder(line1, line2);
         assertThat(menuLineRepository.findByMenuId(created.getId())).hasSize(2);

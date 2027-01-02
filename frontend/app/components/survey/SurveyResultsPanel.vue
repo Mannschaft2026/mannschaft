@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import type { SurveyResultSummary } from '~/types/survey'
+import type { SurveyResultSummary, SurveyResultsWithheldReason } from '~/types/survey'
+import { resultsWithheldReasonFromError } from '~/utils/surveyResultPrivacy'
 import { shouldFetchResultsOnMount } from '~/utils/surveyResults'
 
 const props = defineProps<{
@@ -39,6 +40,8 @@ const fetchFailed = ref(false)
  * 「失敗＋再試行」ではなく理由を明示する（症状を握りつぶさない）。
  */
 const forbidden = ref(false)
+/** 匿名を守るため BE が結果を伏せた理由（CMP-261231-0026）。権限なしの 403 とは区別する。 */
+const withheldReason = ref<SurveyResultsWithheldReason | null>(null)
 let resultsRequest = 0
 
 async function loadResults(notifyParent = false) {
@@ -46,6 +49,7 @@ async function loadResults(notifyParent = false) {
   loading.value = true
   fetchFailed.value = false
   forbidden.value = false
+  withheldReason.value = null
   try {
     const res = await getResults(props.surveyId)
     if (request !== resultsRequest) return
@@ -55,6 +59,8 @@ async function loadResults(notifyParent = false) {
     if (request !== resultsRequest) return
     const err = e as { statusCode?: number; response?: { status?: number } }
     const code = err.statusCode ?? err.response?.status
+    withheldReason.value = resultsWithheldReasonFromError(e)
+    if (withheldReason.value) return
     if (code === 403) {
       forbidden.value = true
     } else {
@@ -101,6 +107,18 @@ onMounted(() => {
       <LoadingBounce />
     </div>
 
+    <!-- 匿名を守るため伏せている（403 SURVEY_025 / 026）。権限なしとは区別し、再試行ボタンは出さない -->
+    <div
+      v-else-if="withheldReason"
+      class="flex flex-col items-center gap-2 rounded-lg border border-surface-300 bg-surface-50 p-6 text-center dark:border-surface-600 dark:bg-surface-800/60"
+      data-testid="survey-results-withheld"
+    >
+      <i class="pi pi-shield text-2xl text-surface-400" />
+      <p class="text-sm text-surface-500 dark:text-surface-300">
+        {{ t(`surveys.results.withheldForPrivacy.${withheldReason}`) }}
+      </p>
+    </div>
+
     <!-- 権限なし（403）。再試行しても通らないため再試行ボタンは出さない -->
     <div
       v-else-if="forbidden"
@@ -120,7 +138,7 @@ onMounted(() => {
     >
       <i class="pi pi-exclamation-triangle text-2xl text-red-500" />
       <p class="text-sm text-red-700 dark:text-red-200">{{ t('surveys.detail.results.fetchFailed') }}</p>
-      <Button :label="t('surveys.detail.results.retry')" icon="pi pi-refresh" size="small" class="min-h-11 min-w-11" @click="loadResults(true)" />
+      <Button :label="t('surveys.detail.results.retry')" icon="pi pi-refresh" size="small" class="min-h-11 min-w-11" data-testid="survey-results-retry" @click="loadResults(true)" />
     </div>
 
     <!-- 空状態 -->

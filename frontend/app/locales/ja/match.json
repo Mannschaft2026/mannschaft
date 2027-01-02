@@ -482,6 +482,8 @@
       "venue_tbd": "会場未定",
       "date_tbd": "日付未定",
       "tbd_participant": "未定",
+      "no_opponent": "相手なし",
+      "bye": "不戦勝",
       "versus": "対",
       "empty": "対戦カードがまだありません",
       "load_failed": "対戦表の取得に失敗しました",

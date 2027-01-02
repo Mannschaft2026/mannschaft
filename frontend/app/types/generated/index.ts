@@ -61172,6 +61172,12 @@ export interface components {
             id?: number;
             policy?: components["schemas"]["SurveyPolicyDto"];
             questions?: components["schemas"]["QuestionResponse"][];
+            /**
+             * @description 匿名アンケートの結果を伏せている理由。BEFORE_CLOSE = 締切前、FEW_RESPONDENTS = 回答者5人未満。伏せていないとき、または閲覧者に結果を見る権限が無いときは null
+             * @example BEFORE_CLOSE
+             * @enum {string|null}
+             */
+            resultsWithheldReason?: "BEFORE_CLOSE" | "FEW_RESPONDENTS" | null;
             schedule?: components["schemas"]["SurveyScheduleDto"];
             scope?: components["schemas"]["SurveyScopeDto"];
             stats?: components["schemas"]["SurveyStatsDto"];

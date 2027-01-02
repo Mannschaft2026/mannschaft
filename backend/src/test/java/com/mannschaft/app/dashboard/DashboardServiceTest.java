@@ -138,6 +138,32 @@ class DashboardServiceTest {
     @InjectMocks
     private DashboardService dashboardService;
 
+    /**
+     * CMP-261231-1620: 元コンテンツの資格の判定部品（{@code DashboardService} にはセッターで注入する）。本テストの主眼は元の資格では
+     * ないため、元がブログ・掲示板の告知は「元を読める（FULL）」、それ以外は対象外（NOT_APPLICABLE）として通す。元の資格の判定そのものは
+     * {@code AnnouncementSourceReadabilityTest}・{@code DashboardAnnouncementSourceEligibilityIT} が固定する。
+     */
+    @org.mockito.Mock
+    private com.mannschaft.app.social.announcement.AnnouncementSourceReadability announcementSourceReadability;
+
+    @org.junit.jupiter.api.BeforeEach
+    void wireAnnouncementSourceReadability() {
+        org.mockito.Mockito.lenient().when(announcementSourceReadability.classify(
+                        org.mockito.ArgumentMatchers.anyList(), org.mockito.ArgumentMatchers.any(),
+                        org.mockito.ArgumentMatchers.anyMap()))
+                .thenAnswer(inv -> {
+                    java.util.List<com.mannschaft.app.social.announcement.AnnouncementFeedEntity> feeds = inv.getArgument(0);
+                    java.util.Map<Long, com.mannschaft.app.social.announcement.AnnouncementSourceReadability.SourceState> states =
+                            new java.util.HashMap<>();
+                    feeds.forEach(feed -> states.put(feed.getId(),
+                            com.mannschaft.app.social.announcement.AnnouncementSourceReadability.isPreviewSource(feed)
+                                    ? com.mannschaft.app.social.announcement.AnnouncementSourceReadability.SourceState.FULL
+                                    : com.mannschaft.app.social.announcement.AnnouncementSourceReadability.SourceState.NOT_APPLICABLE));
+                    return states;
+                });
+        dashboardService.setAnnouncementSourceReadability(announcementSourceReadability);
+    }
+
     @org.junit.jupiter.api.BeforeEach
     void allowTodoWidget() {
         // TODO を見られる人として扱う（見られない人の扱いは TodoAccessPolicyMatrixIT が固定する）

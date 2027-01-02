@@ -142,9 +142,11 @@ public class UserService {
      * @return 表示名（存在しない場合は空文字列）
      */
     public String getDisplayName(Long userId) {
-        return userRepository.findById(userId)
-                .map(UserEntity::getDisplayName)
-                .orElse("");
+        return findDisplayName(userId).orElse("");
+    }
+
+    public java.util.Optional<String> findDisplayName(Long userId) {
+        return userRepository.findById(userId).map(UserEntity::getDisplayName);
     }
 
     /**

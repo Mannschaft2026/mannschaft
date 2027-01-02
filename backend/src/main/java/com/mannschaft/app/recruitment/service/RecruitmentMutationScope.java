@@ -1,6 +1,7 @@
 package com.mannschaft.app.recruitment.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
 import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.recruitment.RecruitmentErrorCode;
@@ -21,10 +22,10 @@ public record RecruitmentMutationScope(RecruitmentScopeType type, Long id, long 
         return null;
     }
 
-    void lock(ScopeLifecycleLockService locks, RecruitmentErrorCode notFound) {
+    void lock(ScopeLifecycleLockService locks, ErrorCode rejectionCode) {
         ScopeLifecycleKind kind = lifecycleKind(type);
         if (kind != null) {
-            locks.lockAndCheckGeneration(kind, id, generation, notFound);
+            locks.lockAndCheckGeneration(kind, id, generation, rejectionCode);
         }
     }
 

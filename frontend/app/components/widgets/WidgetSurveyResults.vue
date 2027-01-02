@@ -1,5 +1,10 @@
 <script setup lang="ts">
-import type { SurveyResponse, SurveyResultSummary } from '~/types/survey'
+import type {
+  SurveyResponse,
+  SurveyResultSummary,
+  SurveyResultsWithheldReason,
+} from '~/types/survey'
+import { resultsWithheldReasonFromError } from '~/utils/surveyResultPrivacy'
 
 const { t } = useI18n()
 const props = defineProps<{
@@ -19,8 +24,11 @@ const loading = ref(false)
 /** 一覧取得の失敗。受付中・締切の片方でも失敗したら保持し、0件と区別して表示する。 */
 const loadError = ref<unknown>(null)
 const expandedId = ref<number | null>(null)
+/** 取得できた結果だけを持つ。伏せられた・失敗した結果は残さず、開き直したときに取り直す。 */
 const resultsMap = ref<Record<number, SurveyResultSummary[]>>({})
 const resultsLoading = ref<Record<number, boolean>>({})
+/** 匿名を守るため BE が結果を伏せた理由（CMP-261231-0026）。締切後は変わりうるので、取得のたびに入れ直す。 */
+const withheldReasons = ref<Record<number, SurveyResultsWithheldReason | null>>({})
 
 async function load() {
   loading.value = true
@@ -48,6 +56,8 @@ async function load() {
   } finally {
     loading.value = false
   }
+  // 開いたままの結果が未取得（伏せられた・失敗した）なら、一覧の更新に合わせて取り直す
+  if (expandedId.value !== null) await loadResults(expandedId.value)
 }
 
 async function toggleExpand(survey: SurveyResponse) {
@@ -56,17 +66,25 @@ async function toggleExpand(survey: SurveyResponse) {
     return
   }
   expandedId.value = survey.id
-  if (!resultsMap.value[survey.id]) {
-    resultsLoading.value = { ...resultsLoading.value, [survey.id]: true }
-    try {
-      const res = await getResults(survey.id)
-      resultsMap.value = { ...resultsMap.value, [survey.id]: res.data.questionResults }
-    } catch (err) {
-      captureQuiet(err, { context: `WidgetSurveyResults: 結果取得 surveyId=${survey.id}` })
-      resultsMap.value = { ...resultsMap.value, [survey.id]: [] }
-    } finally {
-      resultsLoading.value = { ...resultsLoading.value, [survey.id]: false }
+  await loadResults(survey.id)
+}
+
+async function loadResults(surveyId: number) {
+  if (resultsMap.value[surveyId] || resultsLoading.value[surveyId]) return
+  resultsLoading.value = { ...resultsLoading.value, [surveyId]: true }
+  let withheldReason: SurveyResultsWithheldReason | null = null
+  try {
+    const res = await getResults(surveyId)
+    resultsMap.value = { ...resultsMap.value, [surveyId]: res.data.questionResults }
+  } catch (err) {
+    withheldReason = resultsWithheldReasonFromError(err)
+    // 伏せたことは想定どおりの応答なので、エラー報告には送らない
+    if (!withheldReason) {
+      captureQuiet(err, { context: `WidgetSurveyResults: 結果取得 surveyId=${surveyId}` })
     }
+  } finally {
+    withheldReasons.value = { ...withheldReasons.value, [surveyId]: withheldReason }
+    resultsLoading.value = { ...resultsLoading.value, [surveyId]: false }
   }
 }
 
@@ -90,7 +108,7 @@ onMounted(load)
     <div class="mb-3 flex items-center justify-between">
       <!-- 取得に失敗したときは件数が正しくないため出さない -->
       <span class="text-xs text-surface-400">{{ loadError ? '' : t('dashboard.widgets.surveyResults.count', { count: surveys.length }, surveys.length) }}</span>
-      <Button icon="pi pi-refresh" text rounded size="small" :loading="loading" @click="load" />
+      <Button icon="pi pi-refresh" text rounded size="small" :loading="loading" data-testid="widget-survey-reload" @click="load" />
     </div>
 
     <!-- ローディング -->
@@ -168,10 +186,21 @@ onMounted(load)
             <Skeleton v-for="i in 2" :key="i" height="6rem" />
           </div>
 
+          <!-- 匿名を守るため伏せている（403 SURVEY_025 / 026） -->
+          <div
+            v-else-if="withheldReasons[survey.id]"
+            class="py-4 text-center text-sm text-surface-500 dark:text-surface-300"
+            data-testid="widget-survey-results-withheld"
+          >
+            <i class="pi pi-shield mb-2 block text-2xl" />
+            {{ t(`surveys.results.withheldForPrivacy.${withheldReasons[survey.id]}`) }}
+          </div>
+
           <!-- 結果なし -->
           <div
             v-else-if="!resultsMap[survey.id] || resultsMap[survey.id]!.length === 0"
             class="py-4 text-center text-sm text-surface-400"
+            data-testid="widget-survey-results-unavailable"
           >
             <i class="pi pi-chart-bar mb-2 block text-2xl" />
             {{ (survey.stats?.responseCount ?? 0) === 0 ? t('dashboard.widgets.surveyResults.noResponses') : t('dashboard.widgets.surveyResults.resultsUnavailable') }}

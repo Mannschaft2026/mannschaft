@@ -6,7 +6,8 @@ import ListingDetailPage from './[id].vue'
 /**
  * 募集詳細の取得失敗時の表示（CMP-261217-1435）。白紙にせず、原因に応じた案内と一覧への導線を出す。
  */
-const { getListing, listMyActiveParticipations, notifyError } = vi.hoisted(() => ({
+const { getListing, listMyActiveParticipations, notifyError, routeParams } = vi.hoisted(() => ({
+  routeParams: { id: '1' },
   getListing: vi.fn(),
   listMyActiveParticipations: vi.fn(),
   notifyError: vi.fn(),
@@ -17,7 +18,7 @@ mockNuxtImport('useRecruitmentApi', () => () => ({
   getDistributionTargets: vi.fn().mockResolvedValue({ data: [] }),
 }))
 mockNuxtImport('useNotification', () => () => ({ error: notifyError, success: vi.fn() }))
-mockNuxtImport('useRoute', () => () => ({ params: { id: '1' }, path: '/recruitment-listings/1', query: {} }))
+mockNuxtImport('useRoute', () => () => ({ params: routeParams, path: '/recruitment-listings/1', query: {} }))
 
 const STATE = '[data-testid="recruitment-detail-load-error"]'
 const RETRY = '[data-testid="recruitment-detail-load-error-retry"]'
@@ -43,6 +44,7 @@ async function mountPage() {
 }
 
 beforeEach(() => {
+  routeParams.id = '1'
   getListing.mockReset()
   notifyError.mockReset()
   listMyActiveParticipations.mockReset()
@@ -99,6 +101,29 @@ describe('募集詳細 取得失敗（CMP-261217-1435）', () => {
     await flushPromises()
     expect(wrapper.find('h1').text()).toBe('ttl-loaded')
     expect(notifyError).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('募集詳細 不正な id（CMP-261217-1435）', () => {
+  it.each(['abc', '0', '-1', '1.5', '1e3', '0x1', ' ', '99999999999999999999'])(
+    'id が "%s" のときは API を呼ばず、存在しない募集と同じ表示にする', async (id) => {
+      routeParams.id = id
+      getListing.mockRejectedValue(httpError(400, 'COMMON_001'))
+      const wrapper = await mountPage()
+      expect(getListing).not.toHaveBeenCalled()
+      expect(listMyActiveParticipations).not.toHaveBeenCalled()
+      const state = wrapper.find(STATE)
+      expect(state.text()).toContain(useNuxtApp().$i18n.t('recruitment.detail.notFound.title'))
+      expect(state.text()).toContain(useNuxtApp().$i18n.t('recruitment.detail.notFound.message'))
+      expect(wrapper.find(RETRY).exists()).toBe(false)
+      expect(wrapper.find(BACK).exists()).toBe(true)
+    })
+
+  it('正しい id への 400 は見つからない扱いにせず、従来どおり再試行付きのエラーにする', async () => {
+    getListing.mockRejectedValue(httpError(400, 'COMMON_001'))
+    const wrapper = await mountPage()
+    expect(wrapper.find(STATE).text()).not.toContain(useNuxtApp().$i18n.t('recruitment.detail.notFound.title'))
+    expect(wrapper.find(RETRY).exists()).toBe(true)
   })
 })
 

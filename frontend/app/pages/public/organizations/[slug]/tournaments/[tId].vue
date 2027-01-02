@@ -221,15 +221,17 @@ async function retryDivision() {
 
 const fixtureLabels = computed(() => ({
   tbd: t('match.fixtures.tbd_participant'),
+  noOpponent: t('match.fixtures.no_opponent'),
+  hiddenTeam: t('tournament.publicPage.hiddenTeam'),
   round: (n: number) => t('match.fixtures.round', { n }),
   // 日時は UTC の瞬間なので、表示のタイムゾーンでの日付で「同じ日」にまとめる
   dayKey: (iso: string) => formatDate(iso),
 }))
 
 const bundle = computed(() => selectedState.value?.bundle ?? null)
-const standingRows = computed(() => standingRowsFromPublic(bundle.value?.standings ?? []))
+const standingRows = computed(() => standingRowsFromPublic(bundle.value?.standings ?? [], fixtureLabels.value.hiddenTeam))
 const matchdayViews = computed(() => matchdayViewsFromPublic(bundle.value?.matchdays ?? [], fixtureLabels.value))
-const matrixGrid = computed(() => buildMatrixGrid(matrixSourceFromPublic(bundle.value?.matrix)))
+const matrixGrid = computed(() => buildMatrixGrid(matrixSourceFromPublic(bundle.value?.matrix, fixtureLabels.value.hiddenTeam)))
 const bracketRounds = computed(() => bracketRoundsFromPublic(bundle.value?.matchdays ?? [], fixtureLabels.value))
 
 /**
@@ -295,11 +297,13 @@ useSeoMeta({
 
 <template>
   <div class="space-y-6">
-    <nav class="flex flex-wrap gap-x-4 gap-y-1 text-sm">
+    <!-- 戻るリンクはタップ領域を 44px 以上にする（§3b。上下に並んでも押し分けられる） -->
+    <nav class="flex flex-wrap gap-x-4 text-sm">
       <NuxtLink
         v-if="organization"
         :to="`/public/organizations/${orgSlug}`"
-        class="inline-flex items-center gap-1 text-primary hover:underline"
+        class="inline-flex min-h-11 items-center gap-1 text-primary hover:underline"
+        data-testid="public-tournament-back-link"
       >
         <i class="pi pi-arrow-left text-xs" aria-hidden="true" />
         {{ t('tournament.publicPage.backToOrganization', { name: organization.name }) }}
@@ -307,7 +311,8 @@ useSeoMeta({
       <NuxtLink
         v-if="organization"
         :to="`/public/organizations/${orgSlug}/tournaments`"
-        class="text-primary hover:underline"
+        class="inline-flex min-h-11 items-center text-primary hover:underline"
+        data-testid="public-tournament-back-link"
       >
         {{ t('tournament.publicPage.backToList') }}
       </NuxtLink>
