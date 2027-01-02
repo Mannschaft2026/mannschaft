@@ -18,7 +18,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -76,7 +75,6 @@ class BillingPayerHandoverReconcileResumeTest {
                 billingPaymentGateway, handoverTxService, actorOperations,
                 new BillingPayerHandoverCandidateResolver(roleService),
                 withdrawalStateQueryService, FIXED_CLOCK);
-        ReflectionTestUtils.setField(service, "appBaseUrl", "http://localhost:3000");
     }
 
     private SubscriptionSnapshot snapshot(boolean cancelAtPeriodEnd) {
