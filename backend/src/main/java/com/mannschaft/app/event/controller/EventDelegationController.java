@@ -1,14 +1,12 @@
 package com.mannschaft.app.event.controller;
 
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
-import com.mannschaft.app.event.entity.EventCheckinEntity;
 import com.mannschaft.app.event.entity.EventDelegationEntity;
 import com.mannschaft.app.event.entity.EventEntity;
 import com.mannschaft.app.event.dto.CreateEventDelegationRequest;
@@ -17,6 +15,7 @@ import com.mannschaft.app.event.dto.EventDelegationMeResponse;
 import com.mannschaft.app.event.dto.EventDelegationResponse;
 import com.mannschaft.app.event.dto.ProxyCheckinResponse;
 import com.mannschaft.app.event.service.EventDelegationService;
+import com.mannschaft.app.event.service.EventProxyCheckinWriteFacade;
 import com.mannschaft.app.event.service.EventService;
 import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.common.security.SelfScopedEndpoint;
@@ -40,6 +39,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 
 /**
@@ -64,7 +65,8 @@ public class EventDelegationController {
     private final EventDelegationService delegationService;
     private final EventService eventService;
     private final AccessControlService accessControlService;
-    private final UserRepository userRepository;
+    private final UserService userService;
+    private final EventProxyCheckinWriteFacade proxyCheckins;
 
     /**
      * 代理を指定する（委任者が操作。MEMBER+）。
@@ -225,22 +227,23 @@ public class EventDelegationController {
             @PathVariable UUID delegationId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         EventEntity event = eventService.findEventOrThrow(eventId);
+        var scope = proxyCheckins.captureScope(eventId);
         boolean isAdmin = isScopeAdmin(event, currentUserId);
 
-        EventCheckinEntity checkin = delegationService.proxyCheckin(
-                eventId, delegationId, currentUserId, isAdmin);
+        var checkin = proxyCheckins.checkin(
+                scope, eventId, delegationId, currentUserId, isAdmin);
         // チェックイン後に委任情報を取得して氏名を解決する（代理人 / 委任者名を返すため）
         EventDelegationEntity delegation = delegationService.getById(delegationId);
         ProxyCheckinResponse response = ProxyCheckinResponse.builder()
-                .checkinId(checkin.getId())
+                .checkinId(checkin.id())
                 .eventId(eventId)
                 .delegationId(delegationId.toString())
                 .delegateId(delegation.getDelegateId())
                 .delegateName(displayName(delegation.getDelegateId()))
                 .delegatorId(delegation.getDelegatorId())
                 .delegatorName(displayName(delegation.getDelegatorId()))
-                .checkinType(checkin.getCheckinType().name())
-                .checkedInAt(checkin.getCheckedInAt())
+                .checkinType(checkin.type().name())
+                .checkedInAt(LocalDateTime.ofInstant(checkin.checkedInAt(), ZoneOffset.UTC))
                 .build();
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -300,8 +303,7 @@ public class EventDelegationController {
         if (userId == null) {
             return null;
         }
-        return userRepository.findById(userId)
-                .map(UserEntity::getDisplayName)
+        return userService.findDisplayName(userId)
                 .orElse(null);
     }
 }

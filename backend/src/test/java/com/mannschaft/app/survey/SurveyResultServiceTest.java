@@ -122,7 +122,8 @@ class SurveyResultServiceTest {
     void injectRealResultAccessPolicy() {
         org.springframework.test.util.ReflectionTestUtils.setField(
                 surveyResultService, "resultAccessGuard",
-                new com.mannschaft.app.survey.service.SurveyResultAccessGuard(contentVisibilityChecker, scopeContentAccessGate));
+                new com.mannschaft.app.survey.service.SurveyResultAccessGuard(
+                        contentVisibilityChecker, scopeContentAccessGate, responseRepository));
     }
 
     private static final Long SURVEY_ID = 100L;
@@ -795,6 +796,9 @@ class SurveyResultServiceTest {
         @DisplayName("匿名アンケートはトグルONでもbyTeam省略_二重防御")
         void 匿名はbyTeam省略() {
             SurveyEntity survey = buildOrgSurvey(true, true);
+            // 匿名の集計は締切後かつ5人以上のときだけ返る（CMP-261231-0026）
+            survey.close();
+            given(responseRepository.countDistinctUsersBySurveyId(SURVEY_ID)).willReturn(5L);
             given(surveyService.findSurveyEntityOrThrow(SURVEY_ID)).willReturn(survey);
             given(questionRepository.findBySurveyIdOrderByDisplayOrderAsc(SURVEY_ID))
                     .willReturn(List.of(singleChoiceQuestion()));
@@ -944,6 +948,10 @@ class SurveyResultServiceTest {
             SurveyEntity survey = SurveyEntity.builder().scopeType("TEAM").scopeId(1L)
                     .title("題,名").status(SurveyStatus.PUBLISHED).createdBy(CREATOR_USER_ID)
                     .isAnonymous(anonymous).build();
+            setEntityId(survey, SURVEY_ID);
+            if (anonymous) {
+                survey.close(); // 匿名の詳細は締切後だけ出る（CMP-261231-0026）
+            }
             given(surveyRepository.findByIdAndScopeTypeAndScopeId(SURVEY_ID, "TEAM", 1L))
                     .willReturn(Optional.of(survey));
             given(responseRepository.countDistinctUsersBySurveyId(SURVEY_ID)).willReturn(count);
@@ -978,7 +986,7 @@ class SurveyResultServiceTest {
             given(responseRepository.findBySurveyIdOrderByCreatedAtAsc(SURVEY_ID))
                     .willReturn(List.of(buildResponse(SURVEY_ID, 10L, null)));
             String csv = new String(surveyResultService.exportResultsCsv("TEAM", 1L, SURVEY_ID, CREATOR_USER_ID), java.nio.charset.StandardCharsets.UTF_8);
-            assertThat(csv).isEqualTo("\ufeff回答日時,回答者\n,匿名\n");
+            assertThat(csv).isEqualTo("\ufeff回答者\n匿名\n");
             org.mockito.Mockito.verifyNoInteractions(userRepository, optionRepository);
         }
 

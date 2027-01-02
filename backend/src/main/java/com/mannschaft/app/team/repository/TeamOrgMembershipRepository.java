@@ -535,6 +535,22 @@ public interface TeamOrgMembershipRepository extends JpaRepository<TeamOrgMember
     List<TeamGroupAssignmentProjection> findActiveTeamGroupAssignmentsByOrganizationIdAndTeamIdIn(
             @Param("organizationId") Long organizationId, @Param("teamIds") java.util.Collection<Long> teamIds);
 
+    /**
+     * {@link #findActiveTeamGroupAssignmentsByOrganizationIdAndTeamIdIn} の複数組織版（CMP-261231-1620。チームのダッシュボードの組織告知は
+     * 加盟している複数の組織の告知が混ざるため）。組織 ID・チーム ID・所属グループ ID（未分類は NULL）の組を、組織の数・チームの数に
+     * 依らず 1 本の SQL で返す。同じチームが組織ごとに別のグループに属しうるので、組織 ID を必ず持たせる。
+     */
+    @Query("SELECT m.organizationId AS organizationId, m.teamId AS teamId, m.groupId AS groupId "
+        + "FROM TeamOrgMembershipEntity m "
+        + "JOIN TeamEntity t ON t.id = m.teamId "
+        + "WHERE m.organizationId IN :organizationIds "
+        + "AND m.status = com.mannschaft.app.team.entity.TeamOrgMembershipEntity$Status.ACTIVE "
+        + "AND t.archivedAt IS NULL AND t.deletedAt IS NULL "
+        + "AND m.teamId IN :teamIds ORDER BY m.organizationId ASC, m.teamId ASC")
+    List<OrgTeamGroupAssignmentProjection> findActiveTeamGroupAssignmentsByOrganizationIdInAndTeamIdIn(
+            @Param("organizationIds") java.util.Collection<Long> organizationIds,
+            @Param("teamIds") java.util.Collection<Long> teamIds);
+
     // ========================================================================
     // F01.2.1 2-B2: 組織側の受信申請一覧・承認・拒否（§6.2・§6.3・§6.4・§10.6）
     //

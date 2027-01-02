@@ -1,5 +1,8 @@
 package com.mannschaft.app.facility.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard.AuthorizedFacility;
+
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.facility.FacilityErrorCode;
 import com.mannschaft.app.facility.FacilityMapper;
@@ -24,6 +27,7 @@ import java.util.List;
 @Transactional(readOnly = true)
 public class FacilityEquipmentService {
 
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final FacilityEquipmentRepository equipmentRepository;
     private final FacilityMapper facilityMapper;
 
@@ -40,7 +44,9 @@ public class FacilityEquipmentService {
      * 備品を作成する。
      */
     @Transactional
-    public EquipmentResponse createEquipment(Long facilityId, CreateEquipmentRequest request) {
+    public EquipmentResponse createEquipment(AuthorizedFacility facility, CreateEquipmentRequest request) {
+        facility.scope().lock(scopeLifecycleLockService);
+        Long facilityId = facility.facilityId();
         if (equipmentRepository.existsByFacilityIdAndNameAndDeletedAtIsNull(facilityId, request.getName())) {
             throw new BusinessException(FacilityErrorCode.EQUIPMENT_NAME_DUPLICATE);
         }
@@ -62,8 +68,10 @@ public class FacilityEquipmentService {
      * 備品を更新する。
      */
     @Transactional
-    public EquipmentResponse updateEquipment(Long facilityId, Long equipmentId,
+    public EquipmentResponse updateEquipment(AuthorizedFacility facility, Long equipmentId,
                                               UpdateEquipmentRequest request) {
+        facility.scope().lock(scopeLifecycleLockService);
+        Long facilityId = facility.facilityId();
         FacilityEquipmentEntity entity = equipmentRepository.findByIdAndFacilityId(equipmentId, facilityId)
                 .orElseThrow(() -> new BusinessException(FacilityErrorCode.EQUIPMENT_NOT_FOUND));
 
@@ -83,7 +91,9 @@ public class FacilityEquipmentService {
      * 備品を削除する（論理削除）。
      */
     @Transactional
-    public void deleteEquipment(Long facilityId, Long equipmentId) {
+    public void deleteEquipment(AuthorizedFacility facility, Long equipmentId) {
+        facility.scope().lock(scopeLifecycleLockService);
+        Long facilityId = facility.facilityId();
         FacilityEquipmentEntity entity = equipmentRepository.findByIdAndFacilityId(equipmentId, facilityId)
                 .orElseThrow(() -> new BusinessException(FacilityErrorCode.EQUIPMENT_NOT_FOUND));
         entity.softDelete();

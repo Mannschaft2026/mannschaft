@@ -46,6 +46,10 @@ public class EventWriteFacade {
     private final EventRegistrationService registrations;
     private final EventRsvpService rsvp;
 
+    ExpectedGeneration captureTeam(Long teamId) {
+        return capture(EventScopeType.TEAM, teamId);
+    }
+
     /** 作成のスコープ管理権限は Controller のメソッドセキュリティで確認済み。 */
     public EventDetailResponse create(EventScopeType type, Long scopeId, Long userId, CreateEventRequest request) {
         ExpectedGeneration scope = capture(type, scopeId);

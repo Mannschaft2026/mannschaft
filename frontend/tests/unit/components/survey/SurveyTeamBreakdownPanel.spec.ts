@@ -9,6 +9,7 @@ import SurveyTeamBreakdownPanel from '~/components/survey/SurveyTeamBreakdownPan
  *   STB-001: byTeam を描画し、teamId=null は「組織直接メンバー」ラベルになる
  *   STB-002: masked=true のチームは内訳を隠してマスク文言を表示する
  *   STB-003: 403 は握りつぶさず「権限がありません」を表示する
+ *   STB-004: 匿名のため伏せた 403 は、権限なしと区別して理由を出す（CMP-261231-0026）
  */
 const mockGetTeamBreakdown = vi.fn()
 
@@ -79,5 +80,21 @@ describe('SurveyTeamBreakdownPanel.vue', () => {
     await new Promise((r) => setTimeout(r, 0))
 
     expect(wrapper.find('[data-testid="survey-team-breakdown-forbidden"]').exists()).toBe(true)
+  })
+
+  it.each([
+    ['SURVEY_025', 'BEFORE_CLOSE'],
+    ['SURVEY_026', 'FEW_RESPONDENTS'],
+  ])('STB-004: 403 %s は権限なしではなく伏せた理由を表示し、再試行ボタンは出さない', async (code, reason) => {
+    mockGetTeamBreakdown.mockRejectedValue({ statusCode: 403, data: { error: { code } } })
+
+    const wrapper = await mountSuspended(SurveyTeamBreakdownPanel, { props: { surveyId: 1 } })
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(wrapper.get('[data-testid="survey-team-breakdown-withheld"]').text()).toBe(
+      useNuxtApp().$i18n.t(`surveys.results.withheldForPrivacy.${reason}`),
+    )
+    expect(wrapper.find('[data-testid="survey-team-breakdown-forbidden"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="survey-team-breakdown-retry"]').exists()).toBe(false)
   })
 })

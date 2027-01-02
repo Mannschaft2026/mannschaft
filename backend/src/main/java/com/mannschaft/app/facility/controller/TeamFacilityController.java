@@ -17,6 +17,7 @@ import com.mannschaft.app.facility.dto.UpdateTimeRatesRequest;
 import com.mannschaft.app.facility.dto.UpdateUsageRuleRequest;
 import com.mannschaft.app.facility.dto.UsageRuleResponse;
 import com.mannschaft.app.facility.service.FacilityAccessGuard;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard;
 import com.mannschaft.app.facility.service.FacilityEquipmentService;
 import com.mannschaft.app.facility.service.FacilityRuleService;
 import com.mannschaft.app.facility.service.FacilityService;
@@ -59,6 +60,7 @@ public class TeamFacilityController {
     private final FacilityRuleService ruleService;
     private final FacilityEquipmentService equipmentService;
     private final FacilityAccessGuard accessGuard;
+    private final FacilityAdminAccessGuard adminAccessGuard;
 
 
     /**
@@ -87,8 +89,9 @@ public class TeamFacilityController {
     public ResponseEntity<ApiResponse<FacilityResponse>> createFacility(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateFacilityRequest request) {
-        accessGuard.requireScopeAdmin(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
-        FacilityResponse response = facilityService.createFacility(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId(), request);
+        Long userId = SecurityUtils.getCurrentUserId();
+        var scope = adminAccessGuard.requireScopeAdmin(SCOPE_TYPE, teamId, userId);
+        FacilityResponse response = facilityService.createFacility(scope, userId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -101,9 +104,10 @@ public class TeamFacilityController {
     public ResponseEntity<ApiResponse<List<FacilityResponse>>> bulkCreateFacilities(
             @PathVariable Long teamId,
             @Valid @RequestBody BulkCreateFacilityRequest request) {
-        accessGuard.requireScopeAdmin(SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId());
+        Long userId = SecurityUtils.getCurrentUserId();
+        var scope = adminAccessGuard.requireScopeAdmin(SCOPE_TYPE, teamId, userId);
         List<FacilityResponse> responses = facilityService.bulkCreateFacilities(
-                SCOPE_TYPE, teamId, SecurityUtils.getCurrentUserId(), request.getFacilities());
+                scope, userId, request.getFacilities());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(responses));
     }
 
@@ -131,8 +135,8 @@ public class TeamFacilityController {
             @PathVariable Long teamId,
             @PathVariable Long facilityId,
             @Valid @RequestBody UpdateFacilityRequest request) {
-        accessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
-        FacilityDetailResponse response = facilityService.updateFacility(SCOPE_TYPE, teamId, facilityId, request);
+        var facility = adminAccessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
+        FacilityDetailResponse response = facilityService.updateFacility(facility, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -145,8 +149,8 @@ public class TeamFacilityController {
     public ResponseEntity<Void> deleteFacility(
             @PathVariable Long teamId,
             @PathVariable Long facilityId) {
-        accessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
-        facilityService.deleteFacility(SCOPE_TYPE, teamId, facilityId);
+        var facility = adminAccessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
+        facilityService.deleteFacility(facility);
         return ResponseEntity.noContent().build();
     }
 
@@ -174,8 +178,8 @@ public class TeamFacilityController {
             @PathVariable Long teamId,
             @PathVariable Long facilityId,
             @Valid @RequestBody UpdateUsageRuleRequest request) {
-        accessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
-        UsageRuleResponse response = ruleService.updateUsageRule(facilityId, request);
+        var facility = adminAccessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
+        UsageRuleResponse response = ruleService.updateUsageRule(facility, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -203,8 +207,8 @@ public class TeamFacilityController {
             @PathVariable Long teamId,
             @PathVariable Long facilityId,
             @Valid @RequestBody UpdateTimeRatesRequest request) {
-        accessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
-        List<TimeRateResponse> responses = ruleService.replaceTimeRates(facilityId, request);
+        var facility = adminAccessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
+        List<TimeRateResponse> responses = ruleService.replaceTimeRates(facility, request);
         return ResponseEntity.ok(ApiResponse.of(responses));
     }
 
@@ -232,8 +236,8 @@ public class TeamFacilityController {
             @PathVariable Long teamId,
             @PathVariable Long facilityId,
             @Valid @RequestBody CreateEquipmentRequest request) {
-        accessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
-        EquipmentResponse response = equipmentService.createEquipment(facilityId, request);
+        var facility = adminAccessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
+        EquipmentResponse response = equipmentService.createEquipment(facility, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -248,8 +252,8 @@ public class TeamFacilityController {
             @PathVariable Long facilityId,
             @PathVariable Long equipmentId,
             @Valid @RequestBody UpdateEquipmentRequest request) {
-        accessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
-        EquipmentResponse response = equipmentService.updateEquipment(facilityId, equipmentId, request);
+        var facility = adminAccessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
+        EquipmentResponse response = equipmentService.updateEquipment(facility, equipmentId, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -263,8 +267,8 @@ public class TeamFacilityController {
             @PathVariable Long teamId,
             @PathVariable Long facilityId,
             @PathVariable Long equipmentId) {
-        accessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
-        equipmentService.deleteEquipment(facilityId, equipmentId);
+        var facility = adminAccessGuard.requireFacilityAdmin(SCOPE_TYPE, teamId, facilityId, SecurityUtils.getCurrentUserId());
+        equipmentService.deleteEquipment(facility, equipmentId);
         return ResponseEntity.noContent().build();
     }
 
