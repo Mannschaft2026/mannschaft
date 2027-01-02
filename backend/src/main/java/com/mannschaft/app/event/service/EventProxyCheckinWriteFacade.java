@@ -5,7 +5,8 @@ import com.mannschaft.app.event.CheckinType;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
-import java.time.LocalDateTime;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.UUID;
 
 @Service
@@ -26,9 +27,9 @@ public class EventProxyCheckinWriteFacade {
         eventWrites.requireLiveParent(scope);
         return transaction.execute(scope, () -> {
             var saved = delegations.proxyCheckin(eventId, delegationId, actorId, isAdmin);
-            return new CheckinResult(saved.getId(), saved.getCheckinType(), saved.getCheckedInAt());
+            return new CheckinResult(saved.getId(), saved.getCheckinType(), saved.getCheckedInAt().toInstant(ZoneOffset.UTC));
         });
     }
 
-    public record CheckinResult(Long id, CheckinType type, LocalDateTime checkedInAt) {}
+    public record CheckinResult(Long id, CheckinType type, Instant checkedInAt) {}
 }

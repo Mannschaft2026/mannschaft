@@ -39,6 +39,8 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.UUID;
 
 /**
@@ -241,7 +243,7 @@ public class EventDelegationController {
                 .delegatorId(delegation.getDelegatorId())
                 .delegatorName(displayName(delegation.getDelegatorId()))
                 .checkinType(checkin.type().name())
-                .checkedInAt(checkin.checkedInAt())
+                .checkedInAt(LocalDateTime.ofInstant(checkin.checkedInAt(), ZoneOffset.UTC))
                 .build();
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }

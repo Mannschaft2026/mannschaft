@@ -35,6 +35,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
@@ -329,7 +330,7 @@ class EventDelegationControllerTest {
 
         private EventProxyCheckinWriteFacade.CheckinResult buildCheckin() {
             return new EventProxyCheckinWriteFacade.CheckinResult(
-                    9999L, CheckinType.PROXY, LocalDateTime.of(2026, 5, 25, 14, 30));
+                    9999L, CheckinType.PROXY, Instant.parse("2026-05-25T14:30:00Z"));
         }
 
         @Test
