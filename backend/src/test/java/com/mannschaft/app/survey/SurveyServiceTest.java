@@ -491,6 +491,27 @@ class SurveyServiceTest {
         }
 
         @Test
+        @DisplayName("CMP-261231-0026 AC-5: 匿名は期限を過ぎたら延長できず、締切を変えず通知も出さない")
+        void 締切延長_匿名_期限後は拒否() {
+            SurveyEntity entity = createPublishedSurvey().toBuilder().isAnonymous(true).build();
+            LocalDateTime expired = LocalDateTime.now().minusMinutes(1);
+            entity.updatePeriod(null, expired);
+            given(surveyRepository.findByIdAndScopeTypeAndScopeId(SURVEY_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(entity));
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, SCOPE_ID, SCOPE_TYPE, "MANAGE_SURVEYS"))
+                    .willReturn(true);
+
+            assertThatThrownBy(() -> surveyService.extendDeadline(
+                    SCOPE_TYPE, SCOPE_ID, SURVEY_ID, LocalDateTime.now().plusDays(7), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(SurveyErrorCode.INVALID_SURVEY_STATUS));
+            assertThat(entity.getExpiresAt()).isEqualTo(expired);
+            verify(surveyRepository, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.verifyNoInteractions(eventPublisher);
+        }
+
+        @Test
         @DisplayName("締切延長_短縮試行_BusinessException")
         void 締切延長_短縮試行_BusinessException() {
             // Given

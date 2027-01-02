@@ -239,7 +239,7 @@ public class SurveyController {
      * F05.4 §4.5 アンケート結果 CSV エクスポート。
      *
      * <p>ADMIN+ / 作成者 / 結果閲覧者が利用可能。匿名アンケートの場合は回答者列を「匿名」と表示し、
-     * 5名未満の場合は集計サマリのみ返す（匿名性保証）。</p>
+     * 5名未満の場合と匿名アンケートの締切前は集計サマリのみ返す（匿名性保証）。</p>
      */
     @SupportAccessDenied
     @GetMapping(value = "/{surveyId}/results/export", produces = "text/csv; charset=UTF-8")

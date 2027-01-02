@@ -39,9 +39,11 @@ import {
  *
  * displayMode:
  *   1) status === 'DRAFT'              → 'draft'
- *   2) canViewResults                  → 'results' (最優先)
- *   3) status === 'PUBLISHED'          → 'response'
- *   4) status === 'CLOSED' & 権限なし  → 'closed-no-permission'
+ *   2) resultsWithheldReason（匿名。BE の判定）
+ *        → 受付中かつ未回答は 'response'、それ以外は 'results-withheld-privacy'
+ *   3) canViewResults                  → 'results'
+ *   4) status === 'PUBLISHED'          → 'response'
+ *   5) status === 'CLOSED' & 権限なし  → 'closed-no-permission'
  * </pre>
  *
  * <p>結果閲覧権限を回答画面より優先するため、ALL_MEMBERS では未回答 MEMBER も
@@ -55,6 +57,10 @@ const SURVEY_ID = 501
 const CREATOR_ID = 100
 const ADMIN_ID = 200
 const MEMBER_ID = 300
+
+/** 匿名アンケートの結果を伏せる理由の文言（ja）。 */
+const BEFORE_CLOSE_TEXT = '匿名を守るため、結果は締切後に、回答が5人以上のときだけ表示します'
+const FEW_RESPONDENTS_TEXT = '回答が5人未満のため、匿名を守るために結果を表示しません'
 
 // ---------------------------------------------------------------------------
 // 共通モックデータ
@@ -198,7 +204,13 @@ test.describe('SURVEY-005a: 結果可視性 CREATOR_ONLY', () => {
       createdBy: { id: CREATOR_ID, displayName: 'creator-user' },
     })
     await mockSurveyApi(page, {
-      detailById: { [SURVEY_ID]: buildSurveyDetail(survey, [QUESTION], true) },
+      detailById: {
+        // BE は ADMIN に viewerCanManage = true を返す（画面はロール名でなくこの値に従う。CMP-041）
+        [SURVEY_ID]: buildSurveyDetail(survey, [QUESTION], true, {
+          canManage: true,
+          canViewTeamBreakdown: true,
+        }),
+      },
       resultsById: { [SURVEY_ID]: [RESULT_SUMMARY] },
     })
 
@@ -486,16 +498,13 @@ test.describe('SURVEY-005c: 結果可視性 ALL_MEMBERS', () => {
 })
 
 // ---------------------------------------------------------------------------
-// SURVEY-005d: 匿名 + リアルタイム結果のプライバシーガード
+// SURVEY-005d: 匿名アンケートの結果を伏せる（CMP-261231-0026）と回答導線
 //
-// 設計書 docs/features/F05.4_survey_vote.md §6 セキュリティ考慮事項:
-//   is_anonymous = TRUE かつ results_visibility = ALWAYS（FE の ALL_MEMBERS）のとき、
-//   回答者数が5名未満の間は集計結果を表示しない（回答直後の集計の変化から個人の回答が
-//   推測されるのを防ぐ）。API は結果を返すが FE で伏せる。
-//
-// 権限（canViewResults）とは別軸のガードであることに注意。権限があっても伏せる。
+// 匿名アンケートの結果は「締切後 かつ 回答者5人以上」のときだけ、作成者・管理者も含めて見せる。
+// 判定は BE が行い、詳細応答の resultsWithheldReason で理由を返す。FE は理由を表示し、
+// 回答数や公開設定からは独自に判定しない。記名アンケートの表示は変わらない。
 // ---------------------------------------------------------------------------
-test.describe('SURVEY-005d: 匿名＋リアルタイム結果のプライバシーガード', () => {
+test.describe('SURVEY-005d: 匿名アンケートの結果を伏せる理由と回答導線', () => {
   test.beforeEach(async ({ page }) => {
     await mockSideApis(page)
   })
@@ -511,12 +520,12 @@ test.describe('SURVEY-005d: 匿名＋リアルタイム結果のプライバシ�
   }
 
   /**
-   * 匿名 + ALL_MEMBERS のアンケートを回答者数だけ変えて組み立てる。
+   * ALL_MEMBERS で受付中のアンケートを、匿名・記名と回答者数を変えて組み立てる。
    *
    * 「自分が回答済みか」はここでは指定しない。詳細画面の hasResponded は
    * 「自分の回答」API から導出されるため、mockSurveyApi の myResponseById で与える。
    */
-  function buildAnonymousRealtimeSurvey(responseCount: number, isAnonymous = true) {
+  function buildOpenSurvey(responseCount: number, isAnonymous: boolean) {
     return buildSurvey({
       id: SURVEY_ID,
       status: 'PUBLISHED',
@@ -539,35 +548,49 @@ test.describe('SURVEY-005d: 匿名＋リアルタイム結果のプライバシ�
     await mockMePermissions(page, 'MEMBER')
   }
 
-  test('匿名 + ALL_MEMBERS + 回答0件 + 未回答 → 回答フォームに到達できる（詰みの再発防止）', async ({
+  /** 結果を伏せる匿名アンケート。BE は詳細応答で理由を返し、viewerCanViewResults を false にする。 */
+  function withheldDetail(
+    survey: ReturnType<typeof buildSurvey>,
+    reason: 'BEFORE_CLOSE' | 'FEW_RESPONDENTS',
+    canManage = false,
+  ) {
+    return buildSurveyDetail(
+      survey,
+      [QUESTION],
+      false,
+      { canManage, canViewTeamBreakdown: false },
+      reason,
+    )
+  }
+
+  test('匿名 + 受付中 + 未回答 → 回答フォームが先に出て、結果の扱いは添え書きになる', async ({
     page,
   }) => {
-    // 公開直後の匿名リアルタイムアンケートは必ず回答0件。ここで説明画面を先に出すと
-    // 誰も回答できず、回答数が閾値に達しないためガードが永久に解除されない。
     await loginAsMember(page)
-    const survey = buildAnonymousRealtimeSurvey(0)
     await mockSurveyApi(page, {
-      detailById: { [SURVEY_ID]: buildSurveyDetail(survey, [QUESTION], true) },
-      resultsById: { [SURVEY_ID]: [RESULT_SUMMARY] },
+      detailById: { [SURVEY_ID]: withheldDetail(buildOpenSurvey(0, true), 'BEFORE_CLOSE') },
+      resultsForbiddenIds: [SURVEY_ID],
     })
 
     await gotoSurveyDetail(page, SURVEY_ID, 'team', TEAM_ID)
     await waitForSurveyDetail(page, SURVEY_ID)
 
     await expect(page.locator('[data-testid="survey-mode-response"]')).toBeVisible()
+    await expect(page.locator('[data-testid="survey-results-withheld-notice"]')).toHaveText(
+      BEFORE_CLOSE_TEXT,
+    )
     await expect(
       page.locator('[data-testid="survey-mode-results-withheld-privacy"]'),
     ).toHaveCount(0)
   })
 
-  test('匿名 + ALL_MEMBERS + 回答者4名 + 回答済み → 結果を伏せ、理由を表示する', async ({
+  test('匿名 + 受付中 + 回答者20名 + 回答済み → 人数によらず伏せ、表示する条件を示す', async ({
     page,
   }) => {
     await loginAsMember(page)
-    const survey = buildAnonymousRealtimeSurvey(4)
     await mockSurveyApi(page, {
-      detailById: { [SURVEY_ID]: buildSurveyDetail(survey, [QUESTION], true) },
-      resultsById: { [SURVEY_ID]: [RESULT_SUMMARY] },
+      detailById: { [SURVEY_ID]: withheldDetail(buildOpenSurvey(20, true), 'BEFORE_CLOSE') },
+      resultsForbiddenIds: [SURVEY_ID],
       // hasResponded は「自分の回答」API から導出されるため、ここで回答済みにする
       myResponseById: { [SURVEY_ID]: [MY_RESPONSE_ROW] },
     })
@@ -575,19 +598,63 @@ test.describe('SURVEY-005d: 匿名＋リアルタイム結果のプライバシ�
     await gotoSurveyDetail(page, SURVEY_ID, 'team', TEAM_ID)
     await waitForSurveyDetail(page, SURVEY_ID)
 
-    const withheld = page.locator('[data-testid="survey-mode-results-withheld-privacy"]')
-    await expect(withheld).toBeVisible()
-    // 集計そのものは出さない
+    await expect(
+      page.locator('[data-testid="survey-mode-results-withheld-privacy"]'),
+    ).toHaveText(BEFORE_CLOSE_TEXT)
     await expect(page.locator('[data-testid="survey-results-panel"]')).toHaveCount(0)
-    // 黙って空にせず、なぜ見えないのかを説明していること
-    await expect(withheld).toContainText('5')
+    await expect(page.locator('[data-testid="survey-mode-results-forbidden"]')).toHaveCount(0)
   })
 
-  test('匿名 + ALL_MEMBERS + 回答者5名 → 結果を表示する（境界値・ちょうど5で開く）', async ({
+  test('匿名 + 締切後 + 回答者4名 → 作成者（管理操作可）にも伏せ、5人未満の理由だけを示す', async ({
+    page,
+  }) => {
+    await setupAuth(page, {
+      userId: CREATOR_ID,
+      displayName: 'creator-user',
+      role: 'ADMIN',
+      scopeType: 'TEAM',
+      scopeId: TEAM_ID,
+    })
+    await mockMePermissions(page, 'ADMIN')
+    const survey = { ...buildOpenSurvey(4, true), status: 'CLOSED' as const }
+    await mockSurveyApi(page, {
+      detailById: { [SURVEY_ID]: withheldDetail(survey, 'FEW_RESPONDENTS', true) },
+      resultsForbiddenIds: [SURVEY_ID],
+    })
+
+    await gotoSurveyDetail(page, SURVEY_ID, 'team', TEAM_ID)
+    await waitForSurveyDetail(page, SURVEY_ID)
+
+    // 完全一致で固定する（「あと何人」などの期待を持たせる文言を足さない）
+    await expect(
+      page.locator('[data-testid="survey-mode-results-withheld-privacy"]'),
+    ).toHaveText(FEW_RESPONDENTS_TEXT)
+    await expect(page.locator('[data-testid="survey-results-panel"]')).toHaveCount(0)
+    await expect(page.locator('[data-testid="survey-respond-cta"]')).toHaveCount(0)
+  })
+
+  test('匿名 + 受付中の状態のまま期限切れ + 5人未満 + 未回答 → 回答フォームも回答導線も出さず理由を示す', async ({
     page,
   }) => {
     await loginAsMember(page)
-    const survey = buildAnonymousRealtimeSurvey(5)
+    await mockSurveyApi(page, {
+      detailById: { [SURVEY_ID]: withheldDetail(buildOpenSurvey(4, true), 'FEW_RESPONDENTS') },
+      resultsForbiddenIds: [SURVEY_ID],
+    })
+
+    await gotoSurveyDetail(page, SURVEY_ID, 'team', TEAM_ID)
+    await waitForSurveyDetail(page, SURVEY_ID)
+
+    await expect(
+      page.locator('[data-testid="survey-mode-results-withheld-privacy"]'),
+    ).toHaveText(FEW_RESPONDENTS_TEXT)
+    await expect(page.locator('[data-testid="survey-mode-response"]')).toHaveCount(0)
+    await expect(page.locator('[data-testid="survey-respond-cta"]')).toHaveCount(0)
+  })
+
+  test('匿名 + 締切後 + 伏せる理由なし → 結果を表示する', async ({ page }) => {
+    await loginAsMember(page)
+    const survey = { ...buildOpenSurvey(5, true), status: 'CLOSED' as const }
     await mockSurveyApi(page, {
       detailById: { [SURVEY_ID]: buildSurveyDetail(survey, [QUESTION], true) },
       resultsById: { [SURVEY_ID]: [RESULT_SUMMARY] },
@@ -606,7 +673,7 @@ test.describe('SURVEY-005d: 匿名＋リアルタイム結果のプライバシ�
     page,
   }) => {
     await loginAsMember(page)
-    const survey = buildAnonymousRealtimeSurvey(1, false)
+    const survey = buildOpenSurvey(1, false)
     await mockSurveyApi(page, {
       detailById: { [SURVEY_ID]: buildSurveyDetail(survey, [QUESTION], true) },
       resultsById: { [SURVEY_ID]: [RESULT_SUMMARY] },
@@ -627,7 +694,7 @@ test.describe('SURVEY-005d: 匿名＋リアルタイム結果のプライバシ�
     // 非匿名の ALWAYS は公開直後から全員が結果画面へ落ちる。ここに回答導線が無いと
     // 未回答者が結果画面に固定され、UI から回答を一件も集められない。
     await loginAsMember(page)
-    const survey = buildAnonymousRealtimeSurvey(3, false)
+    const survey = buildOpenSurvey(3, false)
     await mockSurveyApi(page, {
       detailById: { [SURVEY_ID]: buildSurveyDetail(survey, [QUESTION], true) },
       resultsById: { [SURVEY_ID]: [RESULT_SUMMARY] },
@@ -645,26 +712,9 @@ test.describe('SURVEY-005d: 匿名＋リアルタイム結果のプライバシ�
     await expect(page.locator('[data-testid="survey-mode-response"]')).toBeVisible()
   })
 
-  test('匿名 + ALL_MEMBERS + 回答5件 + 未回答 → 結果画面に回答導線がある（ガード解除後も詰まない）', async ({
-    page,
-  }) => {
-    await loginAsMember(page)
-    const survey = buildAnonymousRealtimeSurvey(5)
-    await mockSurveyApi(page, {
-      detailById: { [SURVEY_ID]: buildSurveyDetail(survey, [QUESTION], true) },
-      resultsById: { [SURVEY_ID]: [RESULT_SUMMARY] },
-    })
-
-    await gotoSurveyDetail(page, SURVEY_ID, 'team', TEAM_ID)
-    await waitForSurveyDetail(page, SURVEY_ID)
-
-    await expect(page.locator('[data-testid="survey-mode-results"]')).toBeVisible()
-    await expect(page.locator('[data-testid="survey-respond-cta"]')).toBeVisible()
-  })
-
   test('回答済み + 複数回答不可 → 結果画面に回答導線は出ない', async ({ page }) => {
     await loginAsMember(page)
-    const survey = buildAnonymousRealtimeSurvey(6, false)
+    const survey = buildOpenSurvey(6, false)
     await mockSurveyApi(page, {
       detailById: { [SURVEY_ID]: buildSurveyDetail(survey, [QUESTION], true) },
       resultsById: { [SURVEY_ID]: [RESULT_SUMMARY] },
@@ -707,7 +757,7 @@ test.describe('SURVEY-005d: 匿名＋リアルタイム結果のプライバシ�
     // TARGETED の名簿外 / includeSupporters=false で除外された SUPPORTER のケース。
     // FE の楽観判定で結果パネルと CTA を出すと「押せるのに必ず失敗する」導線になる。
     await loginAsMember(page)
-    const survey = buildAnonymousRealtimeSurvey(3, false)
+    const survey = buildOpenSurvey(3, false)
     await mockSurveyApi(page, {
       // 配信対象外: BE は詳細応答でも false を返す（結果 API の 403 と同じ判定点）
       detailById: { [SURVEY_ID]: buildSurveyDetail(survey, [QUESTION], false) },
@@ -728,7 +778,7 @@ test.describe('SURVEY-005d: 匿名＋リアルタイム結果のプライバシ�
   test('配信対象なら従来どおり結果と回答導線が出る（陽性対照）', async ({ page }) => {
     // 過剰に塞いでいないことの裏取り。403 を返さなければ従来どおり。
     await loginAsMember(page)
-    const survey = buildAnonymousRealtimeSurvey(3, false)
+    const survey = buildOpenSurvey(3, false)
     await mockSurveyApi(page, {
       detailById: { [SURVEY_ID]: buildSurveyDetail(survey, [QUESTION], true) },
       resultsById: { [SURVEY_ID]: [RESULT_SUMMARY] },
@@ -754,7 +804,7 @@ test.describe('SURVEY-005d: 匿名＋リアルタイム結果のプライバシ�
     // 判断材料が一つも無いため、許可へ倒すと配信対象外の利用者に結果と回答導線が出てしまう。
     // よってフラグ欠落は不可視に倒す（このリポジトリの可視性は fail-closed が原則）。
     await loginAsMember(page)
-    const survey = buildAnonymousRealtimeSurvey(3, false)
+    const survey = buildOpenSurvey(3, false)
     const detail = buildSurveyDetail(survey, [QUESTION], true)
     // BE が項目を返さない応答を再現する（型上は必須だがワイヤ上は欠落しうる）。
     const detailWithoutFlag = {
@@ -783,33 +833,5 @@ test.describe('SURVEY-005d: 匿名＋リアルタイム結果のプライバシ�
     await expect(page.locator('[data-testid="survey-results-panel"]')).toHaveCount(0)
     await expect(page.locator('[data-testid="survey-respond-cta"]')).toHaveCount(0)
     await expect(page.locator('[data-testid="survey-mode-results"]')).toHaveCount(0)
-  })
-
-  test('匿名 + AFTER_CLOSE + 回答者1名 → 従来どおり（他の可視性を塞いでいない）', async ({
-    page,
-  }) => {
-    await loginAsMember(page)
-    const survey = buildSurvey({
-      id: SURVEY_ID,
-      status: 'CLOSED',
-      resultsVisibility: 'AFTER_CLOSE',
-      isAnonymous: true,
-      responseCount: 1,
-      allowMultipleSubmissions: false,
-      hasResponded: true,
-      createdBy: { id: CREATOR_ID, displayName: 'creator-user' },
-    })
-    await mockSurveyApi(page, {
-      detailById: { [SURVEY_ID]: buildSurveyDetail(survey, [QUESTION], true) },
-      resultsById: { [SURVEY_ID]: [RESULT_SUMMARY] },
-    })
-
-    await gotoSurveyDetail(page, SURVEY_ID, 'team', TEAM_ID)
-    await waitForSurveyDetail(page, SURVEY_ID)
-
-    await expect(page.locator('[data-testid="survey-mode-results"]')).toBeVisible()
-    await expect(
-      page.locator('[data-testid="survey-mode-results-withheld-privacy"]'),
-    ).toHaveCount(0)
   })
 })
