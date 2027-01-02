@@ -14,6 +14,7 @@ import com.mannschaft.app.event.event.EventDelegationNotificationEvent;
 import com.mannschaft.app.event.repository.EventCheckinRepository;
 import com.mannschaft.app.event.repository.EventDelegationRepository;
 import com.mannschaft.app.event.repository.EventRsvpResponseRepository;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -26,11 +27,13 @@ import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.Optional;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -47,6 +50,13 @@ class EventDelegationServiceTest {
     @Mock private EventService eventService;
     @Mock private EventDelegationValidator validator;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private EventWriteTransaction writeTransaction;
+
+    @BeforeEach
+    void runDelegationWriteCallbacks() {
+        lenient().when(writeTransaction.execute(ArgumentMatchers.isNull(), any()))
+                .thenAnswer(invocation -> invocation.getArgument(1, Supplier.class).get());
+    }
 
     @InjectMocks
     private EventDelegationService service;
@@ -245,6 +255,7 @@ class EventDelegationServiceTest {
                     .willReturn(Optional.of(active));
             given(delegationRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
+            given(eventService.findEventOrThrow(EVENT_ID)).willReturn(event(false, EventAttendanceMode.RSVP));
             service.withdraw(EVENT_ID, DELEGATOR_ID);
 
             assertThat(active.getStatus()).isEqualTo(EventDelegationStatus.CANCELLED);

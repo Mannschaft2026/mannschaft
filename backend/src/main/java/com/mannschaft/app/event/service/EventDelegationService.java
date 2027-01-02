@@ -1,6 +1,7 @@
 package com.mannschaft.app.event.service;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
 import com.mannschaft.app.event.CheckinType;
 import com.mannschaft.app.event.EventDelegationStatus;
 import com.mannschaft.app.event.EventErrorCode;
@@ -39,7 +40,6 @@ import java.util.UUID;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class EventDelegationService {
 
     private final EventDelegationRepository delegationRepository;
@@ -48,6 +48,7 @@ public class EventDelegationService {
     private final EventService eventService;
     private final EventDelegationValidator validator;
     private final ApplicationEventPublisher eventPublisher;
+    private final EventWriteTransaction writeTransaction;
 
     /**
      * 代理を指定する（§5.1 + §5.6）。
@@ -59,12 +60,20 @@ public class EventDelegationService {
      * @param proxyVoteSessionId 連携する投票セッション ID（任意・null 可）
      * @return 作成された委任エンティティ
      */
-    @Transactional
     public EventDelegationEntity createDelegation(Long eventId, Long delegatorId, Long delegateId,
                                                   String reason, Long proxyVoteSessionId) {
-        EventEntity event = eventService.findEventOrThrow(eventId);
-        validator.validateForCreate(event, delegatorId, delegateId, proxyVoteSessionId);
+        var scope = captureScope(eventId);
+        validator.validateForCreate(eventService.findEventOrThrow(eventId), delegatorId, delegateId, proxyVoteSessionId);
+        writeTransaction.requireLiveParent(scope);
+        return writeTransaction.execute(scope, () -> {
+            var event = eventService.findEventOrThrow(eventId);
+            validator.validateForCreate(event, delegatorId, delegateId, proxyVoteSessionId);
+            return saveDelegation(event, eventId, delegatorId, delegateId, reason, proxyVoteSessionId);
+        });
+    }
 
+    private EventDelegationEntity saveDelegation(EventEntity event, Long eventId, Long delegatorId, Long delegateId,
+            String reason, Long proxyVoteSessionId) {
         boolean autoAccept = Boolean.TRUE.equals(event.getIsProxyAutoAccept());
         EventDelegationStatus initialStatus = autoAccept
                 ? EventDelegationStatus.ACCEPTED : EventDelegationStatus.PENDING;
@@ -102,16 +111,15 @@ public class EventDelegationService {
     /**
      * 代理を承認する（§5.2。PENDING のみ・代理人本人のみ）。
      */
-    @Transactional
     public EventDelegationEntity accept(UUID delegationId, Long actingUserId) {
-        EventDelegationEntity delegation = findOrThrow(delegationId);
-        if (!delegation.getDelegateId().equals(actingUserId)) {
-            throw new BusinessException(EventErrorCode.DELEGATION_NOT_DELEGATE);
-        }
-        if (delegation.getStatus() != EventDelegationStatus.PENDING) {
-            throw new BusinessException(EventErrorCode.DELEGATION_NOT_PENDING);
-        }
+        var pending = requirePendingDelegate(delegationId, actingUserId);
+        var scope = captureScope(pending.getEventId());
+        writeTransaction.requireLiveParent(scope);
+        return writeTransaction.execute(scope, () -> acceptPending(delegationId, actingUserId));
+    }
 
+    private EventDelegationEntity acceptPending(UUID delegationId, Long actingUserId) {
+        var delegation = requirePendingDelegate(delegationId, actingUserId);
         delegation.accept();
         delegation = delegationRepository.save(delegation);
 
@@ -126,16 +134,15 @@ public class EventDelegationService {
     /**
      * 代理を拒否する（§5.2。PENDING のみ・代理人本人のみ）。
      */
-    @Transactional
     public EventDelegationEntity reject(UUID delegationId, Long actingUserId) {
-        EventDelegationEntity delegation = findOrThrow(delegationId);
-        if (!delegation.getDelegateId().equals(actingUserId)) {
-            throw new BusinessException(EventErrorCode.DELEGATION_NOT_DELEGATE);
-        }
-        if (delegation.getStatus() != EventDelegationStatus.PENDING) {
-            throw new BusinessException(EventErrorCode.DELEGATION_NOT_PENDING);
-        }
+        var pending = requirePendingDelegate(delegationId, actingUserId);
+        var scope = captureScope(pending.getEventId());
+        writeTransaction.requireLiveParent(scope);
+        return writeTransaction.execute(scope, () -> rejectPending(delegationId, actingUserId));
+    }
 
+    private EventDelegationEntity rejectPending(UUID delegationId, Long actingUserId) {
+        var delegation = requirePendingDelegate(delegationId, actingUserId);
         delegation.reject();
         delegation = delegationRepository.save(delegation);
         publishNotification(delegation, EventDelegationNotificationEvent.Kind.REJECTED);
@@ -144,18 +151,40 @@ public class EventDelegationService {
         return delegation;
     }
 
+    private ExpectedGeneration captureScope(Long eventId) {
+        var event = eventService.findEventOrThrow(eventId);
+        return writeTransaction.capture(event.getScopeType(), event.getScopeId());
+    }
+
+    private EventDelegationEntity requirePendingDelegate(UUID delegationId, Long actingUserId) {
+        EventDelegationEntity delegation = findOrThrow(delegationId);
+        if (!delegation.getDelegateId().equals(actingUserId)) {
+            throw new BusinessException(EventErrorCode.DELEGATION_NOT_DELEGATE);
+        }
+        if (delegation.getStatus() != EventDelegationStatus.PENDING) {
+            throw new BusinessException(EventErrorCode.DELEGATION_NOT_PENDING);
+        }
+        return delegation;
+    }
+
     /**
      * 委任者が自分の代理を取り消す（DELETE /me 相当・§5.3）。
      */
-    @Transactional
     public void withdraw(Long eventId, Long delegatorId) {
-        EventDelegationEntity delegation = delegationRepository
-                .findFirstByEventIdAndDelegatorIdAndStatusIn(eventId, delegatorId,
+        requireActiveDelegation(eventId, delegatorId);
+        var scope = captureScope(eventId);
+        writeTransaction.requireLiveParent(scope);
+        writeTransaction.execute(scope, () -> {
+            cancelInternal(requireActiveDelegation(eventId, delegatorId));
+            log.info("イベント代理取消（委任者操作）: eventId={}, delegatorId={}", eventId, delegatorId);
+            return null;
+        });
+    }
+
+    private EventDelegationEntity requireActiveDelegation(Long eventId, Long delegatorId) {
+        return delegationRepository.findFirstByEventIdAndDelegatorIdAndStatusIn(eventId, delegatorId,
                         List.of(EventDelegationStatus.PENDING, EventDelegationStatus.ACCEPTED))
                 .orElseThrow(() -> new BusinessException(EventErrorCode.DELEGATION_NOT_FOUND));
-
-        cancelInternal(delegation);
-        log.info("イベント代理取消（委任者操作）: eventId={}, delegatorId={}", eventId, delegatorId);
     }
 
     /**
@@ -187,6 +216,7 @@ public class EventDelegationService {
     /**
      * 退会連動 / クリーンアップ用: 指定スコープで当事者が指定ユーザーのアクティブ委任を取得する（§5.8）。
      */
+    @Transactional(readOnly = true)
     public List<EventDelegationEntity> findActiveByScopeAndInvolvedUser(
             Long organizationId, Long teamId, Long userId) {
         return delegationRepository.findActiveByScopeAndInvolvedUser(organizationId, teamId, userId,
@@ -196,6 +226,7 @@ public class EventDelegationService {
     /**
      * クリーンアップバッチ用: アクティブ委任を全件取得する（§5.8）。
      */
+    @Transactional(readOnly = true)
     public List<EventDelegationEntity> findAllActive() {
         return delegationRepository.findByStatusIn(
                 List.of(EventDelegationStatus.PENDING, EventDelegationStatus.ACCEPTED));
@@ -248,11 +279,13 @@ public class EventDelegationService {
     // ---- 一覧/取得（第三陣 Controller が呼ぶ） ----
 
     /** ADMIN 向け代理一覧（§4.2）。 */
+    @Transactional(readOnly = true)
     public Page<EventDelegationEntity> listForAdmin(Long eventId, Pageable pageable) {
         return delegationRepository.findByEventIdOrderByCreatedAtDesc(eventId, pageable);
     }
 
     /** 委任者視点（§4.2 asDelegator）。PENDING/ACCEPTED のみ返却する。 */
+    @Transactional(readOnly = true)
     public Optional<EventDelegationEntity> findAsDelegator(Long eventId, Long delegatorId) {
         return delegationRepository.findFirstByEventIdAndDelegatorIdAndStatusIn(
                 eventId, delegatorId,
@@ -260,6 +293,7 @@ public class EventDelegationService {
     }
 
     /** 代理人視点（§4.2 asDelegate）。PENDING の依頼のみ返却する。 */
+    @Transactional(readOnly = true)
     public Optional<EventDelegationEntity> findAsDelegate(Long eventId, Long delegateId) {
         return delegationRepository.findByEventIdAndDelegateIdAndStatusIn(
                         eventId, delegateId, List.of(EventDelegationStatus.PENDING))
@@ -268,6 +302,7 @@ public class EventDelegationService {
     }
 
     /** 委任を ID で取得する（IDOR チェックは Controller で行う）。 */
+    @Transactional(readOnly = true)
     public EventDelegationEntity getById(UUID delegationId) {
         return findOrThrow(delegationId);
     }

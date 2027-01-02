@@ -6,10 +6,15 @@ import com.mannschaft.app.event.entity.EventVisibility;
 import com.mannschaft.app.event.repository.EventDelegationRepository;
 import com.mannschaft.app.event.repository.EventRepository;
 import com.mannschaft.app.event.service.EventDelegationService;
+import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.notification.service.NotificationService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.PersistenceContext;
 import java.util.UUID;
 import java.util.concurrent.TimeUnit;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -63,6 +68,30 @@ class EventDelegationNotificationTransactionIT extends AbstractMySqlIntegrationT
     @Autowired
     private TransactionTemplate transactionTemplate;
 
+    @PersistenceContext
+    private EntityManager em;
+
+    private TeamOrgFixtureHelper.CommittedScope committedTeam;
+    private Long ownedEventId;
+    private UUID ownedDelegationId;
+
+    @AfterEach
+    void removeCommittedFixtures() {
+        if (committedTeam == null) {
+            return;
+        }
+        transactionTemplate.executeWithoutResult(status -> {
+            if (ownedDelegationId != null) {
+                delegationRepository.deleteById(ownedDelegationId);
+                delegationRepository.flush();
+            }
+            if (ownedEventId != null) {
+                eventRepository.deleteById(ownedEventId);
+            }
+        });
+        committedTeam.rollbackAndDelete(transactionTemplate.getTransactionManager(), em);
+    }
+
     /** 是正前・是正後の双方で必ず通る一点。ここを失敗させて巻き戻りの有無を測る。 */
     @MockitoSpyBean
     private NotificationService notificationService;
@@ -92,12 +121,13 @@ class EventDelegationNotificationTransactionIT extends AbstractMySqlIntegrationT
     @Test
     @DisplayName("承認の通知が失敗しても、PENDING → ACCEPTED の状態遷移はコミットされる")
     void 通知失敗でも代理承認はコミットされる() {
-        long teamId = 970_000_000L + (System.nanoTime() % 1_000_000L);
-        long delegatorId = teamId + 1L;
-        long delegateId = teamId + 2L;
-        Long eventId = insertEvent(teamId, "l5-deleg-accept");
+        long teamId = insertCommittedTeam();
+        long delegatorId = 970_000_000L + (System.nanoTime() % 1_000_000L);
+        long delegateId = delegatorId + 1L;
+        ownedEventId = insertEvent(teamId, "l5-deleg-accept");
         UUID delegationId = insertDelegation(
-                eventId, teamId, delegatorId, delegateId, EventDelegationStatus.PENDING);
+                ownedEventId, teamId, delegatorId, delegateId, EventDelegationStatus.PENDING);
+        ownedDelegationId = delegationId;
 
         failNotification();
 
@@ -112,12 +142,13 @@ class EventDelegationNotificationTransactionIT extends AbstractMySqlIntegrationT
     @Test
     @DisplayName("拒否の通知が失敗しても、PENDING → REJECTED の状態遷移はコミットされる")
     void 通知失敗でも代理拒否はコミットされる() {
-        long teamId = 980_000_000L + (System.nanoTime() % 1_000_000L);
-        long delegatorId = teamId + 1L;
-        long delegateId = teamId + 2L;
-        Long eventId = insertEvent(teamId, "l5-deleg-reject");
+        long teamId = insertCommittedTeam();
+        long delegatorId = 980_000_000L + (System.nanoTime() % 1_000_000L);
+        long delegateId = delegatorId + 1L;
+        ownedEventId = insertEvent(teamId, "l5-deleg-reject");
         UUID delegationId = insertDelegation(
-                eventId, teamId, delegatorId, delegateId, EventDelegationStatus.PENDING);
+                ownedEventId, teamId, delegatorId, delegateId, EventDelegationStatus.PENDING);
+        ownedDelegationId = delegationId;
 
         failNotification();
 
@@ -130,6 +161,13 @@ class EventDelegationNotificationTransactionIT extends AbstractMySqlIntegrationT
     }
 
     // ---- フィクスチャ / ヘルパ ----
+
+    private long insertCommittedTeam() {
+        String slug = "l5-deleg-" + UUID.randomUUID().toString().substring(0, 12);
+        committedTeam = TeamOrgFixtureHelper.commitScope(
+                transactionTemplate.getTransactionManager(), em, ScopeType.TEAM, slug, slug);
+        return committedTeam.id();
+    }
 
     private Long insertEvent(long teamId, String slugPrefix) {
         return transactionTemplate.execute(tx -> eventRepository.save(EventEntity.builder()
