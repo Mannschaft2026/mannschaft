@@ -74,9 +74,9 @@ const stubs = {
 }
 
 const PAGES = [
-  { name: 'チーム', component: TeamProjectDetail, update: api.updateProject, scope: 'scope-1' },
-  { name: '組織', component: OrgProjectDetail, update: api.updateOrgProject, scope: 'scope-1' },
-  { name: '個人', component: MyProjectDetail, update: api.updateProject, scope: null },
+  { name: 'チーム', component: TeamProjectDetail, get: api.getProject, update: api.updateProject, scope: 'scope-1' },
+  { name: '組織', component: OrgProjectDetail, get: api.getOrgProject, update: api.updateOrgProject, scope: 'scope-1' },
+  { name: '個人', component: MyProjectDetail, get: api.getProject, update: api.updateProject, scope: null },
 ]
 
 beforeEach(async () => {
@@ -94,7 +94,7 @@ beforeEach(async () => {
   useAuthStore().user = { id: 1, email: 'a@example.com', fullName: '自分', profileImageUrl: null }
 })
 
-describe.each(PAGES)('$name のプロジェクト編集', ({ component, update, scope }) => {
+describe.each(PAGES)('$name のプロジェクト編集', ({ component, get, update, scope }) => {
   /** 画面を開き、編集欄の操作を返す。 */
   async function openScreen() {
     const page = await mountSuspended(component, { global: { stubs } })
@@ -166,5 +166,57 @@ describe.each(PAGES)('$name のプロジェクト編集', ({ component, update, 
     expect(notifyError).toHaveBeenCalledTimes(1)
     expect(screen.title().element.value).toBe('夏の大会')
     expect(screen.description().element.value).toBe('書き直した説明')
+  })
+
+  describe('名前だけのプロジェクト', () => {
+    beforeEach(() => {
+      get.mockResolvedValue({
+        data: {
+          ...detail,
+          content: { title: '名前だけ', description: null, emoji: null, color: null },
+          schedule: { dueDate: null, daysRemaining: null },
+        },
+      })
+    })
+    const sent = () => JSON.parse(JSON.stringify(update.mock.calls[0]![2])) as unknown
+
+    it('題名だけ直して更新すると、未設定の項目は送らない', async () => {
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      try {
+        const screen = await openScreen()
+        await screen.press('編集')
+        await screen.title().setValue('新しい名前')
+        await screen.press('更新')
+        expect(sent()).toStrictEqual({ title: '新しい名前' })
+        expect(warn.mock.calls.filter(([message]) => String(message).includes('[Vue warn]')), 'Vue の警告').toEqual([])
+      } finally {
+        warn.mockRestore()
+      }
+    })
+
+    it('説明を書いて消してから更新すると、空にした説明を送る', async () => {
+      const screen = await openScreen()
+      await screen.press('編集')
+      await screen.description().setValue('書いてみた')
+      await screen.description().setValue('')
+      await screen.press('更新')
+      expect(sent()).toStrictEqual({ title: '名前だけ', description: '' })
+    })
+  })
+
+  it('保存は成功し直後の読み直しだけ失敗しても、開き直すと保存した値が出て、再び保存しても巻き戻らない', async () => {
+    const screen = await openScreen()
+    await screen.press('編集')
+    await screen.title().setValue('夏の大会')
+    await screen.description().setValue('書き直した説明')
+    get.mockRejectedValue(new Error('500'))
+    await screen.press('更新')
+    expect(screen.dialog().exists(), '保存はできたので閉じる').toBe(false)
+    expect(notifyError, '読み直しの失敗は伝える').toHaveBeenCalledTimes(1)
+    await screen.press('編集')
+    expect(screen.title().element.value).toBe('夏の大会')
+    expect(screen.description().element.value).toBe('書き直した説明')
+    await screen.press('更新')
+    expect({ ...update.mock.calls[1]![2] }).toStrictEqual({ ...update.mock.calls[0]![2] })
   })
 })
