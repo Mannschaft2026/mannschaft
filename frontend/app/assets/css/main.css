@@ -227,6 +227,28 @@ body {
 }
 
 /*
+ * 利用者の書いた HTML（v-html）を出す入れ物。CMP-261227-0406。
+ * preflight の sup / sub は position: relative でずれるので、段を重ねると入れ物の外の題名やボタンを覆える。
+ * ずれを打ち消し、はみ出しは中に閉じ込める（幅の広い表は切らずに中で横スクロール）。
+ * フォーカス枠は入れ物の端で切れないよう内側に描く。
+ */
+.user-html {
+  isolation: isolate;
+  overflow-x: auto;
+  overflow-y: hidden;
+}
+.user-html :is(sup, sub) {
+  position: static;
+  line-height: inherit;
+}
+.user-html sup { vertical-align: super; }
+.user-html sub { vertical-align: sub; }
+.user-html :is(a, summary, video, audio, input):focus-visible {
+  outline: 2px solid var(--p-primary-500, #3b82f6);
+  outline-offset: -2px;
+}
+
+/*
  * 記事本文（markdown 由来の v-html）用の最低限の階層スタイル。
  * @tailwindcss/typography は未導入のため `prose` は効かない。依存を増やさず共通クラスで補う。
  * 使い方: 本文コンテナに class="article-body" を付ける（色は surface トークンを継承し .dark で反転）。

@@ -1,9 +1,9 @@
 package com.mannschaft.app.todo;
 
-import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.todo.policy.TodoAccessPolicy;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.todo.dto.CommentResponse;
@@ -18,7 +18,6 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.Page;
@@ -32,9 +31,9 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -51,16 +50,24 @@ class TodoCommentServiceTest {
     @Mock
     private TodoRepository todoRepository;
 
-    @Mock
-    private AccessControlService accessControlService;
-
     @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
     @Mock
     private NameResolverService nameResolverService;
 
-    @InjectMocks
+    @Mock private com.mannschaft.app.todo.repository.TodoAssigneeRepository assigneeRepository;
+
     private TodoCommentService todoCommentService;
+
+    /** 認可の窓口は本物を使い、所属の判定（共通の門）だけを差し替える。 */
+    @org.junit.jupiter.api.BeforeEach
+    void setUpGuard() {
+        lenient().when(scopeContentAccessGate.isScopeRegularMemberOrAbove(any(), eq(SCOPE_ID), eq("TEAM")))
+                .thenReturn(true);
+        TodoAccessGuard guard = new TodoAccessGuard(todoRepository, assigneeRepository, null,
+                new TodoAccessPolicy(scopeContentAccessGate, assigneeRepository), scopeContentAccessGate);
+        todoCommentService = new TodoCommentService(commentRepository, guard, nameResolverService);
+    }
 
     // ========================================
     // テスト用定数・ヘルパー
@@ -163,8 +170,7 @@ class TodoCommentServiceTest {
             // Given: scope 束縛は通るが membership 検証で 403
             TodoEntity todo = createTodo();
             given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(todo));
-            willThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                    .given(scopeContentAccessGate).checkScopeContentAccess(USER_ID, SCOPE_ID, "TEAM");
+            given(scopeContentAccessGate.isScopeRegularMemberOrAbove(USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
 
             // When / Then
             assertThatThrownBy(() -> todoCommentService.listComments(
@@ -318,12 +324,13 @@ class TodoCommentServiceTest {
         @DisplayName("正常系: 本人がコメントを削除できる")
         void deleteComment_正常_本人削除() {
             // Given
+            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(createTodo()));
             TodoCommentEntity comment = createComment(USER_ID);
             given(commentRepository.findByIdAndTodoId(COMMENT_ID, TODO_ID))
                     .willReturn(Optional.of(comment));
 
             // When
-            todoCommentService.deleteComment(TODO_ID, COMMENT_ID, USER_ID);
+            todoCommentService.deleteComment(TODO_ID, TodoScopeType.TEAM, SCOPE_ID, COMMENT_ID, USER_ID);
 
             // Then
             verify(commentRepository).delete(comment);
@@ -333,16 +340,15 @@ class TodoCommentServiceTest {
         @DisplayName("正常系: ADMINが他人のコメントを削除できる")
         void deleteComment_正常_ADMIN削除() {
             // Given
+            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(createTodo()));
             Long adminUserId = 999L;
             TodoCommentEntity comment = createComment(OTHER_USER_ID);
-            TodoEntity todo = createTodo();
             given(commentRepository.findByIdAndTodoId(COMMENT_ID, TODO_ID))
                     .willReturn(Optional.of(comment));
-            given(todoRepository.findById(TODO_ID)).willReturn(Optional.of(todo));
-            given(accessControlService.isAdminOrAbove(adminUserId, SCOPE_ID, "TEAM")).willReturn(true);
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(adminUserId, SCOPE_ID, "TEAM")).willReturn(true);
 
             // When
-            todoCommentService.deleteComment(TODO_ID, COMMENT_ID, adminUserId);
+            todoCommentService.deleteComment(TODO_ID, TodoScopeType.TEAM, SCOPE_ID, COMMENT_ID, adminUserId);
 
             // Then
             verify(commentRepository).delete(comment);
@@ -352,16 +358,15 @@ class TodoCommentServiceTest {
         @DisplayName("異常系: 他人でADMINでもない場合にTODO_017例外")
         void deleteComment_他人非ADMIN_TODO017例外() {
             // Given
+            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(createTodo()));
             Long nonAdminUserId = 888L;
             TodoCommentEntity comment = createComment(OTHER_USER_ID);
-            TodoEntity todo = createTodo();
             given(commentRepository.findByIdAndTodoId(COMMENT_ID, TODO_ID))
                     .willReturn(Optional.of(comment));
-            given(todoRepository.findById(TODO_ID)).willReturn(Optional.of(todo));
-            given(accessControlService.isAdminOrAbove(nonAdminUserId, SCOPE_ID, "TEAM")).willReturn(false);
+            given(scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(nonAdminUserId, SCOPE_ID, "TEAM")).willReturn(false);
 
             // When / Then
-            assertThatThrownBy(() -> todoCommentService.deleteComment(TODO_ID, COMMENT_ID, nonAdminUserId))
+            assertThatThrownBy(() -> todoCommentService.deleteComment(TODO_ID, TodoScopeType.TEAM, SCOPE_ID, COMMENT_ID, nonAdminUserId))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_017"));
@@ -371,31 +376,42 @@ class TodoCommentServiceTest {
         @DisplayName("異常系: コメント不在でTODO_016例外")
         void deleteComment_不在_TODO016例外() {
             // Given
+            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(createTodo()));
             given(commentRepository.findByIdAndTodoId(COMMENT_ID, TODO_ID))
                     .willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> todoCommentService.deleteComment(TODO_ID, COMMENT_ID, USER_ID))
+            assertThatThrownBy(() -> todoCommentService.deleteComment(TODO_ID, TodoScopeType.TEAM, SCOPE_ID, COMMENT_ID, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("TODO_016"));
         }
 
         @Test
-        @DisplayName("異常系: 他人のコメントでTODOが見つからない場合にTODO_017例外")
-        void deleteComment_他人でTODO不在_TODO017例外() {
-            // Given
-            Long nonOwnerUserId = 777L;
-            TodoCommentEntity comment = createComment(OTHER_USER_ID);
-            given(commentRepository.findByIdAndTodoId(COMMENT_ID, TODO_ID))
-                    .willReturn(Optional.of(comment));
-            given(todoRepository.findById(TODO_ID)).willReturn(Optional.empty());
+        @DisplayName("異常系: TODOが見つからなければコメントを探す前にTODO_010例外")
+        void deleteComment_TODO不在_TODO010例外() {
+            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.empty());
 
-            // When / Then
-            assertThatThrownBy(() -> todoCommentService.deleteComment(TODO_ID, COMMENT_ID, nonOwnerUserId))
+            assertThatThrownBy(() -> todoCommentService.deleteComment(
+                    TODO_ID, TodoScopeType.TEAM, SCOPE_ID, COMMENT_ID, USER_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("TODO_017"));
+                            .isEqualTo("TODO_010"));
+            verify(commentRepository, org.mockito.Mockito.never()).delete(any(TodoCommentEntity.class));
+        }
+
+        @Test
+        @DisplayName("異常系: 脱退した投稿者は自分のコメントも消せない（COMMON_002）")
+        void deleteComment_脱退した投稿者_COMMON002() {
+            given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(createTodo()));
+            given(scopeContentAccessGate.isScopeRegularMemberOrAbove(USER_ID, SCOPE_ID, "TEAM")).willReturn(false);
+
+            assertThatThrownBy(() -> todoCommentService.deleteComment(
+                    TODO_ID, TodoScopeType.TEAM, SCOPE_ID, COMMENT_ID, USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                            .isEqualTo("COMMON_002"));
+            verify(commentRepository, org.mockito.Mockito.never()).delete(any(TodoCommentEntity.class));
         }
     }
 }

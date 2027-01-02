@@ -62,6 +62,12 @@ public class ChatChannelEntity extends BaseEntity {
 
     private Long createdBy;
 
+    /** 採番は限定SQLで更新し、古いmanaged entityからの上書きを防ぐ。 */
+    @Column(nullable = false, insertable = false, updatable = false)
+    @org.hibernate.annotations.ColumnDefault("0")
+    @Builder.Default
+    private Long unreadSequence = 0L;
+
     private LocalDateTime lastMessageAt;
 
     @Column(length = 100)

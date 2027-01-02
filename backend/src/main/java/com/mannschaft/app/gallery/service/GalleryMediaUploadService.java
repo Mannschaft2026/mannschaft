@@ -3,9 +3,11 @@ package com.mannschaft.app.gallery.service;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.storage.FileTypeValidator;
 import com.mannschaft.app.common.storage.PresignedUploadResult;
 import com.mannschaft.app.common.storage.R2StorageService;
+import com.mannschaft.app.common.storage.acl.StorageAclService;
 import com.mannschaft.app.common.storage.quota.StorageFeatureType;
 import com.mannschaft.app.common.storage.quota.StorageQuotaExceededException;
 import com.mannschaft.app.common.storage.quota.StorageQuotaService;
@@ -35,6 +37,8 @@ public class GalleryMediaUploadService {
 
     private static final Duration PHOTO_TTL = Duration.ofMinutes(10);
     private static final Duration VIDEO_TTL = Duration.ofMinutes(15);
+    /** 発行したキーを登録に使える期限（保存先台帳の PENDING の期限）。 */
+    private static final Duration REGISTRATION_TTL = Duration.ofHours(1);
 
     /** {@link FileTypeValidator} の定数を参照する（ローカル定義を廃止）。 */
     private static final Set<String> ALLOWED_IMAGE_TYPES = FileTypeValidator.ALLOWED_IMAGE_TYPES;
@@ -48,18 +52,22 @@ public class GalleryMediaUploadService {
     private final AccessControlService accessControlService;
     /** チーム公開範囲の閲覧上限（CMP-261124-0159・F00 §20.3）。読み取りは門、書き込みは書き込み用の別名で書き分ける。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final GalleryStorageAcl galleryStorageAcl;
+    private final StorageAclService storageAclService;
 
     /**
      * アルバムのスコープ情報と mediaType に応じた R2 Presigned PUT URL を発行する。
      * R2 オブジェクトキー形式:
      *   gallery/{scope_type}/{scope_id}/album-{albumId}/{photo|video}-{uuid}.{ext}
+     *   gallery/{scope_type}/{scope_id}/album-{albumId}/thumbnails/{uuid}.{ext}（動画用サムネイル）
+     * 発行したキーは本人・スコープ・用途・アルバムに結び付けて保存先台帳へ登録し、登録 API はこの台帳と照合する。
      *
      * <p><b>F13 Phase 4-δ</b>: {@code request.getFileSize()} が non-null の場合、
      * アップロード前にクォータチェックを行う。</p>
      */
     public MediaUploadUrlResponse generateUploadUrl(Long albumId, MediaUploadUrlRequest request, Long userId) {
-        PhotoAlbumEntity album = albumService.findAlbumOrThrow(albumId);
-        validateContentType(request.getMediaType(), request.getContentType());
+        PhotoAlbumEntity album =
+                albumService.findViewableAlbum(albumId, userId, GalleryErrorCode.ALBUM_NOT_FOUND);
 
         // 認可根治戦役 Wave3-B5: uploadPhotos と同一ポリシー（メンバー必須 かつ
         // ADMIN/DEPUTY_ADMIN または allowMemberUpload=true）。
@@ -71,6 +79,8 @@ public class GalleryMediaUploadService {
         if (!canUpload) {
             throw new BusinessException(GalleryErrorCode.UPLOAD_NOT_ALLOWED);
         }
+        // 入力の検証は公開範囲と権限の後（権限の無い人に入力の良し悪しを答えない）
+        validateContentType(request.getMediaType(), request.getContentType());
 
         // teamId/organizationId でスコープを判定
         StorageScopeType scopeType;
@@ -95,13 +105,18 @@ public class GalleryMediaUploadService {
         }
 
         String ext = resolveExtension(request.getContentType());
-        String mediaPrefix = "PHOTO".equals(request.getMediaType()) ? "photo" : "video";
-        String uuid = UUID.randomUUID().toString();
-        String r2Key = String.format("gallery/%s/%d/album-%d/%s-%s.%s",
-                scopeType.name(), scopeId, albumId, mediaPrefix, uuid, ext);
+        GalleryStorageAcl.Usage usage = EnumInputParser.parse(
+                GalleryStorageAcl.Usage.class, request.getMediaType(), "mediaType");
+        String r2Key = switch (usage) {
+            case THUMBNAIL -> galleryStorageAcl.newThumbnailKey(album, ext);
+            case PHOTO -> galleryStorageAcl.keyPrefix(album) + "photo-" + UUID.randomUUID() + "." + ext;
+            case VIDEO -> galleryStorageAcl.keyPrefix(album) + "video-" + UUID.randomUUID() + "." + ext;
+        };
 
         Duration ttl = "VIDEO".equals(request.getMediaType()) ? VIDEO_TTL : PHOTO_TTL;
         PresignedUploadResult result = r2StorageService.generateUploadUrl(r2Key, request.getContentType(), ttl);
+        storageAclService.registerPending(r2Key, userId, galleryStorageAcl.scope(album), request.getContentType(),
+                REGISTRATION_TTL, galleryStorageAcl.parent(album, usage));
         log.info("ギャラリーメディア Presigned URL 発行: userId={}, albumId={}, type={}, key={}",
                 userId, albumId, request.getMediaType(), r2Key);
         return new MediaUploadUrlResponse(result.uploadUrl(), result.s3Key(), ttl.toSeconds());
@@ -112,7 +127,7 @@ public class GalleryMediaUploadService {
         if (FileTypeValidator.isBlocked(contentType)) {
             throw new BusinessException(GalleryErrorCode.UNSUPPORTED_CONTENT_TYPE);
         }
-        if ("PHOTO".equals(mediaType) && !FileTypeValidator.isAllowed(contentType, ALLOWED_IMAGE_TYPES)) {
+        if (("PHOTO".equals(mediaType) || "THUMBNAIL".equals(mediaType)) && !FileTypeValidator.isAllowed(contentType, ALLOWED_IMAGE_TYPES)) {
             throw new BusinessException(GalleryErrorCode.UNSUPPORTED_CONTENT_TYPE);
         }
         if ("VIDEO".equals(mediaType) && !FileTypeValidator.isAllowed(contentType, ALLOWED_VIDEO_TYPES)) {

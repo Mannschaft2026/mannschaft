@@ -138,6 +138,16 @@ class PageRequestsTest {
             assertInvalid(() -> PageRequests.offset(0, 0), "size", PageRequests.INVALID_SIZE_KEY);
             assertInvalid(() -> PageRequests.offset(Integer.MAX_VALUE, 20), "page", PageRequests.PAGE_OUT_OF_RANGE_KEY);
         }
+
+        @Test
+        @DisplayName("上限を超える size を 400 にする版（丸めない）。上限ちょうどは通し、ほかの検証は offset と同じ")
+        void offsetRejectingLargeSize() {
+            assertThat(PageRequests.offsetRejectingLargeSize(2, 100)).isEqualTo(200L);
+            assertInvalid(() -> PageRequests.offsetRejectingLargeSize(0, 101), "size",
+                    PageRequests.SIZE_TOO_LARGE_KEY);
+            assertInvalid(() -> PageRequests.offsetRejectingLargeSize(-1, 20), "page", PageRequests.INVALID_PAGE_KEY);
+            assertInvalid(() -> PageRequests.offsetRejectingLargeSize(0, 0), "size", PageRequests.INVALID_SIZE_KEY);
+        }
     }
 
     @Nested

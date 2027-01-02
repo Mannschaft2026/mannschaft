@@ -12,8 +12,11 @@ import java.util.UUID;
 /** F09.18 Phase 18-d: SYSTEM_ADMIN 向け outbox 管理 API の Service インターフェース。 */
 public interface EmailOutboxAdminService {
 
+    /**
+     * @param toAddress 宛先の完全一致絞り込み（null・空白なら条件なし）。前後の空白は除く
+     */
     Page<EmailOutboxSummaryResponse> listOutbox(String status, String sourceDomain,
-            LocalDateTime fromDate, LocalDateTime toDate, Pageable pageable);
+            LocalDateTime fromDate, LocalDateTime toDate, String toAddress, Pageable pageable);
 
     EmailOutboxDetailResponse getOutboxDetail(UUID id, Long operatorUserId,
             String ipAddress, String userAgent);

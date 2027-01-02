@@ -1,0 +1,130 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-260917-0121",
+  "scope": "app",
+  "implementation": {
+    "pr": 6107,
+    "sha": "41ff8e70854a9ad96a1d8118bfb79a98379f03cc"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "運営だけが対象・受付期間・割引率を設定し、下書きの一覧・編集・公開・停止・利用状況を管理できる。",
+      "tests": [
+        {
+          "name": "DiscountCampaignAdminApiIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/campaign/DiscountCampaignAdminApiIT.java"
+        },
+        {
+          "name": "campaign save retry",
+          "evidence": "frontend/tests/unit/pages/admin/campaign-retry.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "対象の購入だけに割引が適用され、JST暦日の日割りとStripeの税を見積もりに反映する。税込1〜49円は理由を表示して拒否し、0円は明示同意後に進める。",
+      "tests": [
+        {
+          "name": "CampaignCheckoutServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/api/CampaignCheckoutServiceTest.java"
+        },
+        {
+          "name": "割引・内税・100%割引のStripe sandbox追試",
+          "evidence": "docs/evidence/CMP-260917-0121-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "3Dセキュア後は同じ購入の確定前画面へ戻り、初回と次回を提示して同意を求める。",
+      "tests": [
+        {
+          "name": "Stripe sandbox の3Dセキュア後の自動復帰",
+          "evidence": "docs/evidence/CMP-260917-0121-real.md"
+        },
+        {
+          "name": "campaign-purchase status and hosted invoice",
+          "evidence": "frontend/tests/unit/pages/billing/campaign-purchase.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "期限内の正しい入金だけを権利付与へつなぎ、通知を再送しても請求・明細を重複させず、継続開始月に回収する。",
+      "tests": [
+        {
+          "name": "StripeBillingCampaignTaxTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/invoice/StripeBillingCampaignTaxTest.java"
+        },
+        {
+          "name": "期限内・期限後と継続回収のStripe sandbox追試",
+          "evidence": "docs/evidence/CMP-260917-0121-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "支払担当失効・退会に伴う開始前契約の照合は、権利や外部契約の状態を確認して処理する。",
+      "tests": [
+        {
+          "name": "CampaignPayerEligibilityBatchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/CampaignPayerEligibilityBatchTest.java"
+        },
+        {
+          "name": "CampaignPurgeSafetyTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/billing/CampaignPurgeSafetyTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "販促一覧・ページング・下書き作成を既存の販促API契約に合わせる。",
+      "tests": [
+        {
+          "name": "販促の既存API契約・権限・抜けの検証記録",
+          "evidence": "docs/evidence/CMP-260917-0121-first-stage-verification.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52912365760
+    },
+    {
+      "runId": 52912365756
+    },
+    {
+      "runId": 52912365757
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260917-0121-exploratory.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260917-0121-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-260917-0121-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "Basilの割引請求にある税額が旧形式の読み取りで0円となり、照合後に請求明細が保存されなかった。",
+      "test": "StripeBillingCampaignTaxTest と Stripe sandbox の実通知再送",
+      "redEvidence": "docs/evidence/CMP-260917-0121-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260917-0121-real.md"
+    },
+    {
+      "description": "対象外クーポンを入れた場合に汎用文言が表示され、購入者が拒否理由を判断できなかった。",
+      "test": "campaignPurchaseDisplay: 最低決済額、クーポン対象外、通信エラーを区別する",
+      "redEvidence": "docs/evidence/CMP-260917-0121-verification.md",
+      "greenEvidence": "docs/evidence/CMP-260917-0121-exploratory.md"
+    }
+  ]
+}

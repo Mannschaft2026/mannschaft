@@ -62,7 +62,7 @@ const api = useApi()
 const authStore = useAuthStore()
 const notification = useNotification()
 const { formatDate } = useDatetime()
-const { t } = useI18n()
+const { t, te } = useI18n()
 const members = ref<Member[]>([])
 const profileApi = useMemberProfileApi()
 const profileByUser = ref(new Map<number, MemberProfile>())
@@ -216,7 +216,8 @@ async function focusReturnStayDetail() {
 }
 
 function returnStayLocation(plan: TeamReturnStayPlan): string {
-  return plan.location.regionName ?? plan.location.prefectureCode ?? plan.location.countryCode
+  const { regionName, prefectureCode, countryCode } = plan.location
+  return regionName ?? (prefectureCode ? (te(`prefecture.${prefectureCode}`) ? t(`prefecture.${prefectureCode}`) : prefectureCode) : countryCode)
 }
 async function loadReturnStayPlans() {
   const sequence = ++returnStayRequestSequence

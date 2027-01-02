@@ -29,10 +29,18 @@ RULE_IDS = {
     "no cross-domain repository dependency (D-5)": "D-5",
     "service API must not expose entities in signature (D-1 API boundary)": "ServiceAPI",
     "public controller endpoints must have an authorization signal (Wave4)": "AUTHZ_WAVE4",
+    "money service methods must not be callable without authorization (CMP-261012-2337)": "MONEY_AUTHZ",
 }
 UUID = re.compile(r"[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}")
 IDENTIFIER = r"[A-Za-z_$][A-Za-z0-9_$]*"
 SOURCE = rf"com\.mannschaft\.app\.([a-z][a-z0-9_]*)\.{IDENTIFIER}(?:\.{IDENTIFIER})*"
+# 第8ストア（MONEY_AUTHZ）の引数型: 参照型は FQN（入れ子は $）、プリミティブ型は Java の型名、
+# 配列は JavaClass#getName() の表記（[I・[Ljava.lang.String;・[[J）。参照型の単純名・配列のソース表記は拒否する。
+QUALIFIED = rf"(?:[a-z][A-Za-z0-9_$]*\.)+{IDENTIFIER}"
+# 配列の次元数は JVM の上限の 255 まで。
+ARRAY = rf"\[{{1,255}}(?:[ZBCSIJFD]|L{QUALIFIED};)"
+PARAM = rf"(?:{QUALIFIED}|boolean|byte|char|short|int|long|float|double|{ARRAY})"
+PARAMS = rf"(?:{PARAM}(?:, {PARAM})*)?"
 # 行頭の発生元と番人固有の識別部分だけを読む。target は集計しない。
 SOURCE_PATTERNS = {
     "D-1": re.compile(rf"^{SOURCE} \(domain '[^']+'\) depends on other-domain entity "),
@@ -42,6 +50,12 @@ SOURCE_PATTERNS = {
     "D-5": re.compile(rf"^{SOURCE} \(domain '[^']+'\) depends on other-domain repository "),
     "ServiceAPI": re.compile(rf"^{SOURCE}\([^\r\n]*?\) exposes @Entity class "),
     "AUTHZ_WAVE4": re.compile(rf"^{SOURCE}\([^\r\n]*?\) is a public Controller Mapping endpoint without an authorization signal "),
+    # γ は宣言クラス、β1 は Controller（帰属できない呼び出しは呼び出し元）が行頭。宛先の Service は数えない。
+    "MONEY_AUTHZ": re.compile(
+        rf"^{SOURCE}\({PARAMS}\)"
+        rf"(?: \[MONEY-ORPHAN\] is a money service method without authorization and without production callers"
+        rf"| \[MONEY-ENTRY\] directly calls unauthorized money service method {QUALIFIED}\.{IDENTIFIER}\({PARAMS}\)"
+        rf" without local authorization)$"),
 }
 DEFAULT_STORE = Path(__file__).resolve().parent.parent / "src/test/resources/archunit_store"
 
@@ -92,7 +106,7 @@ def collect_debt(store_dir: Path) -> dict[str, dict]:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--store-dir", type=Path, default=DEFAULT_STORE,
-                        help="stored.rules と全7ストアのディレクトリ（既定: 自身のbackend内）")
+                        help="stored.rules と全8ストアのディレクトリ（既定: 自身のbackend内）")
     args = parser.parse_args()
     try:
         result = collect_debt(args.store_dir)

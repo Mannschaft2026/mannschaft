@@ -1,4 +1,5 @@
 import type { GanttResponse, GanttTodo } from '~/types/todo'
+import { canAccessScopeTodos } from '~/utils/todoScopeAccess'
 
 /**
  * マイTODOページ内ガントビュー用ロジック。
@@ -39,16 +40,16 @@ export function useTodoGanttView() {
   // スコープ変更時にフェードで再描画するためのキー
   const ganttKey = ref(0)
 
-  // スコープ選択肢（個人 + 所属チーム + 所属組織）
+  // スコープ選択肢（個人 + TODO を見られる所属チーム・所属組織）
   const scopeOptions = computed<GanttScopeOption[]>(() => [
     { label: t('todo_page.scope.personal'), value: 'personal', scopeType: 'personal', scopeId: '' },
-    ...teamStore.myTeams.map(team => ({
+    ...teamStore.myTeams.filter(scope => canAccessScopeTodos(scope.role)).map(team => ({
       label: team.nickname1 || team.name,
       value: `team:${team.id}`,
       scopeType: 'team' as const,
       scopeId: team.slug,
     })),
-    ...orgStore.myOrganizations.map(o => ({
+    ...orgStore.myOrganizations.filter(scope => canAccessScopeTodos(scope.role)).map(o => ({
       label: o.nickname1 || o.name,
       value: `org:${o.id}`,
       scopeType: 'organization' as const,

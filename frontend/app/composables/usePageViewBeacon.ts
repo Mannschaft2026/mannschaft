@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 /**
  * ページビュービーコン送信 composable（F10.8）。
  *
@@ -65,6 +66,7 @@ export function usePageViewBeacon() {
     api('/api/v1/page-views', {
       method: 'POST',
       body,
+      ...AUTOMATIC_WRITE,
     }).catch((error: unknown) => {
       // 計測なので UX は止めないが、ログは残す（対処療法禁止・障害対応原則）
       console.warn('[usePageViewBeacon] ビーコン送信に失敗しました:', error)

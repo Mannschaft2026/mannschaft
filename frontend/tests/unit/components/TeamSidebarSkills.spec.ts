@@ -28,6 +28,7 @@ vi.setConfig({ testTimeout: 30000 })
 // 表示方針は既定の全表示。ここでは既存の機能ゲート・ロール・module境界を検証する。
 mockNuxtImport('useScopeFeatureVisibility', () => () => ({
   loading: ref(false),
+  ready: ref(true),
   error: ref(undefined),
   refresh: vi.fn(),
   isVisible: () => true,

@@ -44,7 +44,6 @@
       "status_change_failed": "ステータス変更に失敗しました",
       "status_update_failed": "ステータスの更新に失敗しました",
       "bulk_failed": "一括変更に失敗しました",
-      "delete_from_detail": "チーム・組織TODOの削除はTODO詳細画面から行ってください",
       "created": "TODOを作成しました",
       "refresh_failed": "最新のTODO一覧の再取得に失敗しました"
     },

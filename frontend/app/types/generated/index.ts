@@ -2834,6 +2834,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/discount-campaigns/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割引キャンペーンの詳細 */
+        get: operations["getDiscountCampaignDraft"];
+        /** 割引キャンペーンの下書きを更新 */
+        put: operations["updateDiscountCampaignDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/billing/tax-codes/{id}": {
         parameters: {
             query?: never;
@@ -5955,22 +5973,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/incoming/{token}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post: operations["processIncoming"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/webhooks/incoming": {
         parameters: {
             query?: never;
@@ -5997,6 +5999,22 @@ export interface paths {
         get: operations["listEndpoints"];
         put?: never;
         post: operations["createEndpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/webhooks/endpoints/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sendTest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -7007,6 +7025,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["handleInvoiceWebhook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/webhooks/incoming/{token}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["processIncoming"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10159,7 +10193,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレート作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         post: operations["createForTeam_2"];
         delete?: never;
@@ -10213,7 +10247,10 @@ export interface paths {
         /** チーム募集枠一覧 */
         get: operations["list_19"];
         put?: never;
-        /** チーム募集枠作成 (DRAFT で作成) */
+        /**
+         * チーム募集枠作成 (DRAFT で作成)
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
+         */
         post: operations["create_16"];
         delete?: never;
         options?: never;
@@ -10232,7 +10269,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレートから募集枠作成
-         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForTeam"];
         delete?: never;
@@ -14705,6 +14742,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/discount-campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割引キャンペーンの一覧 */
+        get: operations["listDiscountCampaignDrafts"];
+        put?: never;
+        /** 割引キャンペーンの下書きを作成 */
+        post: operations["createDiscountCampaignDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/discount-campaigns/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 割引キャンペーンを停止 */
+        post: operations["stopDiscountCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/discount-campaigns/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 割引キャンペーンを公開 */
+        post: operations["publishDiscountCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/billing/tax-codes": {
         parameters: {
             query?: never;
@@ -16391,7 +16480,7 @@ export interface paths {
         put?: never;
         /**
          * 募集テンプレート論理削除（アーカイブ）
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         post: operations["archiveTemplate"];
         delete?: never;
@@ -19567,7 +19656,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレート作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         post: operations["createForOrg_2"];
         delete?: never;
@@ -19586,7 +19675,10 @@ export interface paths {
         /** 組織募集枠一覧 */
         get: operations["list_60"];
         put?: never;
-        /** 組織募集枠作成 (DRAFT で作成) */
+        /**
+         * 組織募集枠作成 (DRAFT で作成)
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
+         */
         post: operations["create_59"];
         delete?: never;
         options?: never;
@@ -19605,7 +19697,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレートから募集枠作成
-         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForOrg"];
         delete?: never;
@@ -21398,23 +21490,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/notifications/{notificationId}/snooze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 通知スヌーズ */
-        post: operations["snoozeNotification"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/notifications/{notificationId}/read": {
         parameters: {
             query?: never;
@@ -22940,6 +23015,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/billing/campaign-purchases/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmCampaignPurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/attendance/notices": {
         parameters: {
             query?: never;
@@ -23368,7 +23459,7 @@ export interface paths {
         put?: never;
         /**
          * スヌーズ
-         * @description 通知を指定時刻まで受信箱から隠す（upsert）。時刻到来で自動復帰する。
+         * @description 通知を指定時刻まで受信箱と通知一覧から隠す（upsert）。1 枚に畳まれる相手も一緒に隠す。時刻到来で自動復帰する。
          */
         post: operations["snooze"];
         delete?: never;
@@ -30714,7 +30805,7 @@ export interface paths {
         head?: never;
         /**
          * 募集テンプレート編集
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         patch: operations["updateTemplate_15"];
         trace?: never;
@@ -35144,6 +35235,23 @@ export interface paths {
         };
         /** 保有クーポン一覧 */
         get: operations["listCoupons"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/users/me/corkboards/shared-teams": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 所属チームの共有コルクボード一覧 */
+        get: operations["listSharedTeamBoards"];
         put?: never;
         post?: never;
         delete?: never;
@@ -39967,7 +40075,7 @@ export interface paths {
         };
         /**
          * メール outbox 詳細取得
-         * @description to_address / payload を復号して返す。閲覧ログを記録する。
+         * @description マスク済み宛先と payload の有無を返す（payload の中身は返さない）。閲覧ログを記録する。
          */
         get: operations["getDetail_6"];
         put?: never;
@@ -39990,6 +40098,23 @@ export interface paths {
          * @description キューの深さ・24h 成功率・最古 PENDING 経過秒を返す。
          */
         get: operations["getMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/discount-campaigns/{id}/usages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割引キャンペーンの利用状況 */
+        get: operations["listDiscountCampaignUsages"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42391,7 +42516,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 公開大会一覧 */
+        /**
+         * 公開大会一覧
+         * @description 公開組織の PUBLIC・公開状態（OPEN / IN_PROGRESS / COMPLETED）の大会。 組織が公開でなければ 404（PUBLIC_001）。page<0 は 0、size<=0 は既定 20、101 以上は 100 に丸める。
+         */
         get: operations["listPublicTournaments"];
         put?: never;
         post?: never;
@@ -42425,8 +42553,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 公開個人ランキング */
+        /**
+         * 公開個人ランキング
+         * @description page<0 は 0、size<=0 は既定 50、101 以上は 100 に丸める。選手の user ID は含まない。
+         */
         get: operations["getPublicRankings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開部門一覧
+         * @description 部門の id・名前・階層・表示順（階層→表示順）。
+         */
+        get: operations["listPublicDivisions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42452,6 +42603,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/participants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開参加チーム一覧
+         * @description 表示名（未解決は null）・参加状態・公開チームだけ slug。user ID・連絡先は含まない。
+         */
+        get: operations["listPublicParticipants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/matrix": {
         parameters: {
             query?: never;
@@ -42469,6 +42640,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/matchdays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開節一覧（節ごとの結果）
+         * @description 節と各試合の対戦チーム表示名・日時・スコア・状態。スコア修正理由・個人成績は含まない。
+         */
+        get: operations["listPublicMatchdays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/organizations/{orgId}/tournaments/{tId}/bracket": {
         parameters: {
             query?: never;
@@ -42476,7 +42667,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 公開トーナメント表 */
+        /**
+         * 公開トーナメント表
+         * @description 各枠にチーム表示名。BYE・未確定の枠は null。
+         */
         get: operations["getPublicBracket"];
         put?: never;
         post?: never;
@@ -47372,6 +47566,22 @@ export interface paths {
          * @description change が REQUIRES_ACTION のときだけ、Stripe から都度 clientSecret を取得して返す。DB には保存しない。
          */
         get: operations["paymentAction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/campaign-purchases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["campaignPurchase"];
         put?: never;
         post?: never;
         delete?: never;
@@ -52568,6 +52778,8 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         UpdateWebhookEndpointRequest: {
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             isActive?: boolean;
@@ -52584,6 +52796,8 @@ export interface components {
             autoDisabledAt?: string;
             /** Format: date-time */
             createdAt?: string;
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             /** Format: int32 */
@@ -52606,12 +52820,13 @@ export interface components {
             /** @enum {string} */
             category?: "CONSTRUCTION" | "INSPECTION" | "CONSULTING" | "CLEANING" | "SECURITY" | "OTHER";
             contactPerson?: string;
+            /** Format: email */
             email?: string;
             isActive?: boolean;
             /** Format: date */
             licenseExpiry?: string;
             licenseNumber?: string;
-            name?: string;
+            name: string;
             nameKana?: string;
             note?: string;
             phone?: string;
@@ -52682,7 +52897,7 @@ export interface components {
             /** Format: date */
             plannedStartDate?: string;
             tags?: string[];
-            title?: string;
+            title: string;
             /** Format: int64 */
             vendorId?: number;
             /** Format: int64 */
@@ -52785,22 +53000,22 @@ export interface components {
             workType?: "RENOVATION" | "REPAIR" | "INCIDENT" | "INSPECTION" | "DISASTER" | "MEETING" | "OTHER";
         };
         TemplateFieldRequest: {
-            fieldKey?: string;
-            fieldLabel?: string;
-            fieldType?: string;
+            fieldKey: string;
+            fieldLabel: string;
+            fieldType: string;
             isRequired: boolean;
             optionsJson?: string;
             /** Format: int32 */
             sortOrder?: number;
         };
         TemplateStepRequest: {
-            approvalType?: string;
+            approvalType: string;
             approverRole?: string;
-            approverType?: string;
+            approverType: string;
             approverUserIds?: string;
             /** Format: int32 */
             autoApproveDays?: number;
-            name?: string;
+            name: string;
             /** Format: int32 */
             stepOrder: number;
         };
@@ -52810,7 +53025,7 @@ export interface components {
             fields?: components["schemas"]["TemplateFieldRequest"][];
             icon?: string;
             isSealRequired: boolean;
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
             steps: components["schemas"]["TemplateStepRequest"][];
@@ -52875,7 +53090,7 @@ export interface components {
         };
         UpdateWorkflowRequestRequest: {
             fieldValues?: string;
-            title?: string;
+            title: string;
             /** Format: int64 */
             version: number;
         };
@@ -52945,9 +53160,9 @@ export interface components {
         };
         FormFieldRequest: {
             autoFillKey?: string;
-            fieldKey?: string;
-            fieldLabel?: string;
-            fieldType?: string;
+            fieldKey: string;
+            fieldLabel: string;
+            fieldType: string;
             isRequired?: boolean;
             optionsJson?: string;
             placeholder?: string;
@@ -53061,8 +53276,8 @@ export interface components {
         SubmissionValueRequest: {
             /** Format: date */
             dateValue?: string;
-            fieldKey?: string;
-            fieldType?: string;
+            fieldKey: string;
+            fieldType: string;
             fileKey?: string;
             isAutoFilled?: boolean;
             numberValue?: number;
@@ -53136,9 +53351,9 @@ export interface components {
             textValue?: string;
         };
         UpdateThreadRequest: {
-            body?: string;
+            body: string;
             priority?: string;
-            title?: string;
+            title: string;
         };
         ApiResponseBulletinThreadResponse: {
             data?: components["schemas"]["BulletinThreadResponse"];
@@ -53192,7 +53407,7 @@ export interface components {
             updatedAt?: string;
         };
         UpdateReplyRequest: {
-            body?: string;
+            body: string;
         };
         ApiResponseReplyResponse: {
             data?: components["schemas"]["ReplyResponse"];
@@ -53230,7 +53445,7 @@ export interface components {
             description?: string;
             /** Format: int32 */
             displayOrder?: number;
-            name?: string;
+            name: string;
             postMinRole?: string;
         };
         ApiResponseCategoryResponse: {
@@ -53287,7 +53502,7 @@ export interface components {
             threadCount?: number;
         };
         WorkflowCommentRequest: {
-            body?: string;
+            body: string;
         };
         ApiResponseWorkflowCommentResponse: {
             data?: components["schemas"]["WorkflowCommentResponse"];
@@ -53315,8 +53530,8 @@ export interface components {
         UpdateVisibilityTemplateRequest: {
             description?: string;
             iconEmoji?: string;
-            name?: string;
-            rules?: components["schemas"]["RuleRequest"][];
+            name: string;
+            rules: components["schemas"]["RuleRequest"][];
         };
         ApiResponseVisibilityTemplateDetailResponse: {
             data?: components["schemas"]["VisibilityTemplateDetailResponse"];
@@ -53374,7 +53589,7 @@ export interface components {
             villageId?: string;
         };
         VillageRecruitCategoryOrderRequest: {
-            orderedCategoryIds?: string[];
+            orderedCategoryIds: string[];
         };
         ApiResponseListVillageRecruitCategoryResponse: {
             data?: components["schemas"]["VillageRecruitCategoryResponse"][];
@@ -53408,7 +53623,7 @@ export interface components {
         };
         NewsletterTagUpdateRequest: {
             color?: string;
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
             /** Format: int64 */
@@ -53501,7 +53716,7 @@ export interface components {
             version: number;
         };
         VillageMonshoUpdateRequest: {
-            r2Key?: string;
+            r2Key: string;
         };
         ApiResponseVillageMonshoResponse: {
             data?: components["schemas"]["VillageMonshoResponse"];
@@ -53598,7 +53813,7 @@ export interface components {
             version: number;
         };
         UpdateSealRequest: {
-            displayText?: string;
+            displayText: string;
         };
         ApiResponseSealResponse: {
             data?: components["schemas"]["SealResponse"];
@@ -53700,7 +53915,7 @@ export interface components {
         };
         UpdateVehicleRequest: {
             nickname?: string;
-            plateNumber?: string;
+            plateNumber: string;
             vehicleType: string;
         };
         ApiResponseVehicleResponse: {
@@ -53753,7 +53968,7 @@ export interface components {
             dueDate?: string;
             emoji?: string;
             status?: string;
-            title?: string;
+            title: string;
             visibility?: string;
         };
         ApiResponseProjectResponse: {
@@ -53796,7 +54011,7 @@ export interface components {
             dueDate?: string;
             /** Format: int32 */
             sortOrder?: number;
-            title?: string;
+            title: string;
         };
         ApiResponseMilestoneResponse: {
             data?: components["schemas"]["MilestoneResponse"];
@@ -53833,7 +54048,7 @@ export interface components {
             updatedAt?: string;
         };
         ProfileMediaCommitRequest: {
-            r2Key?: string;
+            r2Key: string;
         };
         ApiResponseProfileMediaResponse: {
             data?: components["schemas"]["ProfileMediaResponse"];
@@ -53843,13 +54058,13 @@ export interface components {
             url?: string;
         };
         UpdateFollowListVisibilityRequest: {
-            visibility?: string;
+            visibility: string;
         };
         UpdateCorkboardRequest: {
             backgroundStyle?: string;
             editPolicy?: string;
             isDefault?: boolean;
-            name?: string;
+            name: string;
         };
         ApiResponseCorkboardResponse: {
             data?: components["schemas"]["CorkboardResponse"];
@@ -53911,9 +54126,7 @@ export interface components {
         };
         UpdateBlogSettingsRequest: {
             selfReviewEnabled?: boolean;
-            /** @example 14:30:00 */
             selfReviewEnd?: string;
-            /** @example 14:30:00 */
             selfReviewStart?: string;
         };
         ApiResponseBlogSettingsResponse: {
@@ -53921,15 +54134,13 @@ export interface components {
         };
         BlogSettingsResponse: {
             selfReviewEnabled?: boolean;
-            /** @example 14:30:00 */
             selfReviewEnd?: string;
-            /** @example 14:30:00 */
             selfReviewStart?: string;
         };
         UpdateBlogPostRequest: {
             /** Format: date-time */
             archiveAt?: string;
-            body?: string;
+            body: string;
             coverImageUrl?: string;
             crossPostToTimeline?: boolean;
             excerpt?: string;
@@ -53940,7 +54151,7 @@ export interface components {
             seriesOrder?: number;
             slug?: string;
             tagIds?: number[];
-            title?: string;
+            title: string;
             /** Format: int32 */
             version: number;
             visibility?: string;
@@ -54040,8 +54251,8 @@ export interface components {
             userId: number;
         };
         StaffEntry: {
-            name?: string;
-            role?: string;
+            name: string;
+            role: string;
             /** Format: int64 */
             userId?: number;
         };
@@ -54093,7 +54304,6 @@ export interface components {
             description?: string;
             /** Format: date */
             dueDate?: string;
-            /** @example 14:30:00 */
             dueTime?: string;
             /** Format: int64 */
             milestoneId?: number;
@@ -54105,7 +54315,7 @@ export interface components {
             sortOrder?: number;
             /** Format: date */
             startDate?: string;
-            title?: string;
+            title: string;
         };
         ApiResponseTodoResponse: {
             data?: components["schemas"]["TodoResponse"];
@@ -54204,10 +54414,7 @@ export interface components {
              * @deprecated
              */
             dueDate?: string;
-            /**
-             * @deprecated
-             * @example 14:30:00
-             */
+            /** @deprecated */
             dueTime?: string;
             hierarchy?: components["schemas"]["TodoHierarchyDto"];
             /** Format: int64 */
@@ -54274,7 +54481,6 @@ export interface components {
             daysRemaining?: number;
             /** Format: date */
             dueDate?: string;
-            /** @example 14:30:00 */
             dueTime?: string;
             /** Format: int64 */
             linkedScheduleId?: number;
@@ -54297,7 +54503,7 @@ export interface components {
             name?: string;
         };
         PersonalMemoRequest: {
-            memo?: string;
+            memo: string;
         };
         ApiResponsePersonalMemoResponse: {
             data?: components["schemas"]["PersonalMemoResponse"];
@@ -54314,11 +54520,11 @@ export interface components {
             updatedAt?: string;
         };
         BulkSlotUpdateRequest: {
-            slots?: components["schemas"]["TimetableSlotRequest"][];
+            slots: components["schemas"]["TimetableSlotRequest"][];
         };
         TimetableSlotRequest: {
             color?: string;
-            dayOfWeek?: string;
+            dayOfWeek: string;
             notes?: string;
             /** Format: int32 */
             periodNumber: number;
@@ -54342,10 +54548,12 @@ export interface components {
             /** Format: int32 */
             contentMaxChars?: number;
             customPromptSuffix?: string;
-            digestStyle?: string;
+            digestStyle: string;
             includeDiffFromPrevious?: boolean;
             includePolls?: boolean;
             includeReactions?: boolean;
+            /** @description 自動生成の ON/OFF。省略・null は、更新では現状維持、新規作成では true */
+            isEnabled?: boolean | null;
             language?: string;
             /** Format: int32 */
             maxPostsPerDigest?: number;
@@ -54353,14 +54561,13 @@ export interface components {
             minPostsThreshold?: number;
             /** Format: int32 */
             scheduleDayOfWeek?: number;
-            /** @example 14:30:00 */
             scheduleTime?: string;
-            scheduleType?: string;
+            scheduleType: string;
             /** Format: int64 */
             scopeId: number;
-            scopeType?: string;
+            scopeType: string;
             stylePresets?: string;
-            timezone?: string;
+            timezone: string;
         };
         ApiResponseDigestConfigResponse: {
             data?: components["schemas"]["DigestConfigResponse"];
@@ -54387,7 +54594,6 @@ export interface components {
             minPostsThreshold?: number;
             /** Format: int32 */
             scheduleDayOfWeek?: number;
-            /** @example 14:30:00 */
             scheduleTime?: string;
             scheduleType?: string;
             stylePresets?: string;
@@ -54451,7 +54657,7 @@ export interface components {
             scopeType?: string;
         };
         SharedMemoEntryRequest: {
-            memo?: string;
+            memo: string;
             /** Format: int64 */
             quotedEntryId?: number;
         };
@@ -54480,7 +54686,7 @@ export interface components {
             userId?: number;
         };
         UpdateCommentRequest: {
-            body?: string;
+            body: string;
         };
         ApiResponseCommentResponse: {
             data?: components["schemas"]["CommentResponse"];
@@ -54502,7 +54708,7 @@ export interface components {
             imageUrl?: string;
             isActive?: boolean;
             isOnlinePurchasable?: boolean;
-            name?: string;
+            name: string;
             /** Format: int32 */
             price?: number;
             /** Format: int32 */
@@ -54583,7 +54789,7 @@ export interface components {
         };
         UpdateSnsFeedConfigRequest: {
             accessToken?: string;
-            accountUsername?: string;
+            accountUsername: string;
             /** Format: int32 */
             displayCount?: number;
             isActive?: boolean;
@@ -54617,7 +54823,7 @@ export interface components {
             /** Format: date */
             expiresAt?: string;
             issuer?: string;
-            name?: string;
+            name: string;
             /** Format: int64 */
             version?: number;
         };
@@ -54681,7 +54887,7 @@ export interface components {
         };
         ShoppingListRequest: {
             isTemplate?: boolean;
-            name?: string;
+            name: string;
         };
         ApiResponseShoppingListResponse: {
             data?: components["schemas"]["ShoppingListResponse"];
@@ -54704,7 +54910,7 @@ export interface components {
         ShoppingItemRequest: {
             /** Format: int64 */
             assignedTo?: number;
-            name?: string;
+            name: string;
             note?: string;
             quantity?: string;
             /** Format: int32 */
@@ -54753,7 +54959,7 @@ export interface components {
             serviceDate: string;
             /** Format: int64 */
             staffUserId?: number;
-            title?: string;
+            title: string;
         };
         ApiResponseServiceRecordResponse: {
             data?: components["schemas"]["ServiceRecordResponse"];
@@ -54817,7 +55023,7 @@ export interface components {
             customFieldValues?: components["schemas"]["TemplateFieldValueRequest"][];
             /** Format: int32 */
             defaultDurationMinutes?: number;
-            name?: string;
+            name: string;
             noteTemplate?: string;
             /** Format: int32 */
             sortOrder?: number;
@@ -54864,7 +55070,7 @@ export interface components {
         };
         UpdateFieldRequest: {
             description?: string;
-            fieldName?: string;
+            fieldName: string;
             fieldType: string;
             isActive?: boolean;
             isRequired?: boolean;
@@ -54888,8 +55094,8 @@ export interface components {
             sortOrder?: number;
         };
         CreateSegmentPresetRequest: {
-            conditions?: string;
-            name?: string;
+            conditions: string;
+            name: string;
         };
         ApiResponseSegmentPresetResponse: {
             data?: components["schemas"]["SegmentPresetResponse"];
@@ -54911,10 +55117,10 @@ export interface components {
         };
         AliasEntry: {
             displayAlias: string;
-            roleName?: string;
+            roleName: string;
         };
         RoleAliasRequest: {
-            aliases?: components["schemas"]["AliasEntry"][];
+            aliases: components["schemas"]["AliasEntry"][];
         };
         ApiResponseListRoleAliasResponse: {
             data?: components["schemas"]["RoleAliasResponse"][];
@@ -54926,17 +55132,17 @@ export interface components {
         UpdateResidentRequest: {
             email?: string;
             emergencyContact?: string;
-            firstName?: string;
+            firstName: string;
             firstNameKana?: string;
             isPrimary?: boolean;
-            lastName?: string;
+            lastName: string;
             lastNameKana?: string;
             /** Format: date */
             moveInDate: string;
             notes?: string;
             ownershipRatio?: number;
             phone?: string;
-            residentType?: string;
+            residentType: string;
         };
         ApiResponseResidentResponse: {
             data?: components["schemas"]["ResidentResponse"];
@@ -54972,12 +55178,10 @@ export interface components {
             verifiedBy?: number;
         };
         BusinessHourEntry: {
-            /** @example 14:30:00 */
             closeTime?: string;
-            dayOfWeek?: string;
+            dayOfWeek: string;
             endsNextDay?: boolean;
             isOpen: boolean;
-            /** @example 14:30:00 */
             openTime?: string;
         };
         BusinessHoursUpdateRequest: {
@@ -54998,13 +55202,11 @@ export interface components {
             hours?: components["schemas"]["BusinessHourResponse"][];
         };
         BusinessStatusDto: {
-            /** @example 14:30:00 */
             closeTime?: string;
             dayOfWeek?: string;
             /** @description 終了時刻が翌日 */
             endsNextDay?: boolean;
             isOpen?: boolean;
-            /** @example 14:30:00 */
             openTime?: string;
         };
         SlotGenerationResultDto: {
@@ -55025,7 +55227,7 @@ export interface components {
             expiresAt?: string;
             imageUrls?: string[];
             monthlyRent?: number;
-            title?: string;
+            title: string;
         };
         ApiResponsePropertyListingResponse: {
             data?: components["schemas"]["PropertyListingResponse"];
@@ -55052,8 +55254,8 @@ export interface components {
             updatedAt?: string;
         };
         SegmentCondition: {
-            segmentType?: string;
-            segmentValue?: string;
+            segmentType: string;
+            segmentValue: string;
         };
         UpdatePromotionRequest: {
             body?: string;
@@ -55063,7 +55265,7 @@ export interface components {
             expiresAt?: string;
             imageUrl?: string;
             segments?: components["schemas"]["SegmentCondition"][];
-            title?: string;
+            title: string;
         };
         ApiResponsePromotionResponse: {
             data?: components["schemas"]["PromotionResponse"];
@@ -55109,11 +55311,11 @@ export interface components {
             updatedAt?: string;
         };
         IconEntry: {
-            eventType?: string;
-            icon?: string;
+            eventType: string;
+            icon: string;
         };
         PresenceIconRequest: {
-            icons?: components["schemas"]["IconEntry"][];
+            icons: components["schemas"]["IconEntry"][];
         };
         ApiResponseListPresenceIconResponse: {
             data?: components["schemas"]["PresenceIconResponse"][];
@@ -55182,7 +55384,7 @@ export interface components {
             linkedActivityFieldId?: number;
             maxValue?: number;
             minValue?: number;
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
             targetValue?: number;
@@ -55234,9 +55436,7 @@ export interface components {
             dayOfWeek?: number;
             purpose?: string;
             recurrenceType: string;
-            /** @example 14:30:00 */
             timeFrom: string;
-            /** @example 14:30:00 */
             timeTo: string;
             visitorName?: string;
             visitorPlateNumber?: string;
@@ -55260,9 +55460,7 @@ export interface components {
             recurrenceType?: string;
             /** Format: int64 */
             spaceId?: number;
-            /** @example 14:30:00 */
             timeFrom?: string;
-            /** @example 14:30:00 */
             timeTo?: string;
             /** Format: date-time */
             updatedAt?: string;
@@ -55279,7 +55477,7 @@ export interface components {
             description?: string;
             paymentMethod?: string;
             pricePerMonth: number;
-            title?: string;
+            title: string;
         };
         ApiResponseSubleaseResponse: {
             data?: components["schemas"]["SubleaseResponse"];
@@ -55308,7 +55506,7 @@ export interface components {
             floor?: string;
             notes?: string;
             pricePerMonth?: number;
-            spaceNumber?: string;
+            spaceNumber: string;
             spaceType: string;
             spaceTypeLabel?: string;
         };
@@ -55427,7 +55625,7 @@ export interface components {
             orders: components["schemas"]["FieldOrder"][];
         };
         CreateTemplateRequest: {
-            name?: string;
+            name: string;
             templateJson: string;
         };
         UpdateNotificationPreferenceRequest: {
@@ -55524,7 +55722,7 @@ export interface components {
         UpdateLineBotConfigRequest: {
             botUserId?: string;
             channelAccessToken?: string;
-            channelId?: string;
+            channelId: string;
             channelSecret?: string;
             notificationEnabled?: boolean;
         };
@@ -55647,9 +55845,7 @@ export interface components {
             autoApprove?: boolean;
             /** Format: int32 */
             capacity: number;
-            /** @example 14:30:00 */
             checkInTime?: string;
-            /** @example 14:30:00 */
             checkOutTime?: string;
             /** Format: int32 */
             cleaningBufferMinutes?: number;
@@ -55662,7 +55858,7 @@ export interface components {
             imageUrls?: string[];
             isActive?: boolean;
             locationDetail?: string;
-            name?: string;
+            name: string;
             ratePerNight?: number;
             ratePerSlot?: number;
         };
@@ -55673,9 +55869,7 @@ export interface components {
             autoApprove?: boolean;
             /** Format: int32 */
             capacity?: number;
-            /** @example 14:30:00 */
             checkInTime?: string;
-            /** @example 14:30:00 */
             checkOutTime?: string;
             /** Format: int32 */
             cleaningBufferMinutes?: number;
@@ -55705,9 +55899,7 @@ export interface components {
         };
         UpdateUsageRuleRequest: {
             availableDaysOfWeek?: number[];
-            /** @example 14:30:00 */
             availableTimeFrom?: string;
-            /** @example 14:30:00 */
             availableTimeTo?: string;
             blackoutDates?: string[];
             /** Format: int32 */
@@ -55731,9 +55923,7 @@ export interface components {
         };
         UsageRuleResponse: {
             availableDaysOfWeek?: string;
-            /** @example 14:30:00 */
             availableTimeFrom?: string;
-            /** @example 14:30:00 */
             availableTimeTo?: string;
             blackoutDates?: string;
             /** Format: int32 */
@@ -55763,13 +55953,11 @@ export interface components {
         TimeRateEntry: {
             dayType: string;
             ratePerSlot: number;
-            /** @example 14:30:00 */
             timeFrom: string;
-            /** @example 14:30:00 */
             timeTo: string;
         };
         UpdateTimeRatesRequest: {
-            rates?: components["schemas"]["TimeRateEntry"][];
+            rates: components["schemas"]["TimeRateEntry"][];
         };
         ApiResponseListTimeRateResponse: {
             data?: components["schemas"]["TimeRateResponse"][];
@@ -55781,9 +55969,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             ratePerSlot?: number;
-            /** @example 14:30:00 */
             timeFrom?: string;
-            /** @example 14:30:00 */
             timeTo?: string;
         };
         UpdateEquipmentRequest: {
@@ -55791,7 +55977,7 @@ export interface components {
             /** Format: int32 */
             displayOrder?: number;
             isAvailable?: boolean;
-            name?: string;
+            name: string;
             pricePerUse?: number;
             /** Format: int32 */
             totalQuantity?: number;
@@ -55844,7 +56030,7 @@ export interface components {
         };
         EventRsvpRequest: {
             comment?: string;
-            response?: string;
+            response: string;
         };
         ApiResponseEventRsvpResponseDto: {
             data?: components["schemas"]["EventRsvpResponseDto"];
@@ -55870,7 +56056,7 @@ export interface components {
             category?: string;
             description?: string;
             isConsumable?: boolean;
-            name?: string;
+            name: string;
             /** Format: date */
             purchaseDate?: string;
             purchasePrice?: number;
@@ -55978,7 +56164,7 @@ export interface components {
             floor?: number;
             layout?: string;
             notes?: string;
-            unitNumber?: string;
+            unitNumber: string;
             unitType?: string;
         };
         ApiResponseDwellingUnitResponse: {
@@ -56007,10 +56193,10 @@ export interface components {
             updatedAt?: string;
         };
         DutyRotationRequest: {
-            dutyName?: string;
+            dutyName: string;
             icon?: string;
             isEnabled?: boolean;
-            memberOrder?: number[];
+            memberOrder: number[];
             rotationType?: string;
             /** Format: date */
             startDate: string;
@@ -56036,13 +56222,13 @@ export interface components {
             todayAssignee?: number;
         };
         UpdateDirectMailRequest: {
-            bodyHtml?: string;
-            bodyMarkdown?: string;
+            bodyHtml: string;
+            bodyMarkdown: string;
             /** Format: int32 */
             estimatedRecipients?: number;
             recipientFilter?: string;
-            recipientType?: string;
-            subject?: string;
+            recipientType: string;
+            subject: string;
         };
         ApiResponseDirectMailResponse: {
             data?: components["schemas"]["DirectMailResponse"];
@@ -56082,9 +56268,9 @@ export interface components {
             updatedAt?: string;
         };
         UpdateDirectMailTemplateRequest: {
-            bodyMarkdown?: string;
-            name?: string;
-            subject?: string;
+            bodyMarkdown: string;
+            name: string;
+            subject: string;
         };
         ApiResponseDirectMailTemplateResponse: {
             data?: components["schemas"]["DirectMailTemplateResponse"];
@@ -56106,7 +56292,7 @@ export interface components {
             updatedAt?: string;
         };
         CreateCouponRequest: {
-            couponType?: string;
+            couponType: string;
             description?: string;
             discountValue?: number;
             /** Format: int32 */
@@ -56114,7 +56300,7 @@ export interface components {
             /** Format: int32 */
             maxUsesPerUser?: number;
             minPurchaseAmount?: number;
-            title?: string;
+            title: string;
             /** Format: date-time */
             validFrom: string;
             /** Format: date-time */
@@ -56153,8 +56339,8 @@ export interface components {
             validUntil?: string;
         };
         ConfirmableRecipientGroupCreateRequest: {
-            name?: string;
-            targets?: components["schemas"]["ConfirmableTargetSpec"][];
+            name: string;
+            targets: components["schemas"]["ConfirmableTargetSpec"][];
         };
         ConfirmableTargetSpec: {
             /** Format: int64 */
@@ -56222,8 +56408,8 @@ export interface components {
             defaultPriority?: "NORMAL" | "HIGH" | "URGENT";
             /** Format: uuid */
             defaultRecipientGroupId?: string;
-            name?: string;
-            title?: string;
+            name: string;
+            title: string;
         };
         ApiResponseConfirmableNotificationTemplateResponse: {
             data?: components["schemas"]["ConfirmableNotificationTemplateResponse"];
@@ -56271,7 +56457,7 @@ export interface components {
         UpdateCheckinLocationRequest: {
             autoCompleteReservation: boolean;
             isActive: boolean;
-            name?: string;
+            name: string;
         };
         ApiResponseCheckinLocationResponse: {
             data?: components["schemas"]["CheckinLocationResponse"];
@@ -56382,7 +56568,7 @@ export interface components {
             content: string;
             /** Format: int64 */
             electronicSealId?: number;
-            formType?: string;
+            formType: string;
             isInitial?: boolean;
         };
         ApiResponseIntakeFormResponse: {
@@ -56406,8 +56592,8 @@ export interface components {
             updatedAt?: string;
         };
         ChartBodyMarkRequest: {
-            bodyPart?: string;
-            markType?: string;
+            bodyPart: string;
+            markType: string;
             note?: string;
             /** Format: int32 */
             severity: number;
@@ -56429,7 +56615,7 @@ export interface components {
         };
         SectionSettingRequest: {
             isEnabled: boolean;
-            sectionType?: string;
+            sectionType: string;
         };
         UpdateSectionSettingsRequest: {
             sections: components["schemas"]["SectionSettingRequest"][];
@@ -56447,7 +56633,7 @@ export interface components {
             defaultCustomFields?: string;
             /** Format: int32 */
             sortOrder?: number;
-            templateName?: string;
+            templateName: string;
             treatmentNote?: string;
         };
         ApiResponseRecordTemplateResponse: {
@@ -56469,8 +56655,8 @@ export interface components {
             updatedAt?: string;
         };
         UpdateCustomFieldRequest: {
-            fieldName?: string;
-            fieldType?: string;
+            fieldName: string;
+            fieldType: string;
             options?: string;
             /** Format: int32 */
             sortOrder?: number;
@@ -56495,7 +56681,7 @@ export interface components {
             patchTestResult?: string;
             /** Format: int32 */
             processingTimeMinutes?: number;
-            productName?: string;
+            productName: string;
             ratio?: string;
             /** Format: int32 */
             sortOrder?: number;
@@ -56561,9 +56747,9 @@ export interface components {
              * @description 契約時バンド番号スナップショット
              * @example 2
              */
-            bandNoSnapshot?: number;
+            bandNoSnapshot?: number | null;
             /** @description 決済フロー時の Stripe Checkout URL（無償フロー・解約時は null） */
-            checkoutUrl?: string;
+            checkoutUrl?: string | null;
             /** @description 契約 ID（UUID） */
             contractId?: string;
             /**
@@ -56580,12 +56766,12 @@ export interface components {
              * Format: date-time
              * @description 現サイクル終了（有償解約の利用可能期限・ISO-8601）
              */
-            currentPeriodEnd?: string;
+            currentPeriodEnd?: string | null;
             /**
              * @description 機能キー（PLAN 時 null）
              * @example ads.hide
              */
-            featureKey?: string;
+            featureKey?: string | null;
             /** @description この契約で発行された機能キー集合 */
             grantedFeatureKeys?: string[];
             /**
@@ -56593,17 +56779,17 @@ export interface components {
              * @description 契約時アクティブ人数スナップショット（USER 時 null）
              * @example 34
              */
-            memberCountSnapshot?: number;
+            memberCountSnapshot?: number | null;
             /**
              * @description プランキー（ADDON 時 null）
              * @example FULL
              */
-            planKey?: string;
+            planKey?: string | null;
             /**
              * Format: int32
              * @description 契約時単価スナップショット（ベータ中 null＝無償）
              */
-            priceJpySnapshot?: number;
+            priceJpySnapshot?: number | null;
             /**
              * Format: int64
              * @description スコープ ID
@@ -56668,7 +56854,7 @@ export interface components {
         AnniversaryRequest: {
             /** Format: date */
             date: string;
-            name?: string;
+            name: string;
             /** Format: int32 */
             notifyDaysBefore?: number;
             repeatAnnually?: boolean;
@@ -56697,8 +56883,8 @@ export interface components {
             endsAt: string;
             /** Format: int32 */
             frequencyCapOverride?: number;
-            name?: string;
-            scheduledTimezone?: string;
+            name: string;
+            scheduledTimezone: string;
             /** Format: date-time */
             startsAt: string;
             /** Format: int64 */
@@ -56719,7 +56905,7 @@ export interface components {
             /** @enum {string} */
             segmentType?: "AGE_RANGE" | "GENDER" | "REGION_PREFECTURE" | "REGION_CITY" | "INTEREST_TAG" | "ORG_TYPE" | "LOCALE" | "DEVICE";
             segmentValue?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
         };
         CampaignChannelResponse: {
@@ -56774,13 +56960,13 @@ export interface components {
         CampaignChannelRequest: {
             /** Format: int64 */
             bannerCreativeId?: number;
-            bodyMarkdown?: string;
+            bodyMarkdown: string;
             /** @enum {string} */
             channelType: "ANNOUNCEMENT" | "EMAIL" | "PUSH" | "BANNER";
             ctaLabel?: string;
             ctaUrl?: string;
             imageUrl?: string;
-            locale?: string;
+            locale: string;
             subject?: string;
         };
         ApiResponseCampaignChannelResponse: {
@@ -56790,7 +56976,7 @@ export interface components {
             dailyBudget: number;
             /** Format: date */
             endDate?: string;
-            name?: string;
+            name: string;
             /** @enum {string} */
             pricingModel: "CPM" | "CPC";
             /** Format: int64 */
@@ -56876,7 +57062,7 @@ export interface components {
             autoApprove?: boolean;
         };
         RenameSlugRequest: {
-            newSlug?: string;
+            newSlug: string;
         };
         ApiResponseTeamResponse: {
             data?: components["schemas"]["TeamResponse"];
@@ -56916,8 +57102,7 @@ export interface components {
             /** @description チームのIANAタイムゾーン */
             timezone?: string;
             visibility?: components["schemas"]["TeamVisibilityDto"];
-            /** @description 公開範囲をメンバー限定へ変えた PATCH の応答でだけ入る後始末の実数（それ以外は null） */
-            visibilityTransition?: components["schemas"]["TeamVisibilityTransitionDto"];
+            visibilityTransition?: components["schemas"]["TeamVisibilityTransitionDto"] | null;
         };
         TeamSocialDto: {
             /** Format: int64 */
@@ -56993,7 +57178,7 @@ export interface components {
         UpdateFolderRequest: {
             color?: string;
             description?: string;
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
         };
@@ -57094,10 +57279,10 @@ export interface components {
             allowSelfEdit?: boolean;
             coverImageS3Key?: string;
             description?: string;
-            slug?: string;
+            slug: string;
             /** Format: int32 */
             sortOrder?: number;
-            title?: string;
+            title: string;
             visibility?: string;
         };
         ApiResponseTeamPageResponse: {
@@ -57155,7 +57340,7 @@ export interface components {
         UpdateMemberProfileRequest: {
             bio?: string;
             customFieldValues?: string;
-            displayName?: string;
+            displayName: string;
             isVisible?: boolean;
             memberNumber?: string;
             photoS3Key?: string;
@@ -57169,7 +57354,7 @@ export interface components {
         VillageCategoryRequest: {
             /** Format: int32 */
             displayOrder?: number;
-            name?: string;
+            name: string;
             parentId?: string;
         };
         ApiResponseVillageCategoryResponse: {
@@ -57202,7 +57387,7 @@ export interface components {
             includedBytes?: number;
             isDefault?: boolean;
             /** Format: int64 */
-            maxBytes?: number;
+            maxBytes?: number | null;
             name?: string;
             /** @enum {string} */
             scopeLevel?: "ORGANIZATION" | "TEAM" | "PERSONAL";
@@ -57267,6 +57452,7 @@ export interface components {
             reasonCode?: string;
             version?: string;
         };
+        JsonNode: unknown;
         ApiResponseRanchOperationalControlsResponse: {
             data?: components["schemas"]["RanchOperationalControlsResponse"];
         };
@@ -57282,10 +57468,10 @@ export interface components {
         NavFeatureUpdateRequest: {
             enabled: boolean;
             fixed: boolean;
-            icon?: string;
-            labelKey?: string;
+            icon: string;
+            labelKey: string;
             mobileVisible: boolean;
-            path?: string;
+            path: string;
             /** Format: int32 */
             sortOrder: number;
             subscriptionRequired: boolean;
@@ -57310,12 +57496,12 @@ export interface components {
             updatedAt?: string;
         };
         UpdateModerationTemplateRequest: {
-            actionType?: string;
+            actionType: string;
             isDefault?: boolean;
             language?: string;
-            name?: string;
+            name: string;
             reason?: string;
-            templateText?: string;
+            templateText: string;
         };
         ApiResponseModerationTemplateResponse: {
             data?: components["schemas"]["ModerationTemplateResponse"];
@@ -57337,7 +57523,7 @@ export interface components {
             updatedAt?: string;
         };
         UpdateSettingRequest: {
-            settingValue?: string;
+            settingValue: string;
         };
         ApiResponseModerationSettingsResponse: {
             data?: components["schemas"]["ModerationSettingsResponse"];
@@ -57360,7 +57546,7 @@ export interface components {
             mode?: string;
             /** Format: date-time */
             startsAt: string;
-            title?: string;
+            title: string;
         };
         ApiResponseMaintenanceScheduleResponse: {
             data?: components["schemas"]["MaintenanceScheduleResponse"];
@@ -57403,8 +57589,8 @@ export interface components {
         IncidentBannerRequest: {
             /** Format: date-time */
             endsAt?: string;
-            level?: string;
-            message?: string;
+            level: string;
+            message: string;
             originalLanguage?: string;
             pagePattern?: string;
             /** Format: date-time */
@@ -57437,12 +57623,12 @@ export interface components {
         };
         FeePolicyUpsertRequest: {
             description?: string;
-            displayName?: string;
+            displayName: string;
             enabled?: boolean;
             /** Format: int64 */
             flatFeeMinor: number;
             percentRate: number;
-            policyKey?: string;
+            policyKey: string;
         };
         ApiResponseFeePolicyResponse: {
             data?: components["schemas"]["FeePolicyResponse"];
@@ -57482,6 +57668,57 @@ export interface components {
             /** Format: int64 */
             updatedBy?: number;
         };
+        DiscountCampaignDraftRequest: {
+            /** Format: int32 */
+            discountBps: number;
+            /** @enum {string} */
+            duration: "FIRST_INVOICE" | "MONTHS";
+            /** Format: date-time */
+            endsAt: string;
+            /** Format: int64 */
+            expectedVersion?: number;
+            /** Format: int32 */
+            months?: number;
+            name: string;
+            products: components["schemas"]["DiscountCampaignProduct"][];
+            scopeKinds: ("USER" | "TEAM" | "ORG")[];
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: int32 */
+            usageLimit?: number;
+        };
+        DiscountCampaignProduct: {
+            productKey: string;
+            /** @enum {string} */
+            productKind: "PLAN" | "ADDON";
+        };
+        ApiResponseDiscountCampaignResponse: {
+            data?: components["schemas"]["DiscountCampaignResponse"];
+        };
+        DiscountCampaignResponse: {
+            /** Format: int32 */
+            discountBps?: number;
+            /** @enum {string} */
+            duration?: "FIRST_INVOICE" | "MONTHS";
+            /** Format: date-time */
+            endsAt?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: int32 */
+            months?: number;
+            name?: string;
+            products?: components["schemas"]["DiscountCampaignProduct"][];
+            /** Format: int32 */
+            revision?: number;
+            scopeKinds?: ("USER" | "TEAM" | "ORG")[];
+            /** Format: date-time */
+            startsAt?: string;
+            status?: string;
+            /** Format: int32 */
+            usageLimit?: number;
+            /** Format: int64 */
+            version?: number;
+        };
         BillingTaxCodeUpdateRequest: {
             displayName?: string;
             enabled?: boolean;
@@ -57513,7 +57750,7 @@ export interface components {
              * Format: int32
              * @example 2000
              */
-            baseMonthlyPriceJpy?: number;
+            baseMonthlyPriceJpy?: number | null;
             /** @example billing.plans.full.description */
             descriptionKey: string;
             /** @example billing.plans.full.name */
@@ -57536,7 +57773,7 @@ export interface components {
              * @description 基準月額（円）。未定は null
              * @example 2000
              */
-            baseMonthlyPriceJpy?: number;
+            baseMonthlyPriceJpy?: number | null;
             /** @description 説明 i18n キー */
             descriptionKey?: string;
             /** @description 表示名 i18n キー */
@@ -57569,7 +57806,7 @@ export interface components {
              * Format: int32
              * @example 20
              */
-            maxMembers?: number;
+            maxMembers?: number | null;
             /**
              * Format: int32
              * @example 1
@@ -57579,7 +57816,7 @@ export interface components {
              * Format: int32
              * @example 3000
              */
-            monthlyPriceJpy?: number;
+            monthlyPriceJpy?: number | null;
             /** @example TEAM */
             scopeKind: string;
         };
@@ -57605,7 +57842,7 @@ export interface components {
              * Format: int32
              * @example 300
              */
-            addonPriceJpy?: number;
+            addonPriceJpy?: number | null;
             /** @example INTERNAL */
             category: string;
             descriptionKey: string;
@@ -57635,7 +57872,7 @@ export interface components {
              * @description アドオン月額（円）。未定は null
              * @example 300
              */
-            addonPriceJpy?: number;
+            addonPriceJpy?: number | null;
             /**
              * @description 区分（INTERNAL / REVENUE）
              * @example REVENUE
@@ -57699,17 +57936,17 @@ export interface components {
              * Format: int32
              * @example 14
              */
-            minActiveDays?: number;
+            minActiveDays?: number | null;
             /**
              * Format: int32
              * @example 5
              */
-            minActiveMembers?: number;
+            minActiveMembers?: number | null;
             /**
              * Format: int32
              * @example 30
              */
-            minMembershipTenureDays?: number;
+            minMembershipTenureDays?: number | null;
         };
         ApiResponseBetaPerkCriteriaResponse: {
             data?: components["schemas"]["BetaPerkCriteriaResponse"];
@@ -57743,28 +57980,28 @@ export interface components {
              * @description アクティブ日数の下限（null=評価しない）
              * @example 14
              */
-            minActiveDays?: number;
+            minActiveDays?: number | null;
             /**
              * Format: int32
              * @description アクティブ人数の下限（TEAM_ORG のみ・null=評価しない）
              * @example 5
              */
-            minActiveMembers?: number;
+            minActiveMembers?: number | null;
             /**
              * Format: int32
              * @description 所属経過日数の下限（null=評価しない）
              * @example 30
              */
-            minMembershipTenureDays?: number;
+            minMembershipTenureDays?: number | null;
         };
         UpdateAnnouncementRequest: {
-            body?: string;
+            body: string;
             /** Format: date-time */
             expiresAt?: string;
             isPinned?: boolean;
             priority?: string;
             targetScope?: string;
-            title?: string;
+            title: string;
         };
         AnnouncementResponse: {
             body?: string;
@@ -57840,9 +58077,9 @@ export interface components {
             description?: string;
             /** Format: int32 */
             displayPriority: number;
-            placement?: string;
-            provider?: string;
-            tagId?: string;
+            placement: string;
+            provider: string;
+            tagId: string;
             targetLocale?: string;
             targetPrefecture?: string;
             targetTemplate?: string;
@@ -57886,7 +58123,7 @@ export interface components {
             fieldsJson: string;
             icon?: string;
             isParticipantRequired?: boolean;
-            name?: string;
+            name: string;
         };
         ApiResponsePresetResponse: {
             data?: components["schemas"]["PresetResponse"];
@@ -57933,7 +58170,7 @@ export interface components {
             slotType?: "ANNOUNCEMENT" | "SCHEDULE" | "ACTIVITY_HIGHLIGHT" | "RANKING" | "FREE_TEXT" | "FREE_IMAGE" | "WEATHER" | "CLOCK";
         };
         ApiResponseVoid: {
-            data?: Record<string, never>;
+            data?: unknown;
         };
         UpdateSignageScreenRequest: {
             /** Format: int32 */
@@ -58002,15 +58239,13 @@ export interface components {
         AvailabilityDefaultRequest: {
             /** Format: int32 */
             dayOfWeek: number;
-            /** @example 14:30:00 */
             endTime: string;
             note?: string;
             preference: string;
-            /** @example 14:30:00 */
             startTime: string;
         };
         BulkAvailabilityDefaultRequest: {
-            availabilities?: components["schemas"]["AvailabilityDefaultRequest"][];
+            availabilities: components["schemas"]["AvailabilityDefaultRequest"][];
         };
         ApiResponseListAvailabilityDefaultResponse: {
             data?: components["schemas"]["AvailabilityDefaultResponse"][];
@@ -58018,13 +58253,11 @@ export interface components {
         AvailabilityDefaultResponse: {
             /** Format: int32 */
             dayOfWeek?: number;
-            /** @example 14:30:00 */
             endTime?: string;
             /** Format: int64 */
             id?: number;
             note?: string;
             preference?: string;
-            /** @example 14:30:00 */
             startTime?: string;
             /** Format: int64 */
             teamId?: number;
@@ -58143,7 +58376,7 @@ export interface components {
         CareerSaveDto: {
             achievements?: string;
             businessSummary?: string;
-            companyName?: string;
+            companyName: string;
             department?: string;
             /** Format: int32 */
             displayOrder?: number;
@@ -58163,7 +58396,7 @@ export interface components {
             jobDescription?: string;
         };
         EducationSaveDto: {
-            description?: string;
+            description: string;
             /** Format: int32 */
             displayOrder?: number;
             /** Format: int32 */
@@ -58180,7 +58413,7 @@ export interface components {
             /** Format: int32 */
             displayOrder?: number;
             id?: string;
-            name?: string;
+            name: string;
             note?: string;
         };
         ResumeFullSaveRequest: {
@@ -58190,6 +58423,7 @@ export interface components {
             commuteMinutes?: number;
             contactAddress?: string;
             contactAddressKana?: string;
+            /** Format: email */
             contactEmail?: string;
             contactPhone?: string;
             currentAddress?: string;
@@ -58206,7 +58440,7 @@ export interface components {
             skills?: components["schemas"]["SkillSaveDto"][];
             skillsSummary?: string;
             spouseSupport?: boolean;
-            title?: string;
+            title: string;
             /** Format: int64 */
             version?: number;
         };
@@ -58216,7 +58450,7 @@ export interface components {
             displayOrder?: number;
             id?: string;
             level?: string;
-            skillName?: string;
+            skillName: string;
         };
         ApiResponseResumeDetailResponse: {
             data?: components["schemas"]["ResumeDetailResponse"];
@@ -58302,7 +58536,7 @@ export interface components {
             skillName?: string;
         };
         SetDistributionTargetsRequest: {
-            targetTypes?: ("MEMBERS" | "SUPPORTERS" | "FOLLOWERS" | "PUBLIC_FEED")[];
+            targetTypes: ("MEMBERS" | "SUPPORTERS" | "FOLLOWERS" | "PUBLIC_FEED")[];
         };
         ApiResponseListRecruitmentDistributionTargetResponse: {
             data?: components["schemas"]["RecruitmentDistributionTargetResponse"][];
@@ -58381,11 +58615,8 @@ export interface components {
             defaultOffset2Days?: number;
             /** Format: int32 */
             defaultOffset3Days?: number;
-            /** @example 14:30:00 */
             defaultTime1?: string;
-            /** @example 14:30:00 */
             defaultTime2?: string;
-            /** @example 14:30:00 */
             defaultTime3?: string;
             reminderEnabled?: boolean;
             /** Format: date-time */
@@ -58403,7 +58634,7 @@ export interface components {
             quorumType?: string;
             remindBeforeHours?: string;
             resolutionMode?: string;
-            title?: string;
+            title: string;
             /** Format: int64 */
             version: number;
             /** Format: date-time */
@@ -58486,7 +58717,7 @@ export interface components {
             votingStartAt?: string;
         };
         CastVoteRequest: {
-            votes?: components["schemas"]["VoteItem"][];
+            votes: components["schemas"]["VoteItem"][];
         };
         VoteItem: {
             /** Format: int64 */
@@ -58507,7 +58738,7 @@ export interface components {
         MotionRequest: {
             description?: string;
             requiredApproval?: string;
-            title?: string;
+            title: string;
         };
         ApiResponseMotionResponse: {
             data?: components["schemas"]["MotionResponse"];
@@ -58689,7 +58920,7 @@ export interface components {
             subtabKey: string;
         };
         UpdateMemberSubtabVisibilityRequest: {
-            subtabs?: components["schemas"]["SubtabVisibilityUpdateItem"][];
+            subtabs: components["schemas"]["SubtabVisibilityUpdateItem"][];
         };
         ApiResponseMemberSubtabVisibilityResponse: {
             data?: components["schemas"]["MemberSubtabVisibilityResponse"];
@@ -58716,7 +58947,7 @@ export interface components {
             subtabs?: components["schemas"]["MemberSubtabVisibilityItemDto"][];
         };
         DisclosureCustomTemplateRequest: {
-            code?: string;
+            code: string;
             /** Format: date */
             effectiveFrom?: string;
             /** Format: date */
@@ -58724,14 +58955,13 @@ export interface components {
             excelTemplateKey?: string;
             formSchema: components["schemas"]["JsonNode"];
             isActive?: boolean;
-            name?: string;
+            name: string;
             pdfTemplatePath?: string;
             prefectureCode?: string;
-            version?: string;
+            version: string;
             /** Format: int64 */
             versionLock?: number;
         };
-        JsonNode: Record<string, never>;
         ApiResponseDisclosureFormTemplateResponse: {
             data?: components["schemas"]["DisclosureFormTemplateResponse"];
         };
@@ -58770,7 +59000,7 @@ export interface components {
             targetDwellingUnitId?: number;
             /** Format: int64 */
             templateId?: number;
-            title?: string;
+            title: string;
             /** Format: int64 */
             version?: number;
         };
@@ -58859,23 +59089,20 @@ export interface components {
             userId?: number;
         };
         BulkPeriodTemplateRequest: {
-            periods?: components["schemas"]["PeriodTemplateRequest"][];
+            periods: components["schemas"]["PeriodTemplateRequest"][];
         };
         PeriodTemplateRequest: {
-            /** @example 14:30:00 */
             endTime: string;
             isBreak: boolean;
             label?: string;
             /** Format: int32 */
             periodNumber: number;
-            /** @example 14:30:00 */
             startTime: string;
         };
         ApiResponseListPeriodTemplateResponse: {
             data?: components["schemas"]["PeriodTemplateResponse"][];
         };
         PeriodTemplateResponse: {
-            /** @example 14:30:00 */
             endTime?: string;
             /** Format: int64 */
             id?: number;
@@ -58883,7 +59110,6 @@ export interface components {
             label?: string;
             /** Format: int32 */
             periodNumber?: number;
-            /** @example 14:30:00 */
             startTime?: string;
         };
         TemplateMemberItem: {
@@ -58898,7 +59124,7 @@ export interface components {
         UpdateEntryTemplateRequest: {
             description?: string;
             members: components["schemas"]["TemplateMemberItem"][];
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
         };
@@ -58928,7 +59154,7 @@ export interface components {
         };
         MonitoringCommitteeVisitUpdateRequest: {
             considerationMemo?: string;
-            contactResult?: string;
+            contactResult: string;
             /** Format: date */
             nextVisitRecommendedAt?: string;
         };
@@ -58968,7 +59194,7 @@ export interface components {
             dwellingUnitId: number;
             emergencyContactVerified?: boolean;
             note?: string;
-            residenceState?: string;
+            residenceState: string;
             /** Format: int64 */
             residentRegistryId: number;
         };
@@ -59131,7 +59357,7 @@ export interface components {
             pointsScaled: number;
         };
         MatchRecordScoredComponentRequest: {
-            components?: components["schemas"]["MatchRecordScoredComponentLine"][];
+            components: components["schemas"]["MatchRecordScoredComponentLine"][];
         };
         MatchRecordScoreEntryLine: {
             /**
@@ -59159,7 +59385,7 @@ export interface components {
             totalScaled: number;
         };
         MatchRecordScoreEntryRequest: {
-            entries?: components["schemas"]["MatchRecordScoreEntryLine"][];
+            entries: components["schemas"]["MatchRecordScoreEntryLine"][];
         };
         ApiResponseListMatchRecordScoreEntryResponse: {
             data?: components["schemas"]["MatchRecordScoreEntryResponse"][];
@@ -59208,7 +59434,7 @@ export interface components {
             sortOrder: number;
             /** @enum {string} */
             stepType: "MANUAL" | "URL" | "FORM" | "KNOWLEDGE_BASE" | "PROFILE_COMPLETION";
-            title?: string;
+            title: string;
         };
         UpdateOnboardingTemplateRequest: {
             /** Format: int32 */
@@ -59217,7 +59443,7 @@ export interface components {
             isAdminNotifiedOnComplete?: boolean;
             isOrderEnforced?: boolean;
             isTimelinePostedOnComplete?: boolean;
-            name?: string;
+            name: string;
             /** Format: int32 */
             reminderDaysBefore?: number;
             steps?: components["schemas"]["CreateStepRequest"][];
@@ -59266,7 +59492,7 @@ export interface components {
             title?: string;
         };
         TypePreferenceBulkUpdateRequest: {
-            preferences?: components["schemas"]["TypePreferenceEntry"][];
+            preferences: components["schemas"]["TypePreferenceEntry"][];
         };
         TypePreferenceEntry: {
             channelOverride: boolean;
@@ -59326,7 +59552,7 @@ export interface components {
         VillageNicknameUpdateRequest: {
             avatarR2Key?: string;
             bio?: string;
-            nickname?: string;
+            nickname: string;
         };
         ApiResponseVillageNicknameResponse: {
             data?: components["schemas"]["VillageNicknameResponse"];
@@ -59422,7 +59648,7 @@ export interface components {
             orderedIds: number[];
         };
         Location: {
-            countryCode?: string;
+            countryCode: string;
             prefectureCode?: string;
             regionName?: string;
         };
@@ -59431,7 +59657,7 @@ export interface components {
             endDate: string;
             isPublished: boolean;
             location: components["schemas"]["Location"];
-            planType?: string;
+            planType: string;
             /** Format: date */
             startDate: string;
             teamIds: number[];
@@ -59506,14 +59732,14 @@ export interface components {
         RecallSessionResponse: {
             answers?: components["schemas"]["RecallSessionAnswer"][];
             /** Format: date-time */
-            completedAt?: string;
+            completedAt?: string | null;
             /** Format: uuid */
             entryId?: string;
             /** Format: date-time */
-            expiresAt?: string;
+            expiresAt?: string | null;
             /** Format: uuid */
             id?: string;
-            original?: components["schemas"]["ReflectionEntryResponse"];
+            original?: components["schemas"]["ReflectionEntryResponse"] | null;
             prompts?: components["schemas"]["RecallSessionPrompt"][];
             /** Format: date */
             rewardWeek?: string;
@@ -59587,7 +59813,7 @@ export interface components {
             renderStyle: "PIXEL" | "PAINT_2D";
             /** Format: int32 */
             soundVolume: number;
-            version?: string;
+            version: string;
         };
         ApiResponseRanchSettings: {
             data?: components["schemas"]["RanchSettings"];
@@ -59607,7 +59833,7 @@ export interface components {
         RanchSlotRequest: {
             /** Format: uuid */
             inventoryId: string;
-            version?: string;
+            version: string;
         };
         ApiResponseRoomSlotSummary: {
             data?: components["schemas"]["RoomSlotSummary"];
@@ -59631,7 +59857,7 @@ export interface components {
             method: "HABITAT_RANDOM" | "BIRTH_STYLE" | "DIAGNOSIS";
             /** Format: uuid */
             resultId?: string;
-            version?: string;
+            version: string;
         };
         ApiResponseAssignmentResult: {
             data?: components["schemas"]["AssignmentResult"];
@@ -59658,7 +59884,7 @@ export interface components {
             color?: string;
             course_code?: string;
             credits?: number;
-            day_of_week?: string;
+            day_of_week: string;
             /** Format: int64 */
             linked_slot_id?: number;
             /** Format: int64 */
@@ -59669,7 +59895,7 @@ export interface components {
             /** Format: int32 */
             period_number: number;
             room_name?: string;
-            subject_name?: string;
+            subject_name: string;
             teacher_name?: string;
             week_pattern?: string;
         };
@@ -59702,20 +59928,17 @@ export interface components {
             periods: components["schemas"]["PersonalTimetablePeriodRequest"][];
         };
         PersonalTimetablePeriodRequest: {
-            /** @example 14:30:00 */
             end_time: string;
             is_break?: boolean;
-            label?: string;
+            label: string;
             /** Format: int32 */
             period_number: number;
-            /** @example 14:30:00 */
             start_time: string;
         };
         ApiResponseListPersonalTimetablePeriodResponse: {
             data?: components["schemas"]["PersonalTimetablePeriodResponse"][];
         };
         PersonalTimetablePeriodResponse: {
-            /** @example 14:30:00 */
             end_time?: string;
             /** Format: int64 */
             id?: number;
@@ -59723,7 +59946,6 @@ export interface components {
             label?: string;
             /** Format: int32 */
             period_number?: number;
-            /** @example 14:30:00 */
             start_time?: string;
         };
         UpdatePersonalTimetableSettingsRequest: {
@@ -59841,16 +60063,14 @@ export interface components {
             maxParticipants?: number;
             /** Format: int32 */
             minParticipants?: number;
-            prefectureCode?: string;
+            prefectureCode: string;
             /** Format: date */
             preferredDateFrom?: string;
             /** Format: date */
             preferredDateTo?: string;
-            /** @example 14:30:00 */
             preferredTimeFrom?: string;
-            /** @example 14:30:00 */
             preferredTimeTo?: string;
-            title?: string;
+            title: string;
             venueName?: string;
             visibility?: string;
         };
@@ -59894,9 +60114,7 @@ export interface components {
             preferredDateFrom?: string;
             /** Format: date */
             preferredDateTo?: string;
-            /** @example 14:30:00 */
             preferredTimeFrom?: string;
-            /** @example 14:30:00 */
             preferredTimeTo?: string;
         };
         RequestStatusDto: {
@@ -60058,7 +60276,7 @@ export interface components {
             description?: string;
             /** Format: date */
             eventDate?: string;
-            title?: string;
+            title: string;
             visibility?: string;
         };
         AlbumResponse: {
@@ -60090,7 +60308,7 @@ export interface components {
             data?: components["schemas"]["AlbumResponse"];
         };
         ReorderTimetableRequest: {
-            itemIds?: number[];
+            itemIds: number[];
         };
         ApiResponseListTimetableItemResponse: {
             data?: components["schemas"]["TimetableItemResponse"][];
@@ -60169,26 +60387,26 @@ export interface components {
         };
         EffortShareMapping: {
             sourceFieldKey?: string;
-            targetFieldKey?: string;
+            targetFieldKey: string;
             valueOverride?: string;
         };
         EffortShareRequest: {
             mappings: components["schemas"]["EffortShareMapping"][];
-            previewToken?: string;
+            previewToken: string;
             selectedFieldKeys: string[];
             /** Format: int64 */
             version: number;
         };
         UpdateWidgetSettingsRequest: {
             scopeId?: string;
-            scopeType?: string;
+            scopeType: string;
             widgets: components["schemas"]["WidgetSettingItem"][];
         };
         WidgetSettingItem: {
             isVisible: boolean;
             /** Format: int32 */
             sortOrder: number;
-            widgetKey?: string;
+            widgetKey: string;
         };
         ApiResponseListWidgetSettingResponse: {
             data?: components["schemas"]["WidgetSettingResponse"][];
@@ -60208,7 +60426,7 @@ export interface components {
         WidgetVisibilityUpdateItem: {
             /** @enum {string} */
             min_role: "PUBLIC" | "SUPPORTER" | "MEMBER";
-            widget_key?: string;
+            widget_key: string;
         };
         ApiResponseWidgetVisibilityResponse: {
             data?: components["schemas"]["WidgetVisibilityResponse"];
@@ -60236,7 +60454,7 @@ export interface components {
             widgets?: components["schemas"]["WidgetVisibilityItemDto"][];
         };
         ScopeTabOrderUpdateRequest: {
-            orders?: components["schemas"]["OrderItem"][];
+            orders: components["schemas"]["OrderItem"][];
             scopeType: string;
         };
         UpdateGroupRequest: {
@@ -60245,7 +60463,7 @@ export interface components {
             /** Format: int32 */
             height?: number;
             isCollapsed?: boolean;
-            name?: string;
+            name: string;
             /** Format: int32 */
             positionX?: number;
             /** Format: int32 */
@@ -60366,7 +60584,7 @@ export interface components {
         UpdateChatFolderRequest: {
             color?: string;
             icon?: string;
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
         };
@@ -60393,7 +60611,7 @@ export interface components {
         AssignFolderItemRequest: {
             /** Format: int64 */
             itemId: number;
-            itemType?: string;
+            itemType: string;
         };
         BulkAssignFolderItemsRequest: {
             items: components["schemas"]["AssignFolderItemRequest"][];
@@ -60415,7 +60633,7 @@ export interface components {
             month: number;
         };
         BulkAllocationRequest: {
-            allocations?: components["schemas"]["AllocationRequest"][];
+            allocations: components["schemas"]["AllocationRequest"][];
             /** Format: int64 */
             fiscalYearId: number;
         };
@@ -60450,7 +60668,7 @@ export interface components {
         };
         UpdateSeriesRequest: {
             description?: string;
-            name?: string;
+            name: string;
         };
         ApiResponseBlogSeriesResponse: {
             data?: components["schemas"]["BlogSeriesResponse"];
@@ -60489,14 +60707,14 @@ export interface components {
              * Format: uuid
              * @description 既存 FAQ の ID（新規は null）
              */
-            id?: string;
+            id?: string | null;
             /** @description 質問文（必須・最大255文字） */
             questionText?: string;
         };
         /** @description 固定質問の回答 1件 */
         FixedAnswer: {
             /** @description 回答本文（空はクリア） */
-            answer?: string;
+            answer?: string | null;
             /**
              * @description 固定質問キー（FixedFaqQuestion の name）
              * @example ACTIVITY
@@ -60511,9 +60729,9 @@ export interface components {
             fixedAnswers?: components["schemas"]["FixedAnswer"][];
         };
         PermissionGroupRequest: {
-            name?: string;
-            permissionIds?: number[];
-            targetRole?: string;
+            name: string;
+            permissionIds: number[];
+            targetRole: string;
         };
         ApiResponsePermissionGroupResponse: {
             data?: components["schemas"]["PermissionGroupResponse"];
@@ -60531,7 +60749,7 @@ export interface components {
         };
         MemberPermissionUpdateItem: {
             enabled: boolean;
-            name?: string;
+            name: string;
         };
         MemberPermissionUpdateRequest: {
             permissions: components["schemas"]["MemberPermissionUpdateItem"][];
@@ -60581,10 +60799,10 @@ export interface components {
             updatedAt?: string;
         };
         AgeGroupSettingsUpdateRequest: {
-            featuresEnabled?: Record<string, never>;
-            features_enabled?: Record<string, never>;
-            themeConfig?: Record<string, never>;
-            theme_config?: Record<string, never>;
+            featuresEnabled?: unknown;
+            features_enabled?: unknown;
+            themeConfig?: unknown;
+            theme_config?: unknown;
         };
         AgeGroupSettingsResponse: {
             ageGroup?: string;
@@ -60600,11 +60818,11 @@ export interface components {
             data?: components["schemas"]["AgeGroupSettingsResponse"];
         };
         UpdateActionTemplateRequest: {
-            actionType?: string;
+            actionType: string;
             isDefault?: boolean;
-            name?: string;
+            name: string;
             reason?: string;
-            templateText?: string;
+            templateText: string;
         };
         ActionTemplateResponse: {
             actionType?: string;
@@ -60652,19 +60870,17 @@ export interface components {
             activityDate: string;
             /** Format: date */
             activityEndDate?: string;
-            /** @example 14:30:00 */
             activityTimeEnd?: string;
-            /** @example 14:30:00 */
             activityTimeStart?: string;
             description?: string;
             fieldValues?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             fileIds?: number[];
             participantUserIds?: number[];
             /** Format: int64 */
             templateId?: number;
-            title?: string;
+            title: string;
             /** Format: int64 */
             version?: number;
             visibility?: string;
@@ -60672,9 +60888,7 @@ export interface components {
         ActivityRecordResponse: {
             /** Format: date */
             activityDate?: string;
-            /** @example 14:30:00 */
             activityTimeEnd?: string | null;
-            /** @example 14:30:00 */
             activityTimeStart?: string | null;
             attachments?: string | null;
             autoGeneratedFromSchedule: boolean;
@@ -60753,10 +60967,10 @@ export interface components {
             scopeId?: number;
             scopeType?: string;
         };
-        ApiResponseIncomingWebhookTokenResponse: {
-            data?: components["schemas"]["IncomingWebhookTokenResponse"];
+        ApiResponseIncomingWebhookCreatedResponse: {
+            data?: components["schemas"]["IncomingWebhookCreatedResponse"];
         };
-        IncomingWebhookTokenResponse: {
+        IncomingWebhookCreatedResponse: {
             /** Format: date-time */
             createdAt?: string;
             description?: string;
@@ -60768,8 +60982,11 @@ export interface components {
             scopeId?: number;
             scopeType?: string;
             token?: string;
+            webhookUrl?: string;
         };
         CreateWebhookEndpointRequest: {
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             name: string;
@@ -60786,6 +61003,8 @@ export interface components {
         WebhookEndpointCreatedResponse: {
             /** Format: date-time */
             createdAt?: string;
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             /** Format: int64 */
@@ -60799,6 +61018,18 @@ export interface components {
             /** Format: int32 */
             timeoutMs?: number;
             url?: string;
+        };
+        ApiResponseWebhookTestSendResponse: {
+            data?: components["schemas"]["WebhookTestSendResponse"];
+        };
+        WebhookTestSendResponse: {
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
+            /** @enum {string} */
+            failureReason?: "HTTP_STATUS" | "TIMEOUT" | "INVALID_URL" | "UNRESOLVED_HOST" | "BLOCKED_ADDRESS" | "TLS" | "CONNECTION" | "EXPIRED" | "ENDPOINT_STOPPED" | "NO_LONGER_DELIVERABLE";
+            /** Format: int32 */
+            statusCode?: number;
+            success?: boolean;
         };
         PropertyWorkDocumentRequest: {
             /** Format: int32 */
@@ -60818,7 +61049,7 @@ export interface components {
             fields?: components["schemas"]["TemplateFieldRequest"][];
             icon?: string;
             isSealRequired: boolean;
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
             steps: components["schemas"]["TemplateStepRequest"][];
@@ -60830,12 +61061,12 @@ export interface components {
             sourceType?: string;
             /** Format: int64 */
             templateId: number;
-            title?: string;
+            title: string;
         };
         CreateOptionRequest: {
             /** Format: int32 */
             displayOrder?: number;
-            optionText?: string;
+            optionText: string;
         };
         CreateQuestionRequest: {
             /** Format: int32 */
@@ -60844,7 +61075,7 @@ export interface components {
             /** Format: int32 */
             maxSelections?: number;
             options?: components["schemas"]["CreateOptionRequest"][];
-            questionText?: string;
+            questionText: string;
             /** @enum {string} */
             questionType: "SINGLE_CHOICE" | "MULTIPLE_CHOICE" | "FREE_TEXT" | "SCALE";
             /** Format: int32 */
@@ -60874,7 +61105,7 @@ export interface components {
             startsAt?: string;
             targetUserIds?: number[];
             teamBreakdownEnabled?: boolean;
-            title?: string;
+            title: string;
             /** @enum {string} */
             unrespondedVisibility?: "HIDDEN" | "CREATOR_AND_ADMIN" | "ALL_MEMBERS";
         };
@@ -61106,7 +61337,7 @@ export interface components {
             year?: number;
         };
         PublishAsAnnouncementRequest: {
-            announcementTitle?: string;
+            announcementTitle: string;
             proposedResolutionNo?: string;
             /** Format: int64 */
             version: number;
@@ -61157,7 +61388,7 @@ export interface components {
             bidDeadlineAt: string;
             /** Format: uuid */
             repairPlanItemId?: string;
-            title?: string;
+            title: string;
             visibilityToMember: string;
             /** Format: int64 */
             workPackageId?: number;
@@ -61212,16 +61443,16 @@ export interface components {
             breakdownJson?: string;
             /** Format: int64 */
             vendorId: number;
-            vendorNameSnapshot?: string;
+            vendorNameSnapshot: string;
         };
         ApiResponseQuoteCardDto: {
             data?: components["schemas"]["QuoteCardDto"];
         };
         MoveCardRequest: {
-            newStage?: string;
+            newStage: string;
         };
         CreateRepairPlanItemRequest: {
-            category?: string;
+            category: string;
             /** Format: int32 */
             cpiInflationBasisYear?: number;
             description?: string;
@@ -61237,7 +61468,7 @@ export interface components {
             tags?: string;
             /** Format: uuid */
             templateId?: string;
-            title?: string;
+            title: string;
         };
         ApiResponseRepairPlanItemDto: {
             data?: components["schemas"]["RepairPlanItemDto"];
@@ -61315,7 +61546,7 @@ export interface components {
             valid?: boolean;
         };
         CsvImportConfirmRequest: {
-            preview_key?: string;
+            preview_key: string;
         };
         ApiResponseCsvImportConfirmResponse: {
             data?: components["schemas"]["CsvImportConfirmResponse"];
@@ -61374,7 +61605,7 @@ export interface components {
             isSealOnPdf?: boolean;
             /** Format: int32 */
             maxSubmissionsPerUser?: number;
-            name?: string;
+            name: string;
             /** Format: int64 */
             presetId?: number;
             requiresApproval?: boolean;
@@ -61396,7 +61627,7 @@ export interface components {
         };
         FormRemindSpecificRequest: {
             message?: string;
-            userIds?: number[];
+            userIds: number[];
         };
         CreateFormSubmissionRequest: {
             submitImmediately?: boolean;
@@ -61405,9 +61636,9 @@ export interface components {
             values?: components["schemas"]["SubmissionValueRequest"][];
         };
         FormUploadUrlRequest: {
-            contentType?: string;
-            fieldKey?: string;
-            fileName?: string;
+            contentType: string;
+            fieldKey: string;
+            fileName: string;
             /** Format: int64 */
             fileSize?: number;
         };
@@ -61431,7 +61662,7 @@ export interface components {
             submissionId?: number;
         };
         CreateThreadRequest: {
-            body?: string;
+            body: string;
             /** Format: int64 */
             categoryId?: number;
             /** Format: int64 */
@@ -61445,10 +61676,10 @@ export interface components {
             /** Format: int64 */
             sourceId?: number;
             sourceType?: string;
-            title?: string;
+            title: string;
         };
         CreateReplyRequest: {
-            body?: string;
+            body: string;
             /** Format: int64 */
             parentId?: number;
         };
@@ -61462,18 +61693,18 @@ export interface components {
             description?: string;
             /** Format: int32 */
             displayOrder?: number;
-            name?: string;
+            name: string;
             postMinRole?: string;
         };
         CreateArchiveFolderRequest: {
             color?: string;
             icon?: string;
-            name?: string;
+            name: string;
             /** Format: uuid */
             parentFolderId?: string;
         };
         CreateUnflagRequest: {
-            reason?: string;
+            reason: string;
         };
         ApiResponseYabaiUnflagResponse: {
             data?: components["schemas"]["YabaiUnflagResponse"];
@@ -61496,7 +61727,7 @@ export interface components {
             userId?: number;
         };
         WorkflowAttachmentPresignRequest: {
-            contentType?: string;
+            contentType: string;
             /** Format: int64 */
             fileSize: number;
         };
@@ -61511,15 +61742,15 @@ export interface components {
         };
         ApprovalDecisionRequest: {
             comment?: string;
-            decision?: string;
+            decision: string;
             /** Format: int64 */
             sealId?: number;
         };
         WorkflowAttachmentRegisterRequest: {
-            fileKey?: string;
+            fileKey: string;
             /** Format: int64 */
             fileSize: number;
-            originalFilename?: string;
+            originalFilename: string;
         };
         ApiResponseWorkflowAttachmentResponse: {
             data?: components["schemas"]["WorkflowAttachmentResponse"];
@@ -61539,7 +61770,7 @@ export interface components {
             uploadedBy?: number;
         };
         CreateReReviewRequest: {
-            reason?: string;
+            reason: string;
             /** Format: int64 */
             reportId: number;
         };
@@ -61574,8 +61805,8 @@ export interface components {
         CreateVisibilityTemplateRequest: {
             description?: string;
             iconEmoji?: string;
-            name?: string;
-            rules?: components["schemas"]["RuleRequest"][];
+            name: string;
+            rules: components["schemas"]["RuleRequest"][];
         };
         EvaluateVisibilityRequest: {
             /** Format: int64 */
@@ -61599,8 +61830,8 @@ export interface components {
             guidelineMd?: string;
             /** @enum {string} */
             joinPolicy: "FREE" | "APPROVAL";
-            name?: string;
-            slug?: string;
+            name: string;
+            slug: string;
             /** @enum {string} */
             type: "OFFICIAL" | "COMMUNITY";
             /** @enum {string} */
@@ -61675,8 +61906,8 @@ export interface components {
         };
         ReportCreateRequest: {
             detail?: string;
-            reasonCode?: string;
-            targetRefId?: string;
+            reasonCode: string;
+            targetRefId: string;
             /** @enum {string} */
             targetType: "POST" | "MESSAGE" | "MEMBERSHIP" | "VILLAGE";
         };
@@ -61711,16 +61942,16 @@ export interface components {
             description?: string;
             /** Format: int32 */
             displayOrder?: number;
-            name?: string;
+            name: string;
         };
         NewsletterTagCreateRequest: {
             color?: string;
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
         };
         MonshoUploadUrlRequest: {
-            contentType?: string;
+            contentType: string;
             /** Format: int64 */
             fileSize?: number;
         };
@@ -61763,16 +61994,15 @@ export interface components {
         MeetupCandidateDateInput: {
             /** Format: date */
             date: string;
-            /** @example 14:30:00 */
             time?: string;
         };
         MeetupCreateRequest: {
-            candidateDates?: components["schemas"]["MeetupCandidateDateInput"][];
+            candidateDates: components["schemas"]["MeetupCandidateDateInput"][];
             /** Format: int32 */
             capacity?: number;
             description?: string;
             location?: string;
-            title?: string;
+            title: string;
         };
         ApiResponseMeetupResponse: {
             data?: components["schemas"]["MeetupResponse"];
@@ -61780,7 +62010,6 @@ export interface components {
         MeetupCandidateDateResponse: {
             /** Format: date */
             candidateDate?: string;
-            /** @example 14:30:00 */
             candidateTime?: string;
             /** Format: uuid */
             id?: string;
@@ -61795,7 +62024,6 @@ export interface components {
             capacity?: number;
             /** Format: date */
             confirmedDate?: string;
-            /** @example 14:30:00 */
             confirmedTime?: string;
             /** Format: date-time */
             createdAt?: string;
@@ -61819,7 +62047,7 @@ export interface components {
         MeetupTodoCreateRequest: {
             /** Format: int64 */
             assigneeUserId?: number;
-            title?: string;
+            title: string;
         };
         ApiResponseMeetupTodoResponse: {
             data?: components["schemas"]["MeetupTodoResponse"];
@@ -61845,7 +62073,7 @@ export interface components {
             candidateDateId: string;
         };
         MeetupCommentCreateRequest: {
-            body?: string;
+            body: string;
         };
         ApiResponseMeetupCommentResponse: {
             data?: components["schemas"]["MeetupCommentResponse"];
@@ -61865,7 +62093,6 @@ export interface components {
         MeetupCandidateDateAddRequest: {
             /** Format: date */
             candidateDate: string;
-            /** @example 14:30:00 */
             candidateTime?: string;
             /** Format: int32 */
             sortOrder?: number;
@@ -61882,15 +62109,13 @@ export interface components {
             description?: string;
             /** Format: date */
             matchDate?: string;
-            /** @example 14:30:00 */
             matchTimeEnd?: string;
-            /** @example 14:30:00 */
             matchTimeStart?: string;
             /** Format: int64 */
             postedByTeamId?: number;
             /** Format: int32 */
             requiredCount?: number;
-            title?: string;
+            title: string;
             venue?: string;
         };
         ApiResponseMatchRecruitResponse: {
@@ -61909,9 +62134,7 @@ export interface components {
             id?: string;
             /** Format: date */
             matchDate?: string;
-            /** @example 14:30:00 */
             matchTimeEnd?: string;
-            /** @example 14:30:00 */
             matchTimeStart?: string;
             postedByDisplayName?: string;
             /** Format: int64 */
@@ -62026,7 +62249,7 @@ export interface components {
             /** Format: date-time */
             startsAt: string;
             themeColorHex?: string;
-            title?: string;
+            title: string;
         };
         ApiResponseFestivalResponse: {
             data?: components["schemas"]["FestivalResponse"];
@@ -62159,7 +62382,7 @@ export interface components {
             eventEndDate?: string;
             iconEmoji?: string;
             isAnnualRecurring: boolean;
-            title?: string;
+            title: string;
         };
         ApiResponseCalendarEventResponse: {
             data?: components["schemas"]["CalendarEventResponse"];
@@ -62213,9 +62436,9 @@ export interface components {
             /** Format: date-time */
             guidelineAgreedAt: string;
             guidelineMd?: string;
-            name?: string;
-            purpose?: string;
-            slug?: string;
+            name: string;
+            purpose: string;
+            slug: string;
             /** @enum {string} */
             type: "OFFICIAL" | "COMMUNITY";
         };
@@ -62260,7 +62483,7 @@ export interface components {
             googlePlaceId?: string;
             latitude?: number;
             longitude?: number;
-            name?: string;
+            name: string;
             phoneNumber?: string;
             prefecture?: string;
             websiteUrl?: string;
@@ -62324,7 +62547,7 @@ export interface components {
             data?: components["schemas"]["ScopeDefaultResponse"];
         };
         CreateSealRequest: {
-            displayText?: string;
+            displayText: string;
             variant: string;
         };
         ApiResponseListSealResponse: {
@@ -62346,13 +62569,13 @@ export interface components {
         };
         CreateVehicleRequest: {
             nickname?: string;
-            plateNumber?: string;
+            plateNumber: string;
             vehicleType: string;
         };
         CreateTodoStatusLabelRequest: {
-            bucket?: string;
+            bucket: string;
             color?: string;
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
         };
@@ -62367,7 +62590,7 @@ export interface components {
             /** Format: date */
             dueDate?: string;
             emoji?: string;
-            title?: string;
+            title: string;
             visibility?: string;
         };
         CreateMilestoneRequest: {
@@ -62375,10 +62598,10 @@ export interface components {
             dueDate?: string;
             /** Format: int32 */
             sortOrder?: number;
-            title?: string;
+            title: string;
         };
         ProfileMediaUploadUrlRequest: {
-            contentType?: string;
+            contentType: string;
             /** Format: int64 */
             fileSize?: number;
         };
@@ -62411,14 +62634,14 @@ export interface components {
             teamName?: string;
         };
         PresenceGoingOutRequest: {
-            destination?: string;
+            destination: string;
             /** Format: date-time */
             expectedReturnAt?: string;
             message?: string;
         };
         LinkLineRequest: {
             displayName?: string;
-            lineUserId?: string;
+            lineUserId: string;
             pictureUrl?: string;
             statusMessage?: string;
         };
@@ -62442,12 +62665,12 @@ export interface components {
             backgroundStyle?: string;
             editPolicy?: string;
             isDefault?: boolean;
-            name?: string;
+            name: string;
         };
         CreateBlogPostRequest: {
             /** Format: date-time */
             archiveAt?: string;
-            body?: string;
+            body: string;
             coverImageUrl?: string;
             crossPostToTimeline?: boolean;
             excerpt?: string;
@@ -62465,7 +62688,7 @@ export interface components {
             socialProfileId?: number;
             tagIds?: number[];
             teamId?: string;
-            title?: string;
+            title: string;
             visibility?: string;
         };
         PublicationRequestApplyRequest: {
@@ -62517,7 +62740,7 @@ export interface components {
             downloadDisabled?: boolean;
             /** @enum {string} */
             minVisibleRole?: "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE";
-            name?: string;
+            name: string;
             /** Format: int64 */
             parentId?: number;
             scopeId?: string;
@@ -62576,7 +62799,6 @@ export interface components {
             description?: string;
             /** Format: date */
             dueDate?: string;
-            /** @example 14:30:00 */
             dueTime?: string;
             /** Format: int64 */
             linkedScheduleId?: number;
@@ -62592,7 +62814,7 @@ export interface components {
             sortOrder?: number;
             /** Format: date */
             startDate?: string;
-            title?: string;
+            title: string;
         };
         LinkScheduleRequest: {
             /** Format: int64 */
@@ -62666,7 +62888,7 @@ export interface components {
             teacherName?: string;
         };
         CreateAttachmentRequest: {
-            attachmentType?: string;
+            attachmentType: string;
             fileKey?: string;
             /** Format: int64 */
             fileSize?: number;
@@ -62699,12 +62921,12 @@ export interface components {
         CreatePollRequest: {
             /** Format: date-time */
             expiresAt?: string;
-            options?: string[];
-            question?: string;
+            options: string[];
+            question: string;
         };
         CreatePostRequest: {
             attachments?: components["schemas"]["CreateAttachmentRequest"][];
-            content?: string;
+            content: string;
             /** @enum {string} */
             deliveryScope?: "DIRECT" | "CHILDREN" | "DESCENDANTS";
             /** @enum {string} */
@@ -62853,8 +63075,7 @@ export interface components {
             audit?: components["schemas"]["PostAuditDto"];
             author?: components["schemas"]["PostAuthorDto"];
             content?: components["schemas"]["PostContentDto"];
-            /** @description 努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null */
-            effortShare?: components["schemas"]["EffortSharedRecord"];
+            effortShare?: components["schemas"]["EffortSharedRecord"] | null;
             /** Format: int64 */
             id?: number;
             /** @description 閲覧者がみたよ済みか */
@@ -62868,15 +63089,15 @@ export interface components {
             scope?: components["schemas"]["PostScopeDto"];
             /**
              * @description 投稿の由来。努力由来（頑張り記録のチーム共有）の投稿だけ PERSONAL_EFFORT_SHARE、通常の投稿は null
-             * @enum {string}
+             * @enum {string|null}
              */
-            sourceType?: "PERSONAL_EFFORT_SHARE";
+            sourceType?: "PERSONAL_EFFORT_SHARE" | null;
             stats?: components["schemas"]["PostStatsDto"];
             /**
              * @description システム自動投稿の種別（村行事の還流）。非nullなら村の行事案内名義のシステム投稿。通常投稿はnull。
-             * @enum {string}
+             * @enum {string|null}
              */
-            systemPostType?: "EVENT_CREATED" | "EVENT_UPCOMING" | "MEETUP_CONFIRMED" | "FESTIVAL_STARTED";
+            systemPostType?: "EVENT_CREATED" | "EVENT_UPCOMING" | "MEETUP_CONFIRMED" | "FESTIVAL_STARTED" | null;
             user?: components["schemas"]["PostUserDto"];
         };
         PostScopeDto: {
@@ -62961,7 +63182,7 @@ export interface components {
         MuteRequest: {
             /** Format: int64 */
             mutedId: number;
-            mutedType?: string;
+            mutedType: string;
         };
         ApiResponseMuteResponse: {
             data?: components["schemas"]["MuteResponse"];
@@ -62991,10 +63212,10 @@ export interface components {
             userId?: number;
         };
         VideoUploadUrlRequest: {
-            contentType?: string;
+            contentType: string;
             /** Format: int64 */
             scopeId?: number;
-            scopeType?: string;
+            scopeType: string;
         };
         ApiResponseVideoUploadUrlResponse: {
             data?: components["schemas"]["VideoUploadUrlResponse"];
@@ -63006,10 +63227,10 @@ export interface components {
             uploadUrl?: string;
         };
         ImageUploadUrlRequest: {
-            contentType?: string;
+            contentType: string;
             /** Format: int64 */
             scopeId?: number;
-            scopeType?: string;
+            scopeType: string;
         };
         ApiResponseImageUploadUrlResponse: {
             data?: components["schemas"]["ImageUploadUrlResponse"];
@@ -63078,14 +63299,14 @@ export interface components {
             presetName?: string;
             /** Format: int64 */
             scopeId: number;
-            scopeType?: string;
+            scopeType: string;
         };
         CreateTeamRequest: {
             city?: string;
             cityCode?: string;
             confirmDuplicate?: boolean;
             duplicateNameFingerprint?: string;
-            name?: string;
+            name: string;
             prefecture?: string;
             prefectureCode?: string;
             slug?: string;
@@ -63181,7 +63402,7 @@ export interface components {
             targetMode?: string;
             targetUserIds?: number[];
             teamBreakdownEnabled?: boolean;
-            title?: string;
+            title: string;
             visibility?: string;
         };
         RecurrenceRuleDto: {
@@ -63425,9 +63646,9 @@ export interface components {
         };
         ActivitySyncChange: {
             automatic?: boolean;
-            currentValue?: Record<string, never>;
+            currentValue?: unknown;
             field?: string;
-            scheduleValue?: Record<string, never>;
+            scheduleValue?: unknown;
         };
         ActivitySyncPreviewEntry: {
             changes?: components["schemas"]["ActivitySyncChange"][];
@@ -63508,8 +63729,8 @@ export interface components {
             body?: string;
             /** Format: int64 */
             contentId: number;
-            contentType?: string;
-            language?: string;
+            contentType: string;
+            language: string;
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
@@ -63549,7 +63770,7 @@ export interface components {
             message?: string;
             /** Format: int64 */
             statusLabelId: number;
-            toUserIds?: number[];
+            toUserIds: number[];
         };
         ApiResponseTodoHandoffResponse: {
             data?: components["schemas"]["TodoHandoffResponse"];
@@ -63582,7 +63803,7 @@ export interface components {
             userId?: number;
         };
         CreateCommentRequest: {
-            body?: string;
+            body: string;
         };
         AddAssigneeRequest: {
             /** Format: int64 */
@@ -63596,7 +63817,7 @@ export interface components {
             effectiveFrom: string;
             /** Format: date */
             effectiveUntil?: string;
-            name?: string;
+            name: string;
             notes?: string;
             periodOverride?: string;
             /** Format: int64 */
@@ -63644,7 +63865,7 @@ export interface components {
             academicYear: number;
             /** Format: date */
             endDate: string;
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
             /** Format: date */
@@ -63671,7 +63892,7 @@ export interface components {
             description?: string;
             imageUrl?: string;
             isOnlinePurchasable?: boolean;
-            name?: string;
+            name: string;
             /** Format: int32 */
             price: number;
             taxRate?: number;
@@ -63707,7 +63928,7 @@ export interface components {
             note?: string;
             /** Format: int32 */
             refundAmount?: number;
-            refundType?: string;
+            refundType: string;
         };
         ApiResponseTicketBookDetailResponse: {
             data?: components["schemas"]["TicketBookDetailResponse"];
@@ -63793,7 +64014,7 @@ export interface components {
             /** Format: int32 */
             amount: number;
             note?: string;
-            paymentMethod?: string;
+            paymentMethod: string;
             /** Format: int64 */
             productId: number;
             /** Format: int64 */
@@ -63837,7 +64058,7 @@ export interface components {
         };
         ConsumeByQrRequest: {
             note?: string;
-            qrPayload?: string;
+            qrPayload: string;
         };
         BulkConsumeItem: {
             /** Format: int64 */
@@ -63847,7 +64068,7 @@ export interface components {
         BulkConsumeRequest: {
             /** Format: date-time */
             consumedAt?: string;
-            consumptions?: components["schemas"]["BulkConsumeItem"][];
+            consumptions: components["schemas"]["BulkConsumeItem"][];
             /** Format: int64 */
             reservationId?: number;
             /** Format: int64 */
@@ -63869,14 +64090,14 @@ export interface components {
         };
         CreateTagRequest: {
             color?: string;
-            name?: string;
+            name: string;
         };
         CreateSnsFeedConfigRequest: {
             accessToken?: string;
-            accountUsername?: string;
+            accountUsername: string;
             /** Format: int32 */
             displayCount?: number;
-            provider?: string;
+            provider: string;
         };
         RegisterSkillRequest: {
             /** Format: date */
@@ -63886,7 +64107,7 @@ export interface components {
             /** Format: date */
             expiresAt?: string;
             issuer?: string;
-            name?: string;
+            name: string;
             /** Format: int64 */
             skillCategoryId: number;
         };
@@ -63900,7 +64121,7 @@ export interface components {
         CreateSkillCategoryRequest: {
             description?: string;
             icon?: string;
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
         };
@@ -63919,7 +64140,7 @@ export interface components {
             /** Format: int64 */
             staffUserId?: number;
             status?: string;
-            title?: string;
+            title: string;
         };
         ReactionRequest: {
             reactionType: string;
@@ -63931,9 +64152,9 @@ export interface components {
             staffUserId?: number;
         };
         RegisterAttachmentRequest: {
-            contentType?: string;
-            fileKey?: string;
-            fileName?: string;
+            contentType: string;
+            fileKey: string;
+            fileName: string;
             /** Format: int64 */
             fileSize: number;
             /** Format: int32 */
@@ -63943,14 +64164,14 @@ export interface components {
             data?: components["schemas"]["AttachmentResponse"];
         };
         UploadUrlRequest: {
-            contentType?: string;
-            fileName?: string;
+            contentType: string;
+            fileName: string;
             /** Format: int64 */
             fileSize: number;
         };
         BulkCreateServiceRecordRequest: {
             mode: string;
-            records?: components["schemas"]["CreateServiceRecordRequest"][];
+            records: components["schemas"]["CreateServiceRecordRequest"][];
         };
         ApiResponseBulkCreateResponse: {
             data?: components["schemas"]["BulkCreateResponse"];
@@ -63980,7 +64201,7 @@ export interface components {
         };
         CreateFieldRequest: {
             description?: string;
-            fieldName?: string;
+            fieldName: string;
             fieldType: string;
             isRequired?: boolean;
             options?: string[];
@@ -63995,7 +64216,7 @@ export interface components {
             value?: number;
         };
         ScheduleBulkRecordRequest: {
-            entries?: components["schemas"]["Entry"][];
+            entries: components["schemas"]["Entry"][];
             template?: string;
         };
         ApiResponseBulkRecordResponse: {
@@ -64021,7 +64242,7 @@ export interface components {
         };
         ExecuteCopyRequest: {
             dateShiftMode?: string;
-            items?: components["schemas"]["CopyItem"][];
+            items: components["schemas"]["CopyItem"][];
             /** Format: int32 */
             sourceYear: number;
             /** Format: int32 */
@@ -64040,12 +64261,12 @@ export interface components {
             totalSkipped?: number;
         };
         UploadDocumentRequest: {
-            contentType?: string;
-            documentType?: string;
-            fileName?: string;
+            contentType: string;
+            documentType: string;
+            fileName: string;
             /** Format: int32 */
             fileSize: number;
-            s3Key?: string;
+            s3Key: string;
         };
         ApiResponseResidentDocumentResponse: {
             data?: components["schemas"]["ResidentDocumentResponse"];
@@ -64085,7 +64306,6 @@ export interface components {
             cancelledBy?: string;
         };
         GroupSummaryDto: {
-            /** @example 14:30:00 */
             groupEndTime?: string;
             /** Format: uuid */
             groupId?: string;
@@ -64178,12 +64398,10 @@ export interface components {
         SlotSummaryDto: {
             /** Format: date */
             endDate?: string;
-            /** @example 14:30:00 */
             endTime?: string;
             lineName?: string;
             /** Format: date */
             slotDate?: string;
-            /** @example 14:30:00 */
             startTime?: string;
             title?: string;
         };
@@ -64204,7 +64422,6 @@ export interface components {
             approvalMode?: "AUTO" | "MANUAL";
             /** Format: int32 */
             capacity?: number;
-            /** @example 14:30:00 */
             endTime: string;
             /** Format: int64 */
             lineId?: number;
@@ -64214,7 +64431,6 @@ export interface components {
             slotDate: string;
             /** Format: int64 */
             staffUserId?: number;
-            /** @example 14:30:00 */
             startTime: string;
             title?: string;
         };
@@ -64253,14 +64469,12 @@ export interface components {
              * @description 枠終了日
              */
             endDate?: string;
-            /** @example 14:30:00 */
             endTime?: string;
             /**
              * Format: date
              * @description 枠開始日
              */
             slotDate?: string;
-            /** @example 14:30:00 */
             startTime?: string;
             title?: string;
         };
@@ -64285,7 +64499,6 @@ export interface components {
         WaitlistEntryResponse: {
             /** Format: date-time */
             createdAt?: string;
-            /** @example 14:30:00 */
             endTime?: string;
             /** Format: uuid */
             id?: string;
@@ -64294,7 +64507,6 @@ export interface components {
             /** Format: int64 */
             slotId?: number;
             slotTitle?: string;
-            /** @example 14:30:00 */
             startTime?: string;
             status?: string;
             /** Format: int64 */
@@ -64310,7 +64522,6 @@ export interface components {
             capacity?: number;
             /** @enum {string} */
             dayOfWeek: "MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN";
-            /** @example 14:30:00 */
             endTime: string;
             endsNextDay?: boolean;
             /** Format: int64 */
@@ -64319,7 +64530,6 @@ export interface components {
             price?: number;
             /** Format: int64 */
             staffUserId?: number;
-            /** @example 14:30:00 */
             startTime: string;
             title?: string;
         };
@@ -64335,7 +64545,6 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             dayOfWeek?: string;
-            /** @example 14:30:00 */
             endTime?: string;
             /** @description 終了時刻が翌日 */
             endsNextDay?: boolean;
@@ -64348,11 +64557,10 @@ export interface components {
             name?: string;
             price?: number;
             /** @description 担当者が今も担当スタッフになれるか。担当者がいれば true / false、担当者なしなら null。false のテンプレから生成される枠は担当なしになる */
-            staffAssignable?: boolean;
+            staffAssignable?: boolean | null;
             staffName?: string;
             /** Format: int64 */
             staffUserId?: number;
-            /** @example 14:30:00 */
             startTime?: string;
             title?: string;
             /** Format: date-time */
@@ -64392,7 +64600,6 @@ export interface components {
         BlockedTimeRequest: {
             /** Format: date */
             blockedDate: string;
-            /** @example 14:30:00 */
             endTime?: string;
             endsNextDay?: boolean;
             reason?: string;
@@ -64400,7 +64607,6 @@ export interface components {
             resourceId?: number;
             /** @enum {string} */
             resourceType?: "TEAM" | "STAFF" | "LINE" | "RESOURCE";
-            /** @example 14:30:00 */
             startTime?: string;
         };
         ApiResponseBlockedTimeResponse: {
@@ -64435,23 +64641,19 @@ export interface components {
         TimeSlotDto: {
             /** Format: date */
             blockedDate?: string;
-            /** @example 14:30:00 */
             endTime?: string;
-            /** @example 14:30:00 */
             startTime?: string;
         };
         CreateRecurringBlockedTimeRequest: {
             /** @enum {string} */
             dayOfWeek: "MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN";
-            /** @example 14:30:00 */
             endTime: string;
             endsNextDay?: boolean;
             forceCancelConflicting?: boolean;
             isPublic?: boolean;
             /** Format: int64 */
             lineId?: number;
-            reason?: string;
-            /** @example 14:30:00 */
+            reason: string;
             startTime: string;
         };
         ApiResponseRecurringBlockedTimeResponse: {
@@ -64461,7 +64663,6 @@ export interface components {
             /** Format: date-time */
             createdAt?: string;
             dayOfWeek?: string;
-            /** @example 14:30:00 */
             endTime?: string;
             /** @description 終了時刻が翌日 */
             endsNextDay?: boolean;
@@ -64475,7 +64676,6 @@ export interface components {
             lineId?: number;
             lineName?: string;
             reason?: string;
-            /** @example 14:30:00 */
             startTime?: string;
             /** Format: int64 */
             teamId?: number;
@@ -64483,7 +64683,8 @@ export interface components {
             updatedAt?: string;
         };
         CreateNotificationRecipientRequest: {
-            email?: string;
+            /** Format: email */
+            email: string;
             isEnabled?: boolean;
             label?: string;
         };
@@ -64522,7 +64723,7 @@ export interface components {
             /** Format: int32 */
             durationMinutes: number;
             lineIds?: number[];
-            name?: string;
+            name: string;
             price?: number;
         };
         ApiResponseReservationMenuResponse: {
@@ -64552,7 +64753,7 @@ export interface components {
             description?: string;
             /** Format: int32 */
             displayOrder?: number;
-            name?: string;
+            name: string;
         };
         ApiResponseReservationLineResponse: {
             data?: components["schemas"]["ReservationLineResponse"];
@@ -64585,21 +64786,19 @@ export interface components {
             lineId: number;
             /** Format: uuid */
             menuId?: string;
-            slotIds?: number[];
+            slotIds: number[];
             userNote?: string;
         };
         ApiResponseReservationGroupResponse: {
             data?: components["schemas"]["ReservationGroupResponse"];
         };
         ReservationGroupItemDto: {
-            /** @example 14:30:00 */
             endTime?: string;
             isGroupPrimary?: boolean;
             /** Format: int64 */
             reservationId?: number;
             /** Format: int64 */
             slotId?: number;
-            /** @example 14:30:00 */
             startTime?: string;
         };
         ReservationGroupResponse: {
@@ -64611,7 +64810,6 @@ export interface components {
             cancelledBy?: string;
             /** Format: date-time */
             confirmedAt?: string;
-            /** @example 14:30:00 */
             endTime?: string;
             /** Format: uuid */
             groupId?: string;
@@ -64627,7 +64825,6 @@ export interface components {
             slotCount?: number;
             /** Format: date */
             slotDate?: string;
-            /** @example 14:30:00 */
             startTime?: string;
             status?: string;
             /** Format: int64 */
@@ -64996,10 +65193,8 @@ export interface components {
             displayOrder?: number;
             /** Format: int32 */
             maxQueueSize?: number;
-            name?: string;
-            /** @example 14:30:00 */
+            name: string;
             operatingTimeFrom?: string;
-            /** @example 14:30:00 */
             operatingTimeTo?: string;
         };
         ApiResponseCounterResponse: {
@@ -65026,9 +65221,7 @@ export interface components {
             /** Format: int32 */
             maxQueueSize?: number;
             name?: string;
-            /** @example 14:30:00 */
             operatingTimeFrom?: string;
-            /** @example 14:30:00 */
             operatingTimeTo?: string;
         };
         CreateTicketRequest: {
@@ -65092,9 +65285,9 @@ export interface components {
             /** Format: date-time */
             expiresAt?: string;
             imageUrls?: string[];
-            listingType?: string;
+            listingType: string;
             monthlyRent?: number;
-            title?: string;
+            title: string;
         };
         CreateInquiryRequest: {
             message?: string;
@@ -65121,7 +65314,7 @@ export interface components {
             expiresAt?: string;
             imageUrl?: string;
             segments?: components["schemas"]["SegmentCondition"][];
-            title?: string;
+            title: string;
         };
         SchedulePromotionRequest: {
             /** Format: date-time */
@@ -65176,7 +65369,7 @@ export interface components {
             value: number;
         };
         BulkRecordRequest: {
-            entries?: components["schemas"]["Entry"][];
+            entries: components["schemas"]["Entry"][];
             note?: string;
             /** Format: date */
             recordedDate: string;
@@ -65192,7 +65385,7 @@ export interface components {
             linkedActivityFieldId?: number;
             maxValue?: number;
             minValue?: number;
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
             targetValue?: number;
@@ -65200,7 +65393,7 @@ export interface components {
         };
         FromTemplateRequest: {
             excludeNames?: string[];
-            sportCategory?: string;
+            sportCategory: string;
         };
         ApiResponseFromTemplateResponse: {
             data?: components["schemas"]["FromTemplateResponse"];
@@ -65279,9 +65472,7 @@ export interface components {
             reservedDate: string;
             /** Format: int64 */
             spaceId: number;
-            /** @example 14:30:00 */
             timeFrom: string;
-            /** @example 14:30:00 */
             timeTo: string;
             visitorName?: string;
             visitorPlateNumber?: string;
@@ -65307,9 +65498,7 @@ export interface components {
             /** Format: int64 */
             spaceId?: number;
             status?: string;
-            /** @example 14:30:00 */
             timeFrom?: string;
-            /** @example 14:30:00 */
             timeTo?: string;
             /** Format: date-time */
             updatedAt?: string;
@@ -65327,9 +65516,7 @@ export interface components {
             recurrenceType: string;
             /** Format: int64 */
             spaceId: number;
-            /** @example 14:30:00 */
             timeFrom: string;
-            /** @example 14:30:00 */
             timeTo: string;
             visitorName?: string;
             visitorPlateNumber?: string;
@@ -65344,7 +65531,7 @@ export interface components {
             pricePerMonth: number;
             /** Format: int64 */
             spaceId: number;
-            title?: string;
+            title: string;
         };
         ApplySubleaseRequest: {
             message?: string;
@@ -65374,7 +65561,7 @@ export interface components {
             floor?: string;
             notes?: string;
             pricePerMonth?: number;
-            spaceNumber?: string;
+            spaceNumber: string;
             spaceType: string;
             spaceTypeLabel?: string;
         };
@@ -65424,7 +65611,7 @@ export interface components {
             spaceIdB: number;
         };
         BulkCreateSpaceRequest: {
-            spaces?: components["schemas"]["CreateSpaceRequest"][];
+            spaces: components["schemas"]["CreateSpaceRequest"][];
         };
         ApiResponseListSpaceResponse: {
             data?: components["schemas"]["SpaceResponse"][];
@@ -65442,7 +65629,7 @@ export interface components {
             vehicleId?: number;
         };
         BulkAssignRequest: {
-            assignments?: components["schemas"]["BulkAssignItem"][];
+            assignments: components["schemas"]["BulkAssignItem"][];
         };
         ApiResponseListAssignmentResponse: {
             data?: components["schemas"]["AssignmentResponse"][];
@@ -65503,7 +65690,7 @@ export interface components {
             isAdminNotifiedOnComplete?: boolean;
             isOrderEnforced?: boolean;
             isTimelinePostedOnComplete?: boolean;
-            name?: string;
+            name: string;
             /** Format: int64 */
             presetId?: number;
             /** Format: int32 */
@@ -65521,7 +65708,7 @@ export interface components {
             totalInProgress?: number;
         };
         CreateMemberInfoFieldRequest: {
-            fieldName?: string;
+            fieldName: string;
             /** @enum {string} */
             fieldType: "TEXT" | "PHONE" | "EMAIL" | "DATE";
             isRequired: boolean;
@@ -65555,9 +65742,7 @@ export interface components {
         ProposedDateRequest: {
             /** Format: date */
             date: string;
-            /** @example 14:30:00 */
             timeFrom?: string;
-            /** @example 14:30:00 */
             timeTo?: string;
         };
         ApiResponseProposalCreateResponse: {
@@ -65779,18 +65964,18 @@ export interface components {
             verificationCode: string;
         };
         TestMessageRequest: {
-            lineUserId?: string;
-            message?: string;
+            lineUserId: string;
+            message: string;
         };
         CreateLineBotConfigRequest: {
             botUserId?: string;
-            channelAccessToken?: string;
-            channelId?: string;
-            channelSecret?: string;
+            channelAccessToken: string;
+            channelId: string;
+            channelSecret: string;
             notificationEnabled?: boolean;
         };
         KbUploadUrlRequest: {
-            contentType?: string;
+            contentType: string;
             /** Format: int64 */
             fileSize?: number;
         };
@@ -65805,7 +65990,7 @@ export interface components {
         CreateKbTemplateRequest: {
             body?: string;
             icon?: string;
-            name?: string;
+            name: string;
         };
         ApiResponseKbTemplateResponse: {
             data?: components["schemas"]["KbTemplateResponse"];
@@ -65834,7 +66019,7 @@ export interface components {
             slug?: string;
             /** Format: int64 */
             templateId?: number;
-            title?: string;
+            title: string;
         };
         ApiResponseKbPageResponse: {
             data?: components["schemas"]["KbPageResponse"];
@@ -65874,7 +66059,7 @@ export interface components {
             viewCount?: number;
         };
         InviteQrPdfRequest: {
-            token?: string;
+            token: string;
         };
         ClassHomeroomCreateRequest: {
             /** Format: int32 */
@@ -65923,7 +66108,7 @@ export interface components {
             actionType: "TIMELINE_POST" | "ACTIVITY_PARTICIPATE" | "SCHEDULE_ATTEND" | "KNOWLEDGE_BASE_CREATE" | "DAILY_LOGIN" | "SKILL_REGISTER" | "ADMIN_ADJUST";
             /** Format: int32 */
             dailyLimit?: number;
-            name?: string;
+            name: string;
             /** Format: int32 */
             points?: number;
         };
@@ -65937,7 +66122,7 @@ export interface components {
             conditionValue?: number;
             iconEmoji?: string;
             isRepeatable?: boolean;
-            name?: string;
+            name: string;
         };
         AwardBadgeRequest: {
             /** Format: int64 */
@@ -65947,9 +66132,7 @@ export interface components {
             autoApprove?: boolean;
             /** Format: int32 */
             capacity: number;
-            /** @example 14:30:00 */
             checkInTime?: string;
-            /** @example 14:30:00 */
             checkOutTime?: string;
             /** Format: int32 */
             cleaningBufferMinutes?: number;
@@ -65961,7 +66144,7 @@ export interface components {
             floor?: string;
             imageUrls?: string[];
             locationDetail?: string;
-            name?: string;
+            name: string;
             ratePerNight?: number;
             ratePerSlot?: number;
         };
@@ -65993,13 +66176,13 @@ export interface components {
             description?: string;
             /** Format: int32 */
             displayOrder?: number;
-            name?: string;
+            name: string;
             pricePerUse?: number;
             /** Format: int32 */
             totalQuantity?: number;
         };
         BulkCreateFacilityRequest: {
-            facilities?: components["schemas"]["CreateFacilityRequest"][];
+            facilities: components["schemas"]["CreateFacilityRequest"][];
         };
         ApiResponseListFacilityResponse: {
             data?: components["schemas"]["FacilityResponse"][];
@@ -66023,9 +66206,7 @@ export interface components {
             purpose?: string;
             /** Format: int32 */
             stayNights?: number;
-            /** @example 14:30:00 */
             timeFrom: string;
-            /** @example 14:30:00 */
             timeTo: string;
         };
         ApiResponseBookingResponse: {
@@ -66051,9 +66232,7 @@ export interface components {
             status?: string;
             /** Format: int32 */
             stayNights?: number;
-            /** @example 14:30:00 */
             timeFrom?: string;
-            /** @example 14:30:00 */
             timeTo?: string;
             totalFee?: number;
         };
@@ -66192,7 +66371,7 @@ export interface components {
             data?: components["schemas"]["AdvanceNoticeResponse"];
         };
         AbsenceNoticeRequest: {
-            absenceReason?: string;
+            absenceReason: string;
             comment?: string;
             /** Format: int64 */
             userId: number;
@@ -66206,7 +66385,7 @@ export interface components {
             userId: number;
         };
         RollCallSessionRequest: {
-            entries?: components["schemas"]["RollCallEntryRequest"][];
+            entries: components["schemas"]["RollCallEntryRequest"][];
             notifyGuardiansImmediately?: boolean;
             rollCallSessionId: string;
         };
@@ -66230,10 +66409,10 @@ export interface components {
             notifyGuardians?: boolean;
         };
         CreateEventCategoryRequest: {
-            color?: string;
+            color: string;
             icon?: string;
             isDayOffCategory?: boolean;
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
         };
@@ -66244,7 +66423,7 @@ export interface components {
             category?: string;
             description?: string;
             isConsumable?: boolean;
-            name?: string;
+            name: string;
             /** Format: date */
             purchaseDate?: string;
             purchasePrice?: number;
@@ -66253,7 +66432,7 @@ export interface components {
             storageLocation?: string;
         };
         PresignedUrlRequest: {
-            contentType?: string;
+            contentType: string;
             /** Format: int64 */
             fileSize: number;
         };
@@ -66328,15 +66507,13 @@ export interface components {
             cancelReservations?: boolean;
             /** Format: date */
             endDate: string;
-            /** @example 14:30:00 */
             endTime?: string;
-            messageBody?: string;
-            reason?: string;
+            messageBody: string;
+            reason: string;
             /** Format: date */
             startDate: string;
-            /** @example 14:30:00 */
             startTime?: string;
-            subject?: string;
+            subject: string;
         };
         ApiResponseEmergencyClosureResponse: {
             data?: components["schemas"]["EmergencyClosureResponse"];
@@ -66349,7 +66526,6 @@ export interface components {
             createdBy?: number;
             /** Format: date */
             endDate?: string;
-            /** @example 14:30:00 */
             endTime?: string;
             /** Format: int64 */
             id?: number;
@@ -66359,7 +66535,6 @@ export interface components {
             sentCount?: number;
             /** Format: date */
             startDate?: string;
-            /** @example 14:30:00 */
             startTime?: string;
             subject?: string;
             /** Format: int64 */
@@ -66368,41 +66543,41 @@ export interface components {
         CreateResidentRequest: {
             email?: string;
             emergencyContact?: string;
-            firstName?: string;
+            firstName: string;
             firstNameKana?: string;
             isPrimary?: boolean;
-            lastName?: string;
+            lastName: string;
             lastNameKana?: string;
             /** Format: date */
             moveInDate: string;
             notes?: string;
             ownershipRatio?: number;
             phone?: string;
-            residentType?: string;
+            residentType: string;
             /** Format: int64 */
             userId?: number;
         };
         BatchCreateDwellingUnitRequest: {
-            units?: components["schemas"]["CreateDwellingUnitRequest"][];
+            units: components["schemas"]["CreateDwellingUnitRequest"][];
         };
         ApiResponseListDwellingUnitResponse: {
             data?: components["schemas"]["DwellingUnitResponse"][];
         };
         CreateDirectMailRequest: {
-            bodyHtml?: string;
-            bodyMarkdown?: string;
+            bodyHtml: string;
+            bodyMarkdown: string;
             /** Format: int32 */
             estimatedRecipients?: number;
             recipientFilter?: string;
-            recipientType?: string;
-            subject?: string;
+            recipientType: string;
+            subject: string;
         };
         ScheduleMailRequest: {
             /** Format: date-time */
             scheduledAt: string;
         };
         PreviewMailRequest: {
-            bodyMarkdown?: string;
+            bodyMarkdown: string;
         };
         ApiResponsePreviewMailResponse: {
             data?: components["schemas"]["PreviewMailResponse"];
@@ -66427,7 +66602,7 @@ export interface components {
         };
         EstimateRecipientsRequest: {
             recipientFilter?: string;
-            recipientType?: string;
+            recipientType: string;
         };
         ApiResponseEstimateRecipientsResponse: {
             data?: components["schemas"]["EstimateRecipientsResponse"];
@@ -66437,9 +66612,9 @@ export interface components {
             estimatedRecipients?: number;
         };
         CreateDirectMailTemplateRequest: {
-            bodyMarkdown?: string;
-            name?: string;
-            subject?: string;
+            bodyMarkdown: string;
+            name: string;
+            subject: string;
         };
         ConfirmableNotificationCreateRequest: {
             actionUrl?: string;
@@ -66462,7 +66637,7 @@ export interface components {
             targets?: components["schemas"]["ConfirmableTargetSpec"][];
             /** Format: int64 */
             templateId?: number;
-            title?: string;
+            title: string;
             /** @enum {string} */
             unconfirmedVisibility?: "HIDDEN" | "CREATOR_AND_ADMIN" | "ALL_MEMBERS";
         };
@@ -66510,8 +66685,8 @@ export interface components {
             defaultPriority?: "NORMAL" | "HIGH" | "URGENT";
             /** Format: uuid */
             defaultRecipientGroupId?: string;
-            name?: string;
-            title?: string;
+            name: string;
+            title: string;
         };
         CoinTossRequest: {
             mode?: string;
@@ -66539,7 +66714,7 @@ export interface components {
             channelId: number;
         };
         CreateDocumentRequest: {
-            body?: string;
+            body: string;
             circulationMode?: string;
             /** Format: date */
             dueDate?: string;
@@ -66552,7 +66727,7 @@ export interface components {
             /** Format: int32 */
             sequentialCount?: number;
             stampDisplayStyle?: string;
-            title?: string;
+            title: string;
         };
         RecipientEntry: {
             /** Format: int32 */
@@ -66602,7 +66777,7 @@ export interface components {
         };
         CreateCheckinLocationRequest: {
             autoCompleteReservation?: boolean;
-            name?: string;
+            name: string;
         };
         CreateChartRecordRequest: {
             allergyInfo?: string;
@@ -66632,7 +66807,7 @@ export interface components {
             patchTestResult?: string;
             /** Format: int32 */
             processingTimeMinutes?: number;
-            productName?: string;
+            productName: string;
             ratio?: string;
             /** Format: int32 */
             sortOrder?: number;
@@ -66650,12 +66825,12 @@ export interface components {
             defaultCustomFields?: string;
             /** Format: int32 */
             sortOrder?: number;
-            templateName?: string;
+            templateName: string;
             treatmentNote?: string;
         };
         CreateCustomFieldRequest: {
-            fieldName?: string;
-            fieldType?: string;
+            fieldName: string;
+            fieldType: string;
             options?: string;
             /** Format: int32 */
             sortOrder?: number;
@@ -66868,12 +67043,12 @@ export interface components {
              * @description 機能キー（ADDON 時必須）
              * @example ads.hide
              */
-            featureKey?: string;
+            featureKey?: string | null;
             /**
              * @description プランキー（PLAN 時必須）
              * @example FULL
              */
-            planKey?: string;
+            planKey?: string | null;
         };
         ApiResponseBillingPayerHandoverRequestResponse: {
             data?: components["schemas"]["BillingPayerHandoverRequestResponse"];
@@ -66905,7 +67080,7 @@ export interface components {
             status?: string;
         };
         TransitionAlertResolveRequest: {
-            note?: string;
+            note: string;
         };
         ApiResponseTransitionAlertResponse: {
             data?: components["schemas"]["TransitionAlertResponse"];
@@ -66939,7 +67114,7 @@ export interface components {
             teamId?: number;
         };
         WithholdRequest: {
-            withholdReason?: string;
+            withholdReason: string;
         };
         ApiResponseDisclosureResponse: {
             data?: components["schemas"]["DisclosureResponse"];
@@ -67016,9 +67191,7 @@ export interface components {
             attendanceDate?: string;
             /** Format: date-time */
             createdAt?: string;
-            /** @example 14:30:00 */
             expectedArrivalTime?: string;
-            /** @example 14:30:00 */
             expectedLeaveTime?: string;
             /** Format: int64 */
             id?: number;
@@ -67042,7 +67215,6 @@ export interface components {
             attendanceDate?: string;
             /** Format: int32 */
             changedAtPeriod?: number;
-            /** @example 14:30:00 */
             changedAtTime?: string;
             /** @enum {string} */
             fromLocation: "CLASSROOM" | "SICK_BAY" | "SEPARATE_ROOM" | "LIBRARY" | "ONLINE" | "HOME_LEARNING" | "OUT_OF_SCHOOL" | "NOT_APPLICABLE";
@@ -67062,7 +67234,6 @@ export interface components {
             attendanceDate?: string;
             /** Format: int32 */
             changedAtPeriod?: number;
-            /** @example 14:30:00 */
             changedAtTime?: string;
             /** @enum {string} */
             fromLocation?: "CLASSROOM" | "SICK_BAY" | "SEPARATE_ROOM" | "LIBRARY" | "ONLINE" | "HOME_LEARNING" | "OUT_OF_SCHOOL" | "NOT_APPLICABLE";
@@ -67085,12 +67256,10 @@ export interface components {
         DailyRollCallEntry: {
             /** @enum {string} */
             absenceReason?: "SICK" | "INJURY" | "FAMILY_REASON" | "BEREAVEMENT" | "INFECTIOUS_DISEASE" | "MENTAL_HEALTH" | "OFFICIAL_BUSINESS" | "OTHER";
-            /** @example 14:30:00 */
             arrivalTime?: string;
             comment?: string;
             /** Format: int64 */
             familyNoticeId?: number;
-            /** @example 14:30:00 */
             leaveTime?: string;
             /** @enum {string} */
             status: "ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED";
@@ -67142,7 +67311,7 @@ export interface components {
             maxAbsenceDays?: number;
             maxAbsenceRate?: number;
             minAttendanceRate?: number;
-            name?: string;
+            name: string;
             /** Format: int64 */
             organizationId?: number;
             /** Format: int64 */
@@ -67193,7 +67362,7 @@ export interface components {
         CreateAnnouncementRequestDto: {
             /** Format: int64 */
             sourceId: number;
-            sourceType?: string;
+            sourceType: string;
         };
         AnnouncementFeedItemDto: {
             accessState: string;
@@ -67204,7 +67373,7 @@ export interface components {
             authorId: number | null;
             contentPreviewAvailable: boolean;
             createdAt?: string;
-            excerptCache: string;
+            excerptCache: string | null;
             expiresAt?: string;
             /** Format: int64 */
             id: number;
@@ -67218,10 +67387,10 @@ export interface components {
             scopeName?: string;
             scopeType: string;
             /** Format: int64 */
-            sourceId: number;
-            sourceType: string;
+            sourceId: number | null;
+            sourceType: string | null;
             startsAt?: string;
-            targetAudience?: components["schemas"]["TargetAudience"];
+            targetAudience?: components["schemas"]["TargetAudience"] | null;
             titleCache: string;
             updatedAt?: string;
             visibility?: string;
@@ -67231,7 +67400,7 @@ export interface components {
         };
         ApiResponseMapStringObject: {
             data?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
         };
         /** @description 一括既読の結果 */
@@ -67255,7 +67424,7 @@ export interface components {
             /** @enum {string} */
             frequency: "WEEKLY" | "MONTHLY";
             includeCampaigns?: number[];
-            recipients?: string[];
+            recipients: string[];
         };
         ApiResponseReportScheduleResponse: {
             data?: components["schemas"]["ReportScheduleResponse"];
@@ -67274,8 +67443,9 @@ export interface components {
         RegisterAdvertiserRequest: {
             /** @enum {string} */
             billingMethod?: "STRIPE" | "INVOICE";
-            companyName?: string;
-            contactEmail?: string;
+            companyName: string;
+            /** Format: email */
+            contactEmail: string;
         };
         AdvertiserAccountResponse: {
             /** Format: date-time */
@@ -67300,7 +67470,7 @@ export interface components {
             data?: components["schemas"]["AdvertiserAccountResponse"];
         };
         CreateCreditLimitRequest: {
-            reason?: string;
+            reason: string;
             requestedLimit: number;
         };
         ApiResponseCreditLimitRequestResponse: {
@@ -67325,8 +67495,8 @@ export interface components {
             endsAt: string;
             /** Format: int32 */
             frequencyCapOverride?: number;
-            name?: string;
-            scheduledTimezone?: string;
+            name: string;
+            scheduledTimezone: string;
             /** Format: date-time */
             startsAt: string;
             /** Format: int64 */
@@ -67349,7 +67519,7 @@ export interface components {
             /** @enum {string} */
             segmentType: "AGE_RANGE" | "GENDER" | "REGION_PREFECTURE" | "REGION_CITY" | "INTEREST_TAG" | "ORG_TYPE" | "LOCALE" | "DEVICE";
             segmentValue: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
         };
         ApiResponseListAudienceSegmentResponse: {
@@ -67357,13 +67527,13 @@ export interface components {
         };
         CreateAdCreativeRequest: {
             altText?: string;
-            destinationUrl?: string;
+            destinationUrl: string;
             /** Format: int32 */
             height?: number;
             imageUrl?: string;
             /** @enum {string} */
             placement: "SIDEBAR_RIGHT" | "BANNER_FOOTER" | "BANNER_HEADER" | "IN_FEED" | "DASHBOARD_TILE";
-            title?: string;
+            title: string;
             /** Format: int32 */
             width?: number;
         };
@@ -67402,12 +67572,12 @@ export interface components {
             previousAdmin?: components["schemas"]["MemberBrief"];
         };
         BulkApproveRequest: {
-            applicationIds?: number[];
+            applicationIds: number[];
         };
         CreateTeamOfficerRequest: {
             is_visible?: boolean;
-            name?: string;
-            title?: string;
+            name: string;
+            title: string;
         };
         ApiResponseTeamOfficerResponse: {
             data?: components["schemas"]["TeamOfficerResponse"];
@@ -67486,8 +67656,8 @@ export interface components {
         };
         CreateTeamCustomFieldRequest: {
             is_visible?: boolean;
-            label?: string;
-            value?: string;
+            label: string;
+            value: string;
         };
         ApiResponseTeamCustomFieldResponse: {
             data?: components["schemas"]["TeamCustomFieldResponse"];
@@ -67527,7 +67697,7 @@ export interface components {
             /** Format: int32 */
             gracePeriodDays?: number;
             isActive?: boolean;
-            name?: string;
+            name: string;
             stripePriceId?: string;
             /** Format: date */
             termEndsOn?: string;
@@ -67679,21 +67849,21 @@ export interface components {
         };
         FollowTeamWaitingResponse: {
             /** Format: date-time */
-            createdAt: string | null;
+            createdAt: null;
             /** Format: date-time */
-            establishedAt?: string | null;
+            establishedAt?: null;
             /** Format: int64 */
-            followId: number | null;
+            followId: null;
             /** Format: int64 */
             followedTeamId?: number;
             /** Format: int64 */
             followerTeamId?: number;
-            isPublic?: boolean | null;
+            isPublic?: null;
             mutual?: boolean;
             /** Format: int32 */
             retryAfterSeconds: number;
             /** Format: int64 */
-            teamFriendId?: number | null;
+            teamFriendId?: null;
         };
         ApiResponseFollowOperationResponse: {
             data?: components["schemas"]["FollowOperationResponse"];
@@ -67714,7 +67884,7 @@ export interface components {
             targetFolderId?: number;
             targetTeamIds?: number[];
             targetType: string;
-            title?: string;
+            title: string;
         };
         ApiResponseFriendNotificationDeliveryResponse: {
             data?: components["schemas"]["FriendNotificationDeliveryResponse"];
@@ -67757,11 +67927,11 @@ export interface components {
             description?: string;
             /** Format: int64 */
             organizationId?: number;
-            pageType?: string;
-            slug?: string;
+            pageType: string;
+            slug: string;
             /** Format: int64 */
             teamId?: number;
-            title?: string;
+            title: string;
             visibility?: string;
             /** Format: int32 */
             year?: number;
@@ -67770,7 +67940,7 @@ export interface components {
             content?: string;
             imageCaption?: string;
             imageS3Key?: string;
-            sectionType?: string;
+            sectionType: string;
             /** Format: int32 */
             sortOrder?: number;
             title?: string;
@@ -67803,7 +67973,7 @@ export interface components {
         CreateMemberProfileRequest: {
             bio?: string;
             customFieldValues?: string;
-            displayName?: string;
+            displayName: string;
             memberNumber?: string;
             photoS3Key?: string;
             position?: string;
@@ -67859,13 +68029,13 @@ export interface components {
             icon?: string;
             /** Format: int32 */
             lossPoints?: number;
-            name?: string;
+            name: string;
             scoreUnitLabel?: string;
             /** Format: int32 */
             setsToWin?: number;
             /** Format: int32 */
             sortOrder?: number;
-            sportCategory?: string;
+            sportCategory: string;
             statDefs?: components["schemas"]["StatDefRequest"][];
             supportedFormats: string;
             tiebreakers?: components["schemas"]["TiebreakerRequest"][];
@@ -67876,11 +68046,11 @@ export interface components {
             aggregationType?: string;
             dataType?: string;
             isRankingTarget?: boolean;
-            name?: string;
+            name: string;
             rankingLabel?: string;
             /** Format: int32 */
             sortOrder?: number;
-            statKey?: string;
+            statKey: string;
             unit?: string;
         };
         TiebreakerRequest: {
@@ -67919,12 +68089,12 @@ export interface components {
         };
         CreateWallpaperRequest: {
             category?: string;
-            imageUrl?: string;
-            name?: string;
+            imageUrl: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
-            templateSlug?: string;
-            thumbnailUrl?: string;
+            templateSlug: string;
+            thumbnailUrl: string;
         };
         ApiResponseWallpaperResponse: {
             data?: components["schemas"]["WallpaperResponse"];
@@ -67942,7 +68112,7 @@ export interface components {
             thumbnailUrl?: string;
         };
         WallpaperUploadUrlRequest: {
-            contentType?: string;
+            contentType: string;
             /** Format: int64 */
             fileSize: number;
         };
@@ -68173,8 +68343,9 @@ export interface components {
         ProvisioningTeamCreateRequest: {
             confirmDuplicate?: boolean;
             duplicateNameFingerprint?: string;
-            inviteEmail?: string;
-            name?: string;
+            /** Format: email */
+            inviteEmail: string;
+            name: string;
         };
         ProvisioningInvitationResponse: {
             /** Format: date-time */
@@ -68193,31 +68364,32 @@ export interface components {
         ProvisioningOrganizationCreateRequest: {
             confirmDuplicate?: boolean;
             duplicateNameFingerprint?: string;
-            inviteEmail?: string;
-            name?: string;
+            /** Format: email */
+            inviteEmail: string;
+            name: string;
         };
         NavFeatureCreateRequest: {
             enabled: boolean;
             fixed: boolean;
-            icon?: string;
-            key?: string;
-            labelKey?: string;
+            icon: string;
+            key: string;
+            labelKey: string;
             mobileVisible: boolean;
-            path?: string;
+            path: string;
             /** Format: int32 */
             sortOrder: number;
             subscriptionRequired: boolean;
         };
         ResumeModuleEventRequest: {
-            reason?: string;
+            reason: string;
         };
         CreateModerationTemplateRequest: {
-            actionType?: string;
+            actionType: string;
             isDefault?: boolean;
             language?: string;
-            name?: string;
+            name: string;
             reason?: string;
-            templateText?: string;
+            templateText: string;
         };
         CreateMaintenanceScheduleRequest: {
             /** Format: date-time */
@@ -68226,7 +68398,7 @@ export interface components {
             mode?: string;
             /** Format: date-time */
             startsAt: string;
-            title?: string;
+            title: string;
         };
         ApiResponseRetryResultResponse: {
             data?: components["schemas"]["RetryResultResponse"];
@@ -68254,8 +68426,8 @@ export interface components {
             status?: string;
         };
         FeePolicyAssignmentCreateRequest: {
-            policyKey?: string;
-            sourceKind?: string;
+            policyKey: string;
+            sourceKind: string;
             subKey?: string;
         };
         ApiResponseFeePolicyAssignmentResponse: {
@@ -68280,7 +68452,7 @@ export interface components {
             url?: string;
         };
         ErrorReportCommentRequest: {
-            content?: string;
+            content: string;
         };
         ApiResponseErrorReportAiAnalysisResponse: {
             data?: components["schemas"]["ErrorReportAiAnalysisResponse"];
@@ -68308,7 +68480,7 @@ export interface components {
             suggestedFiles?: string[];
         };
         CreateItemExclusionRequest: {
-            normalizedName?: string;
+            normalizedName: string;
             reason?: string;
         };
         ApiResponseEquipmentRankingExclusionResponse: {
@@ -68327,6 +68499,27 @@ export interface components {
             /** Format: int64 */
             teamId?: number;
             teamName?: string;
+        };
+        DiscountCampaignLifecycleRequest: {
+            /** Format: int64 */
+            expectedVersion: number;
+            /** Format: uuid */
+            idempotencyKey: string;
+        };
+        ApiResponseStopResponse: {
+            data?: components["schemas"]["StopResponse"];
+        };
+        StopResponse: {
+            status?: string;
+        };
+        ApiResponsePublication: {
+            data?: components["schemas"]["Publication"];
+        };
+        Publication: {
+            code?: string;
+            maskedCode?: string;
+            /** Format: uuid */
+            revisionId?: string;
         };
         BillingTaxCodeCreateRequest: {
             code?: string;
@@ -68402,17 +68595,17 @@ export interface components {
             /** @example PLAN */
             contractKind: string;
             /** @example ads.hide */
-            featureKey?: string;
+            featureKey?: string | null;
             /** @example ベータ検証のため付与 */
-            note?: string;
+            note?: string | null;
             /**
              * Format: int64
              * @description TEAM スコープの親組織（任意・未指定は代表親組織）
              * @example 45
              */
-            organizationId?: number;
+            organizationId?: number | null;
             /** @example FULL */
-            planKey?: string;
+            planKey?: string | null;
             /**
              * Format: int64
              * @example 123
@@ -68434,13 +68627,13 @@ export interface components {
              */
             grantKind: "INDIVIDUAL" | "TEAM_ORG";
             /** @example 第2期 パイロット団体 */
-            note?: string;
+            note?: string | null;
             /**
              * Format: int64
              * @description TEAM スコープの親組織（任意・未指定は代表親組織）
              * @example 45
              */
-            organizationId?: number;
+            organizationId?: number | null;
             /**
              * Format: int64
              * @example 123
@@ -68455,7 +68648,7 @@ export interface components {
              * @description criteria 未達でも付与する例外運用（既定 false）
              * @example false
              */
-            skipCriteriaCheck?: boolean;
+            skipCriteriaCheck?: boolean | null;
         };
         ApiResponseBetaPerkGrantDetail: {
             data?: components["schemas"]["BetaPerkGrantDetail"];
@@ -68466,7 +68659,7 @@ export interface components {
              * Format: int32
              * @description 付与時アクティブ人数スナップショット（INDIVIDUAL は null）
              */
-            activeMemberCountSnapshot?: number;
+            activeMemberCountSnapshot?: number | null;
             /**
              * Format: int32
              * @description ベータ段階
@@ -68474,7 +68667,7 @@ export interface components {
              */
             betaPhase?: number;
             /** @description 付与時の実測値/閾値の焼き付け（JSON 相当） */
-            criteriaSnapshot?: Record<string, never>;
+            criteriaSnapshot?: Record<string, never> | null;
             /** @description 付与された機能キー集合 */
             featureKeys?: string[];
             /** @description 付与 ID（UUID） */
@@ -68493,18 +68686,18 @@ export interface components {
              * Format: int64
              * @description 付与操作者 userId（自動付与バッチは null=SYSTEM）
              */
-            grantedBy?: number;
+            grantedBy?: number | null;
             /**
              * @description 付与操作者の表示名（grantedBy が null=自動付与バッチなら null・FE側でSYSTEM表示）
              * @example 山田太郎
              */
-            grantedByName?: string;
+            grantedByName?: string | null;
             /**
              * Format: int64
              * @description テナント組織 ID（USER は null）
              * @example 45
              */
-            organizationId?: number;
+            organizationId?: number | null;
             /**
              * @description 審査待ちフラグ
              * @example false
@@ -68514,32 +68707,32 @@ export interface components {
              * Format: date-time
              * @description 審査フラグ設定日時
              */
-            reviewFlaggedAt?: string;
+            reviewFlaggedAt?: string | null;
             /**
              * @description 審査フラグ事由（未フラグは null）
              * @example MANUAL
              */
-            reviewReason?: string;
+            reviewReason?: string | null;
             /**
              * Format: date-time
              * @description 審査解決日時
              */
-            reviewResolvedAt?: string;
+            reviewResolvedAt?: string | null;
             /**
              * @description 取消事由（未取消は null）
              * @example TERMS_VIOLATION
              */
-            revokeReason?: string;
+            revokeReason?: string | null;
             /**
              * Format: date-time
              * @description 取消日時（未取消は null）
              */
-            revokedAt?: string;
+            revokedAt?: string | null;
             /**
              * @description スコープ表示名（USER=ユーザー表示名/TEAM=チーム名/ORG=組織名。解決不能なら null）
              * @example 第一少年野球部
              */
-            scopeDisplayName?: string;
+            scopeDisplayName?: string | null;
             /**
              * Format: int64
              * @description スコープ ID
@@ -68555,12 +68748,12 @@ export interface components {
              * Format: date-time
              * @description 有効期限（INDIVIDUAL は null）
              */
-            validUntil?: string;
+            validUntil?: string | null;
         };
         /** @description F20.3 シスアド ベータ特典 取消 */
         BetaPerkRevokeGrantRequest: {
             /** @example 規約第17条違反のため取消 */
-            note?: string;
+            note?: string | null;
             /**
              * @example TERMS_VIOLATION
              * @enum {string}
@@ -68570,7 +68763,7 @@ export interface components {
         /** @description F20.3 シスアド ベータ特典 審査フラグ設定 */
         BetaPerkFlagReviewRequest: {
             /** @example オーナー変更の疑いのため手動フラグ */
-            note?: string;
+            note?: string | null;
         };
         /** @description F20.3 シスアド ベータ特典 延長 */
         BetaPerkExtendGrantRequest: {
@@ -68591,24 +68784,24 @@ export interface components {
             status?: string;
         };
         CreateAnnouncementRequest: {
-            body?: string;
+            body: string;
             /** Format: date-time */
             expiresAt?: string;
             isPinned?: boolean;
             priority?: string;
             targetScope?: string;
-            title?: string;
+            title: string;
         };
         SendReportRequest: {
-            recipients?: string[];
+            recipients: string[];
         };
         ApiResponseObject: {
-            data?: Record<string, never>;
+            data?: unknown;
         };
         BackfillRequest: {
             /** Format: date */
             from: string;
-            targets?: ("REVENUE" | "USERS" | "MODULES" | "ADS" | "FUNNEL" | "COHORTS")[];
+            targets: ("REVENUE" | "USERS" | "MODULES" | "ADS" | "FUNNEL" | "COHORTS")[];
             /** Format: date */
             to: string;
         };
@@ -68637,8 +68830,8 @@ export interface components {
             cooldownHours?: number;
             /** @enum {string} */
             metric: "MRR" | "CHURN_RATE" | "NEW_USERS" | "ACTIVE_USERS" | "ARPU" | "NRR" | "QUICK_RATIO" | "AD_REVENUE";
-            name?: string;
-            notifyChannels?: string[];
+            name: string;
+            notifyChannels: string[];
             threshold: number;
         };
         CreateAffiliateConfigRequest: {
@@ -68655,9 +68848,9 @@ export interface components {
             description?: string;
             /** Format: int32 */
             displayPriority: number;
-            placement?: string;
-            provider?: string;
-            tagId?: string;
+            placement: string;
+            provider: string;
+            tagId: string;
             targetLocale?: string;
             targetPrefecture?: string;
             targetTemplate?: string;
@@ -68690,19 +68883,19 @@ export interface components {
             data?: components["schemas"]["AdRateCardResponse"];
         };
         UnblockCampaignRequest: {
-            reason?: string;
+            reason: string;
         };
         BlockCampaignRequest: {
-            reason?: string;
+            reason: string;
         };
         SyncItem: {
             body?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
-            clientId?: string;
-            createdAt?: string;
-            method?: string;
-            path?: string;
+            clientId: string;
+            createdAt: string;
+            method: string;
+            path: string;
             /** Format: int64 */
             version?: number;
         };
@@ -68736,10 +68929,10 @@ export interface components {
             total?: number;
         };
         AddTargetsRequest: {
-            userIds?: number[];
+            userIds: number[];
         };
         AddResultViewersRequest: {
-            userIds?: number[];
+            userIds: number[];
         };
         AnswerEntry: {
             optionIds?: number[];
@@ -68748,7 +68941,7 @@ export interface components {
             textResponse?: string;
         };
         SubmitResponseRequest: {
-            answers?: components["schemas"]["AnswerEntry"][];
+            answers: components["schemas"]["AnswerEntry"][];
         };
         ApiResponseListSurveyResponseEntry: {
             data?: components["schemas"]["SurveyResponseEntry"][];
@@ -68798,8 +68991,8 @@ export interface components {
         };
         SignCovenantRequest: {
             confirmedItems: string[];
-            covenantType?: string;
-            covenantVersion?: string;
+            covenantType: string;
+            covenantVersion: string;
             /** Format: int64 */
             residentRegistryId: number;
         };
@@ -68936,7 +69129,7 @@ export interface components {
             avatarUrl?: string;
             bio?: string;
             displayName?: string;
-            handle?: string;
+            handle: string;
         };
         ApiResponseProfileResponse: {
             data?: components["schemas"]["ProfileResponse"];
@@ -68963,7 +69156,7 @@ export interface components {
         FollowRequest: {
             /** Format: int64 */
             followedId: number;
-            followedType?: string;
+            followedType: string;
         };
         ApiResponseFollowResponse: {
             data?: components["schemas"]["FollowResponse"];
@@ -69081,7 +69274,6 @@ export interface components {
             claimedBy?: number;
             /** Format: date-time */
             createdAt?: string;
-            /** @example 14:30:00 */
             endTime?: string;
             endsNextDay?: boolean;
             /** Format: int64 */
@@ -69099,7 +69291,6 @@ export interface components {
             slotDate?: string;
             /** Format: int64 */
             slotId?: number;
-            /** @example 14:30:00 */
             startTime?: string;
             status?: string;
             targetUserIds?: number[];
@@ -69110,14 +69301,12 @@ export interface components {
         };
         /** @description 重なる相手の枠（同じシフト表の枠）。userId は重なっているメンバー */
         ShiftAssignmentOverlapConflict: {
-            /** @example 14:30:00 */
             endTime?: string;
             endsNextDay?: boolean;
             /** Format: date */
             slotDate?: string;
             /** Format: int64 */
             slotId?: number;
-            /** @example 14:30:00 */
             startTime?: string;
             /** Format: int64 */
             userId?: number;
@@ -69175,12 +69364,10 @@ export interface components {
             warnings?: components["schemas"]["ShiftAssignmentWarningDto"][];
         };
         ShiftSlotTimeDto: {
-            /** @example 14:30:00 */
             endTime?: string;
             endsNextDay?: boolean;
             /** Format: date */
             slotDate?: string;
-            /** @example 14:30:00 */
             startTime?: string;
         };
         SlotAssignmentMoveResponse: {
@@ -69196,7 +69383,7 @@ export interface components {
             requestDeadline?: string;
             /** Format: date */
             startDate: string;
-            title?: string;
+            title: string;
         };
         ApiResponseShiftScheduleResponse: {
             data?: components["schemas"]["ShiftScheduleResponse"];
@@ -69262,7 +69449,6 @@ export interface components {
             error?: components["schemas"]["ShiftHourlyRateMissingErrorDetail"];
         };
         CreateShiftSlotRequest: {
-            /** @example 14:30:00 */
             endTime: string;
             endsNextDay?: boolean;
             note?: string;
@@ -69272,14 +69458,13 @@ export interface components {
             requiredCount?: number;
             /** Format: date */
             slotDate: string;
-            /** @example 14:30:00 */
             startTime: string;
         };
         ApiResponseShiftSlotResponse: {
             data?: components["schemas"]["ShiftSlotResponse"];
         };
         BulkCreateShiftSlotRequest: {
-            slots?: components["schemas"]["CreateShiftSlotRequest"][];
+            slots: components["schemas"]["CreateShiftSlotRequest"][];
         };
         ApiResponseListShiftSlotResponse: {
             data?: components["schemas"]["ShiftSlotResponse"][];
@@ -69415,7 +69600,7 @@ export interface components {
         CreatePositionRequest: {
             /** Format: int32 */
             displayOrder?: number;
-            name?: string;
+            name: string;
         };
         ApiResponseShiftPositionResponse: {
             data?: components["schemas"]["ShiftPositionResponse"];
@@ -69567,7 +69752,7 @@ export interface components {
             effective_period_key: string;
             /** Format: int64 */
             expected_revision: number;
-            reason?: string;
+            reason: string;
         };
         ApiResponseClosingSettingResponse: {
             data?: components["schemas"]["ClosingSettingResponse"];
@@ -69650,7 +69835,7 @@ export interface components {
             team_id?: number;
         };
         ConfirmedConsumptionReleaseRequest: {
-            reason?: string;
+            reason: string;
         };
         ApiResponseConfirmedConsumptionReleaseResponse: {
             data?: components["schemas"]["ConfirmedConsumptionReleaseResponse"];
@@ -69755,7 +69940,7 @@ export interface components {
              */
             acknowledgedBy?: number;
             /** @description 既に確認したユーザーの氏名（引けない場合は null） */
-            acknowledgedByName?: string;
+            acknowledgedByName?: string | null;
         };
         /** @description 予算警告の確認済み 409 応答 */
         BudgetAlertAlreadyAcknowledgedErrorResponse: {
@@ -69799,7 +69984,7 @@ export interface components {
             updatedAt?: string;
         };
         SaveQueryRequest: {
-            name?: string;
+            name: string;
             queryParams: string;
         };
         ApiResponseSavedQueryResponse: {
@@ -69867,11 +70052,11 @@ export interface components {
             selectedCount?: number;
         };
         ScheduleMediaUploadUrlRequest: {
-            contentType?: string;
-            fileName?: string;
+            contentType: string;
+            fileName: string;
             /** Format: int64 */
             fileSize?: number;
-            mediaType?: string;
+            mediaType: string;
         };
         ApiResponseScheduleMediaUploadUrlResponse: {
             data?: components["schemas"]["ScheduleMediaUploadUrlResponse"];
@@ -69923,7 +70108,7 @@ export interface components {
         };
         CommentAuthorResponse: {
             /** @description アバター画像URL。未設定のユーザーは null */
-            avatarUrl?: string;
+            avatarUrl?: string | null;
             displayName?: string;
             /**
              * Format: int64
@@ -69932,10 +70117,9 @@ export interface components {
             userId?: number | null;
         };
         ScheduleCommentResponse: {
-            /** @description 投稿者。退会者は匿名表示。削除済みまたは投稿者情報のないコメントは null */
-            author?: components["schemas"]["CommentAuthorResponse"];
+            author?: components["schemas"]["CommentAuthorResponse"] | null;
             /** @description 本文。削除済み（isDeleted=true）は null（本文を送らない・§5.3） */
-            body?: string;
+            body?: string | null;
             canDelete?: boolean;
             canEdit?: boolean;
             /** Format: date-time */
@@ -69950,16 +70134,16 @@ export interface components {
              * Format: uuid
              * @description 返信先コメントID。トップレベルコメントは null
              */
-            parentId?: string;
+            parentId?: string | null;
             /** @description 同梱される返信（最大3件）。返信自体（depth=1）は常に null */
-            replies?: components["schemas"]["ScheduleCommentResponse"][];
+            replies?: components["schemas"]["ScheduleCommentResponse"][] | null;
             /** Format: int32 */
             replyCount?: number;
             /**
              * Format: uuid
              * @description スレッド根のコメントID。トップレベルコメントは null
              */
-            rootId?: string;
+            rootId?: string | null;
             /** Format: int64 */
             scheduleId?: number;
             /** Format: date-time */
@@ -69977,7 +70161,7 @@ export interface components {
             sourceType?: "MANUAL" | "ORG_WIDE";
             /** Format: int64 */
             templateId?: number;
-            title?: string;
+            title: string;
         };
         ApiResponseSafetyCheckResponse: {
             data?: components["schemas"]["SafetyCheckResponse"];
@@ -70043,12 +70227,12 @@ export interface components {
         };
         BulkRespondItem: {
             message?: string;
-            status?: string;
+            status: string;
             /** Format: int64 */
             userId: number;
         };
         BulkRespondRequest: {
-            items?: components["schemas"]["BulkRespondItem"][];
+            items: components["schemas"]["BulkRespondItem"][];
         };
         ApiResponseListSafetyResponseResponse: {
             data?: components["schemas"]["SafetyResponseResponse"][];
@@ -70058,13 +70242,13 @@ export interface components {
         };
         CreateReportRequest: {
             description?: string;
-            reason?: string;
+            reason: string;
             /** Format: int64 */
             targetId: number;
-            targetType?: string;
+            targetType: string;
         };
         DisputeNoShowRequest: {
-            reason?: string;
+            reason: string;
         };
         ApiResponseRecruitmentParticipantResponse: {
             data?: components["schemas"]["RecruitmentParticipantResponse"];
@@ -70101,7 +70285,7 @@ export interface components {
             reason?: string;
         };
         WaiveCancellationFeeRequest: {
-            reason?: string;
+            reason: string;
         };
         CreateQuickMemoRequest: {
             body?: string;
@@ -70111,7 +70295,7 @@ export interface components {
             title?: string;
         };
         PresignRequest: {
-            contentType?: string;
+            contentType: string;
             /** Format: int32 */
             declaredSize: number;
         };
@@ -70126,7 +70310,7 @@ export interface components {
         };
         ConfirmUploadRequest: {
             originalFilename?: string;
-            s3Key?: string;
+            s3Key: string;
         };
         ApiResponseAttachmentSummary: {
             data?: components["schemas"]["AttachmentSummary"];
@@ -70149,9 +70333,9 @@ export interface components {
             todoId?: number;
         };
         PushSubscriptionRequest: {
-            authKey?: string;
-            endpoint?: string;
-            p256dhKey?: string;
+            authKey: string;
+            endpoint: string;
+            p256dhKey: string;
             userAgent?: string;
         };
         ApiResponseLong: {
@@ -70183,7 +70367,7 @@ export interface components {
             success?: boolean;
         };
         PublicPostCommentRequest: {
-            content?: string;
+            content: string;
         };
         /** @description 公開投稿コメント。作者のユーザー ID は含まない（本人判定は mine）。 */
         PublicPostCommentResponse: {
@@ -70213,11 +70397,11 @@ export interface components {
             quorumThreshold?: number;
             quorumType?: string;
             remindBeforeHours?: string;
-            resolutionMode?: string;
-            scopeType?: string;
+            resolutionMode: string;
+            scopeType: string;
             /** Format: int64 */
             teamId?: number;
-            title?: string;
+            title: string;
             /** Format: date-time */
             votingEndAt?: string;
             /** Format: date-time */
@@ -70261,7 +70445,7 @@ export interface components {
             title?: string;
         };
         ProvisioningInvitationAcceptRequest: {
-            token?: string;
+            token: string;
         };
         ProvisioningInvitationPreviewResponse: {
             /** Format: date-time */
@@ -70284,8 +70468,8 @@ export interface components {
         CreateUserPointCardRequest: {
             /** @enum {string} */
             barcodeFormat: "CODE128" | "CODE39" | "EAN13" | "EAN8" | "JAN13" | "QR" | "PDF417" | "ITF" | "NONE";
-            barcodeValue?: string;
-            displayName?: string;
+            barcodeValue: string;
+            displayName: string;
             favorite?: boolean;
             memo?: string;
             nickname?: string;
@@ -70339,7 +70523,7 @@ export interface components {
         CreateGroupRequest: {
             cardIds?: string[];
             emoji?: string;
-            name?: string;
+            name: string;
         };
         ApiResponseGroupDetailResponse: {
             data?: components["schemas"]["GroupDetailResponse"];
@@ -70380,10 +70564,10 @@ export interface components {
             description?: string;
             /** @enum {string} */
             reason: "SPAM" | "HARASSMENT" | "INAPPROPRIATE" | "VIOLENCE" | "MISINFORMATION" | "COPYRIGHT" | "OTHER";
-            scopeId?: string;
-            scopeType?: string;
-            targetKey?: string;
-            targetType?: string;
+            scopeId: string;
+            scopeType: string;
+            targetKey: string;
+            targetType: string;
         };
         ApiResponseCreated: {
             data?: components["schemas"]["Created"];
@@ -70396,14 +70580,14 @@ export interface components {
             description?: string;
             /** @enum {string} */
             reason: "SPAM" | "HARASSMENT" | "INAPPROPRIATE" | "VIOLENCE" | "MISINFORMATION" | "COPYRIGHT" | "OTHER";
-            targetKey?: string;
-            targetType?: string;
+            targetKey: string;
+            targetType: string;
         };
         PdfSignatureVerifyRequest: {
-            expectedHash?: string;
-            expectedToken?: string;
-            pdfBase64?: string;
-            subjectId?: string;
+            expectedHash: string;
+            expectedToken: string;
+            pdfBase64: string;
+            subjectId: string;
         };
         ApiResponsePdfSignatureVerifyResponse: {
             data?: components["schemas"]["PdfSignatureVerifyResponse"];
@@ -70510,13 +70694,14 @@ export interface components {
             memberPaymentId?: number;
         };
         RejectConsentRequest: {
-            token?: string;
+            token: string;
         };
         InviteParentRequest: {
-            parentEmail?: string;
+            /** Format: email */
+            parentEmail: string;
         };
         ApproveConsentRequest: {
-            token?: string;
+            token: string;
         };
         PageViewBeaconRequest: {
             /** Format: int64 */
@@ -70527,15 +70712,15 @@ export interface components {
             scope: "TEAM" | "ORGANIZATION";
             /** Format: int64 */
             scopeId: number;
-            title?: string;
-            url?: string;
+            title: string;
+            url: string;
         };
         CreateOrganizationRequest: {
             city?: string;
             confirmDuplicate?: boolean;
             duplicateNameFingerprint?: string;
-            name?: string;
-            orgType?: string;
+            name: string;
+            orgType: string;
             /** Format: int64 */
             parentOrganizationId?: number;
             prefecture?: string;
@@ -70577,8 +70762,8 @@ export interface components {
         };
         CreateOfficerRequest: {
             is_visible?: boolean;
-            name?: string;
-            title?: string;
+            name: string;
+            title: string;
         };
         ApiResponseOfficerResponse: {
             data?: components["schemas"]["OfficerResponse"];
@@ -70668,7 +70853,7 @@ export interface components {
             leagueRoundType?: string;
             /** Format: int32 */
             lossPoints?: number;
-            name?: string;
+            name: string;
             scoreUnitLabel?: string;
             season?: string;
             /** Format: int32 */
@@ -70761,7 +70946,7 @@ export interface components {
             requiresPayment?: boolean;
             targetScope?: string;
             teamIds?: number[];
-            title?: string;
+            title: string;
         };
         ApiResponseSubmissionRequirementResponse: {
             data?: components["schemas"]["SubmissionRequirementResponse"];
@@ -70794,7 +70979,7 @@ export interface components {
             paymentItemId: number;
             targetScope?: string;
             teamIds?: number[];
-            title?: string;
+            title: string;
         };
         ApiResponseTournamentFeeResponse: {
             data?: components["schemas"]["TournamentFeeResponse"];
@@ -70923,7 +71108,7 @@ export interface components {
         };
         RelegateRequest: {
             message?: string;
-            teamIds?: number[];
+            teamIds: number[];
         };
         ApiResponseListLeagueTransferResponse: {
             data?: components["schemas"]["LeagueTransferResponse"][];
@@ -70960,7 +71145,7 @@ export interface components {
             message?: string;
             /** Format: int64 */
             targetOrganizationId?: number;
-            teamIds?: number[];
+            teamIds: number[];
         };
         CreateDivisionRequest: {
             /** Format: int32 */
@@ -70971,7 +71156,7 @@ export interface components {
             maxParticipants?: number;
             /** Format: int32 */
             minEntryCount?: number;
-            name?: string;
+            name: string;
             /** Format: int32 */
             playoffPromotionSlots?: number;
             /** Format: int32 */
@@ -71080,7 +71265,7 @@ export interface components {
         CreateMatchdayRequest: {
             /** Format: int32 */
             matchdayNumber?: number;
-            name?: string;
+            name: string;
             /** Format: date */
             scheduledDate?: string;
         };
@@ -71182,7 +71367,6 @@ export interface components {
             valueDecimal?: number;
             /** Format: int32 */
             valueInt?: number;
-            /** @example 14:30:00 */
             valueTime?: string;
         };
         BatchScoreRequest: {
@@ -71221,14 +71405,14 @@ export interface components {
         CreateEntryTemplateRequest: {
             description?: string;
             members: components["schemas"]["TemplateMemberItem"][];
-            name?: string;
+            name: string;
             /** Format: int32 */
             sortOrder?: number;
         };
         UnsealRequestCreateRequest: {
             /** Format: uuid */
             preRegistrationId: string;
-            reason?: string;
+            reason: string;
         };
         ApiResponseUnsealRequestResponse: {
             data?: components["schemas"]["UnsealRequestResponse"];
@@ -71276,7 +71460,7 @@ export interface components {
         CreateLegalFilingRequest: {
             /** Format: int64 */
             dwellingUnitId: number;
-            filingType?: string;
+            filingType: string;
             note?: string;
             /** Format: int64 */
             residentRegistryId: number;
@@ -71309,15 +71493,15 @@ export interface components {
             updatedAt?: string;
         };
         ResolveEscalationRequest: {
-            resolvedReason?: string;
+            resolvedReason: string;
         };
         FreezeEscalationRequest: {
-            reason?: string;
+            reason: string;
         };
         OrgWideSafetyCheckCreateRequest: {
             /** Format: int64 */
             organizationId: number;
-            triggerReason?: string;
+            triggerReason: string;
         };
         ApiResponseOrgWideSafetyCheckDto: {
             data?: components["schemas"]["OrgWideSafetyCheckDto"];
@@ -71343,7 +71527,7 @@ export interface components {
             /** Format: int64 */
             committeeId: number;
             considerationMemo?: string;
-            contactResult?: string;
+            contactResult: string;
             /** Format: date */
             nextVisitRecommendedAt?: string;
             /** Format: int64 */
@@ -71384,7 +71568,7 @@ export interface components {
             data?: components["schemas"]["AnnualReviewDto"];
         };
         CreateProxyInputConsentRequest: {
-            consentMethod?: string;
+            consentMethod: string;
             /** Format: date */
             effectiveFrom: string;
             /** Format: date */
@@ -71393,7 +71577,7 @@ export interface components {
             /** Format: int64 */
             proxyUserId: number;
             scannedDocumentS3Key?: string;
-            scopes?: string[];
+            scopes: string[];
             /** Format: int64 */
             subjectUserId: number;
             /** Format: int64 */
@@ -71501,7 +71685,7 @@ export interface components {
             refundOfEventId?: string;
         };
         ResolveByTokenRequest: {
-            token?: string;
+            token: string;
         };
         ApiResponseResolveTokenResponse: {
             data?: components["schemas"]["ResolveTokenResponse"];
@@ -71523,7 +71707,7 @@ export interface components {
             brandColor?: string;
             cardNumberLengthHint?: string;
             cardNumberRegex?: string;
-            displayName?: string;
+            displayName: string;
             logoUrl?: string;
         };
         ApiResponsePointCardProviderResponse: {
@@ -71560,7 +71744,7 @@ export interface components {
             /** Format: uuid */
             supersededRequestId?: string;
             taxCategory?: string;
-            title?: string;
+            title: string;
         };
         ApiResponsePaymentRequestResponse: {
             data?: components["schemas"]["PaymentRequestResponse"];
@@ -71702,12 +71886,12 @@ export interface components {
             transactionId: string;
         };
         WebAuthnReauthenticateCompleteRequest: {
-            authenticatorData?: string;
-            clientDataJson?: string;
-            credentialId?: string;
+            authenticatorData: string;
+            clientDataJson: string;
+            credentialId: string;
             /** Format: int64 */
             signCount?: number;
-            signature?: string;
+            signature: string;
         };
         NotificationCreditApprovalRequest: {
             /** Format: int64 */
@@ -71730,7 +71914,7 @@ export interface components {
             userId?: number;
         };
         NotificationCreditApprovalEmailRequest: {
-            code?: string;
+            code: string;
             /** Format: int64 */
             packageId: number;
             /** Format: uuid */
@@ -71823,8 +72007,8 @@ export interface components {
             opponentTeamId?: number;
         };
         MatchRecordAttachmentConfirmRequest: {
-            contentType?: string;
-            fileKey?: string;
+            contentType: string;
+            fileKey: string;
             /** Format: int64 */
             fileSize: number;
             originalFilename?: string;
@@ -71847,7 +72031,7 @@ export interface components {
             originalFilename?: string;
         };
         MatchRecordAttachmentPresignRequest: {
-            contentType?: string;
+            contentType: string;
             /** Format: int64 */
             fileSize: number;
         };
@@ -71876,7 +72060,7 @@ export interface components {
             endDateAfterStartDate?: boolean;
             /** Format: int64 */
             initialChairUserId: number;
-            name?: string;
+            name: string;
             /** @enum {string} */
             purposeTag?: "TOURNAMENT" | "GOVERNANCE" | "ELECTION" | "PROJECT" | "OTHER";
             /** Format: date */
@@ -72066,10 +72250,6 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
-        SnoozeRequest: {
-            /** Format: date-time */
-            snoozedUntil: string;
-        };
         ApiResponseRegenerateResponse: {
             data?: components["schemas"]["RegenerateResponse"];
         };
@@ -72084,7 +72264,7 @@ export interface components {
             autoCompleteReservation?: boolean;
             location?: string;
             note?: string;
-            qrToken?: string;
+            qrToken: string;
         };
         ApiResponseVerifyResponse: {
             data?: components["schemas"]["VerifyResponse"];
@@ -72119,7 +72299,7 @@ export interface components {
             verified?: boolean;
         };
         SelfCheckinRequest: {
-            locationQrToken?: string;
+            locationQrToken: string;
         };
         ApiResponseSelfCheckinResponse: {
             data?: components["schemas"]["SelfCheckinResponse"];
@@ -72170,8 +72350,8 @@ export interface components {
             villageName?: string;
         };
         AttachmentPresignRequest: {
-            content_type?: string;
-            file_name?: string;
+            content_type: string;
+            file_name: string;
             /** Format: int64 */
             size_bytes?: number;
         };
@@ -72185,14 +72365,14 @@ export interface components {
             upload_url?: string;
         };
         ConfirmFullRequest: {
-            content_type?: string;
-            file_name?: string;
-            r2_object_key?: string;
+            content_type: string;
+            file_name: string;
+            r2_object_key: string;
             /** Format: int64 */
             size_bytes?: number;
         };
         CreateTimetableSlotUserNoteFieldRequest: {
-            label?: string;
+            label: string;
             /** Format: int32 */
             maxLength?: number;
             placeholder?: string;
@@ -72270,7 +72450,7 @@ export interface components {
             reminders?: number[];
             /** Format: date-time */
             startAt: string;
-            title?: string;
+            title: string;
         };
         ApiResponsePersonalScheduleResponse: {
             data?: components["schemas"]["PersonalScheduleResponse"];
@@ -72332,7 +72512,7 @@ export interface components {
             /** @enum {string} */
             sourceType?: "SUBJECT" | "PROJECT" | "DIARY" | "FREE";
             termLabel?: string;
-            title?: string;
+            title: string;
         };
         ApiResponseReflectionThemeResponse: {
             data?: components["schemas"]["ReflectionThemeResponse"];
@@ -72388,7 +72568,7 @@ export interface components {
             /** Format: int32 */
             archivedCount?: number;
         };
-        EmptyRanchRequest: Record<string, never>;
+        EmptyRanchRequest: unknown;
         ApiResponseRanchState: {
             data?: components["schemas"]["RanchState"];
         };
@@ -72475,15 +72655,15 @@ export interface components {
             weekStartsOn?: string;
         };
         RanchVersionRequest: {
-            version?: string;
+            version: string;
         };
         ApiResponseOwnerSummary: {
             data?: components["schemas"]["OwnerSummary"];
         };
         RanchPurchaseRequest: {
-            priceVersion?: string;
-            skuKey?: string;
-            version?: string;
+            priceVersion: string;
+            skuKey: string;
+            version: string;
         };
         ApiResponseRanchPurchaseResult: {
             data?: components["schemas"]["RanchPurchaseResult"];
@@ -72503,7 +72683,7 @@ export interface components {
         RanchInteractionRequest: {
             /** @enum {string} */
             kind: "TOUCH";
-            version?: string;
+            version: string;
         };
         ApiResponseInteractionResult: {
             data?: components["schemas"]["InteractionResult"];
@@ -72522,7 +72702,7 @@ export interface components {
         RanchHatchRequest: {
             name: string;
             nameConfirmed: boolean;
-            version?: string;
+            version: string;
         };
         ApiResponseHatchResponse: {
             data?: components["schemas"]["HatchResponse"];
@@ -72612,7 +72792,7 @@ export interface components {
             /** Format: date */
             effective_until?: string;
             init_period_template?: string;
-            name?: string;
+            name: string;
             notes?: string;
             term_label?: string;
             visibility?: string;
@@ -72706,7 +72886,7 @@ export interface components {
             status?: string;
         };
         PaymentMethodConfirmRequest: {
-            paymentMethodId?: string;
+            paymentMethodId: string;
         };
         ApiResponsePaymentMethodResponse: {
             data?: components["schemas"]["PaymentMethodResponse"];
@@ -72718,7 +72898,7 @@ export interface components {
         BulkCheckoutRequest: {
             /** Format: int64 */
             beneficiaryUserId: number;
-            paymentItemIds?: number[];
+            paymentItemIds: number[];
         };
         ApiResponseBulkCheckoutResponse: {
             data?: components["schemas"]["BulkCheckoutResponse"];
@@ -72758,6 +72938,7 @@ export interface components {
             childUserId: number;
         };
         GuardianshipHandoverInitiateRequest: {
+            /** Format: email */
             childEmail?: string;
         };
         ApiResponseManualSyncResponse: {
@@ -72769,9 +72950,9 @@ export interface components {
             message?: string;
         };
         GoogleCalendarConnectRequest: {
-            code?: string;
-            redirectUri?: string;
-            state?: string;
+            code: string;
+            redirectUri: string;
+            state: string;
         };
         ApiResponseGoogleCalendarConnectResponse: {
             data?: components["schemas"]["GoogleCalendarConnectResponse"];
@@ -72782,8 +72963,8 @@ export interface components {
             googleCalendarId?: string;
         };
         AddFavoriteRequest: {
-            entityId?: string;
-            entityType?: string;
+            entityId: string;
+            entityType: string;
         };
         ApiResponseFavoriteResponse: {
             data?: components["schemas"]["FavoriteResponse"];
@@ -72946,6 +73127,7 @@ export interface components {
             status?: string;
         };
         CreateBillingQuoteRequest: {
+            couponCode?: string;
             productKey?: string;
             productKind?: string;
             /** Format: int64 */
@@ -72957,6 +73139,7 @@ export interface components {
             data?: components["schemas"]["BillingQuoteResponse"];
         };
         BillingQuoteResponse: {
+            campaignDiscount?: components["schemas"]["CampaignDiscount"];
             /** Format: date-time */
             expiresAt?: string;
             initialTotal?: components["schemas"]["Money"];
@@ -72970,6 +73153,14 @@ export interface components {
             productKind?: "PLAN" | "ADDON";
             /** Format: uuid */
             quoteId?: string;
+        };
+        CampaignDiscount: {
+            /** Format: int64 */
+            initialDiscountAmount?: number;
+            initialRegularTotal?: components["schemas"]["Money"];
+            /** Format: int64 */
+            nextDiscountAmount?: number;
+            nextRegularTotal?: components["schemas"]["Money"];
         };
         Money: {
             /** Format: int64 */
@@ -73047,7 +73238,7 @@ export interface components {
             status?: "PROCESSING" | "CANCELLED" | "PAID" | "EXPIRED" | "RETRY_REQUIRED";
         };
         BillingChangePreviewRequest: {
-            toProductKey?: string;
+            toProductKey: string;
             /** @enum {string} */
             toProductKind: "PLAN" | "ADDON";
             /** Format: int64 */
@@ -73095,9 +73286,25 @@ export interface components {
             data?: components["schemas"]["CheckoutSessionResponse"];
         };
         CheckoutSessionResponse: {
+            /** Format: uuid */
+            campaignPurchaseId?: string;
             checkoutUrl?: string;
             /** Format: date-time */
             expiresAt?: string;
+        };
+        ApiResponseResult: {
+            data?: components["schemas"]["Result"];
+        };
+        Result: {
+            campaignDiscount?: components["schemas"]["CampaignDiscount"];
+            checkoutUrl?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: uuid */
+            id?: string;
+            initialTotal?: components["schemas"]["Money"];
+            nextMonthlyTotal?: components["schemas"]["Money"];
+            state?: string;
         };
         FamilyAttendanceNoticeRequest: {
             attachedFileKeys?: string[];
@@ -73201,14 +73408,14 @@ export interface components {
             /** Format: int32 */
             capacity: number;
             category?: string;
-            description?: string;
+            description: string;
             /** Format: date-time */
             publishAt?: string;
             /** @enum {string} */
             rewardType: "HOURLY" | "DAILY" | "LUMP_SUM";
             /** Format: int64 */
             teamId: number;
-            title?: string;
+            title: string;
             /** @enum {string} */
             visibilityScope: "TEAM_MEMBERS" | "TEAM_MEMBERS_SUPPORTERS" | "JOBBER_INTERNAL" | "JOBBER_PUBLIC_BOARD" | "ORGANIZATION_SCOPE" | "CUSTOM_TEMPLATE";
             workAddress?: string;
@@ -73343,7 +73550,7 @@ export interface components {
             color?: string;
             description?: string;
             icon?: string;
-            name?: string;
+            name: string;
             /** Format: int64 */
             scopeId?: number;
             scopeType?: string;
@@ -73416,11 +73623,11 @@ export interface components {
         CreateLabelRequest: {
             color?: string;
             icon?: string;
-            name?: string;
+            name: string;
         };
         SuggestApplyRequest: {
             color?: string;
-            name?: string;
+            name: string;
             /** Format: int64 */
             sourceId: number;
             /** @enum {string} */
@@ -73454,7 +73661,7 @@ export interface components {
             organizationId?: number;
             /** Format: int64 */
             teamId?: number;
-            title?: string;
+            title: string;
             visibility?: string;
         };
         PhotoItem: {
@@ -73487,10 +73694,10 @@ export interface components {
             thumbnailUrl?: string;
         };
         MediaUploadUrlRequest: {
-            contentType?: string;
+            contentType: string;
             /** Format: int64 */
             fileSize?: number;
-            mediaType?: string;
+            mediaType: string;
         };
         ApiResponseMediaUploadUrlResponse: {
             data?: components["schemas"]["MediaUploadUrlResponse"];
@@ -73502,17 +73709,17 @@ export interface components {
             uploadUrl?: string;
         };
         CreateFileRequest: {
-            contentType?: string;
+            contentType: string;
             description?: string;
             downloadDisabled?: boolean;
-            fileKey?: string;
+            fileKey: string;
             /** Format: int64 */
             fileSize: number;
             /** Format: int64 */
             folderId: number;
             /** @enum {string} */
             minVisibleRole?: "SUPPORTERS_AND_ABOVE" | "MEMBERS_AND_ABOVE" | "ADMINS_AND_ABOVE";
-            name?: string;
+            name: string;
         };
         ApiResponseFileResponse: {
             data?: components["schemas"]["FileResponse"];
@@ -73542,8 +73749,8 @@ export interface components {
         };
         CreateVersionRequest: {
             comment?: string;
-            contentType?: string;
-            fileKey?: string;
+            contentType: string;
+            fileKey: string;
             /** Format: int64 */
             fileSize: number;
         };
@@ -73655,8 +73862,8 @@ export interface components {
             uploadUrl?: string;
         };
         PartUrlRequest: {
-            file_key?: string;
-            part_numbers?: number[];
+            file_key: string;
+            part_numbers: number[];
         };
         ApiResponsePartUrlResponse: {
             data?: components["schemas"]["PartUrlResponse"];
@@ -73672,8 +73879,8 @@ export interface components {
             uploadUrl?: string;
         };
         CompleteMultipartRequest: {
-            file_key?: string;
-            parts?: components["schemas"]["PartEtag"][];
+            file_key: string;
+            parts: components["schemas"]["PartEtag"][];
         };
         PartEtag: {
             etag?: string;
@@ -73689,8 +73896,8 @@ export interface components {
             fileSize?: number;
         };
         StartMultipartUploadRequest: {
-            content_type?: string;
-            file_name?: string;
+            content_type: string;
+            file_name: string;
             /** Format: int64 */
             file_size?: number;
             /** Format: int64 */
@@ -73736,11 +73943,11 @@ export interface components {
         CreatePermissionRequest: {
             /** Format: int64 */
             permissionTargetId: number;
-            permissionTargetType?: string;
-            permissionType?: string;
+            permissionTargetType: string;
+            permissionType: string;
             /** Format: int64 */
             targetId: number;
-            targetType?: string;
+            targetType: string;
         };
         ApiResponsePermissionResponse: {
             data?: components["schemas"]["PermissionResponse"];
@@ -73759,13 +73966,13 @@ export interface components {
             targetType?: string;
         };
         CreateFeedbackRequest: {
-            body?: string;
-            category?: string;
+            body: string;
+            category: string;
             isAnonymous?: boolean;
             /** Format: int64 */
             scopeId?: number;
-            scopeType?: string;
-            title?: string;
+            scopeType: string;
+            title: string;
         };
         ApiResponseFeedbackResponse: {
             data?: components["schemas"]["FeedbackResponse"];
@@ -73809,7 +74016,7 @@ export interface components {
             speaker?: string;
             /** Format: date-time */
             startAt?: string;
-            title?: string;
+            title: string;
         };
         ApiResponseTimetableItemResponse: {
             data?: components["schemas"]["TimetableItemResponse"];
@@ -73820,7 +74027,7 @@ export interface components {
             /** Format: int32 */
             maxQuantity?: number;
             minRegistrationRole?: string;
-            name?: string;
+            name: string;
             price?: number;
             /** Format: int32 */
             sortOrder?: number;
@@ -73891,10 +74098,11 @@ export interface components {
             userId?: number;
         };
         GuestRegistrationRequest: {
-            guestEmail?: string;
-            guestName?: string;
+            /** Format: email */
+            guestEmail: string;
+            guestName: string;
             guestPhone?: string;
-            inviteToken?: string;
+            inviteToken: string;
             note?: string;
             /** Format: int32 */
             quantity?: number;
@@ -74000,7 +74208,7 @@ export interface components {
         };
         CheckinRequest: {
             note?: string;
-            qrToken?: string;
+            qrToken: string;
         };
         ApiResponseCheckinResponse: {
             data?: components["schemas"]["CheckinResponse"];
@@ -74022,10 +74230,10 @@ export interface components {
             ticketId?: number;
         };
         ErrorReportRequest: {
-            errorMessage?: string;
+            errorMessage: string;
             /** Format: date-time */
             occurredAt: string;
-            pageUrl?: string;
+            pageUrl: string;
             requestId?: string;
             stackTrace?: string;
             userAgent?: string;
@@ -74052,7 +74260,7 @@ export interface components {
             version: number;
         };
         EffortSharePreviewRequest: {
-            definitionToken?: string;
+            definitionToken: string;
             mappings: components["schemas"]["EffortShareMapping"][];
             selectedFieldKeys: string[];
             /** Format: int64 */
@@ -74095,7 +74303,7 @@ export interface components {
             autoArchiveAt?: string;
             body?: string;
             cardSize?: string;
-            cardType?: string;
+            cardType: string;
             colorLabel?: string;
             /** Format: int32 */
             positionX?: number;
@@ -74154,7 +74362,7 @@ export interface components {
             workerUserId?: number;
         };
         RejectCompletionRequest: {
-            reason?: string;
+            reason: string;
         };
         CancelContractRequest: {
             reason?: string;
@@ -74239,12 +74447,12 @@ export interface components {
             usedCount?: number;
         };
         CommitteeStatusTransitionRequest: {
-            action?: string;
+            action: string;
         };
         CommitteeInviteRequest: {
             /** Format: int32 */
             expiresInDays?: number;
-            inviteeUserIds?: number[];
+            inviteeUserIds: number[];
             message?: string;
             /** @enum {string} */
             proposedRole?: "CHAIR" | "VICE_CHAIR" | "SECRETARY" | "MEMBER";
@@ -74306,7 +74514,7 @@ export interface components {
             confirmationMode: "NONE" | "OPTIONAL" | "REQUIRED";
             /** Format: int64 */
             contentId?: number;
-            contentType?: string;
+            contentType: string;
             customBody?: string;
             customHeadline?: string;
             customTitle?: string;
@@ -74340,7 +74548,7 @@ export interface components {
             targetScope?: "COMMITTEE_ONLY" | "PARENT_ORG" | "PARENT_ORG_AND_CHILDREN";
         };
         InviteByTokenRequest: {
-            inviteToken?: string;
+            inviteToken: string;
         };
         ApiResponseCommitteeMemberResponse: {
             data?: components["schemas"]["CommitteeMemberResponse"];
@@ -74420,7 +74628,7 @@ export interface components {
             data?: components["schemas"]["RecipientResponse"][];
         };
         AdminSkipRecipientRequest: {
-            reason?: string;
+            reason: string;
         };
         CirculationAttachmentPresignRequest: {
             contentType: string;
@@ -74454,7 +74662,7 @@ export interface components {
             succeeded?: number[];
         };
         AddReactionRequest: {
-            emoji?: string;
+            emoji: string;
         };
         ApiResponseChatMessageResponse: {
             data?: components["schemas"]["ChatMessageResponse"];
@@ -74536,8 +74744,8 @@ export interface components {
             /** Format: int64 */
             categoryId: number;
             copyHistory?: boolean;
-            scopeType?: string;
-            title?: string;
+            scopeType: string;
+            title: string;
         };
         ApiResponseMigrateToBoardResponse: {
             data?: components["schemas"]["MigrateToBoardResponse"];
@@ -74553,7 +74761,7 @@ export interface components {
             iconKey?: string;
             isPrivate?: boolean;
             memberUserIds?: number[];
-            name?: string;
+            name: string;
             /** Format: int64 */
             organizationId?: number;
             /** Format: int64 */
@@ -74629,15 +74837,15 @@ export interface components {
             unreadCount?: number;
         };
         AttachmentRequest: {
-            contentType?: string;
-            fileKey?: string;
-            fileName?: string;
+            contentType: string;
+            fileKey: string;
+            fileName: string;
             /** Format: int64 */
             fileSize: number;
         };
         SendMessageRequest: {
             attachments?: components["schemas"]["AttachmentRequest"][];
-            body?: string;
+            body: string;
             /** Format: int64 */
             parentId?: number;
             /** Format: int64 */
@@ -74654,7 +74862,7 @@ export interface components {
             roleId?: number;
             /** Format: int64 */
             scopeId: number;
-            scopeType?: string;
+            scopeType: string;
         };
         ApiResponseMembershipInviteResponse: {
             data?: components["schemas"]["MembershipInviteResponse"];
@@ -74675,7 +74883,7 @@ export interface components {
             tokenId?: number;
         };
         AddMemberRequest: {
-            userIds?: number[];
+            userIds: number[];
         };
         ApiResponseListMemberResponse: {
             data?: components["schemas"]["MemberResponse"][];
@@ -74703,16 +74911,16 @@ export interface components {
         };
         InviteToZimmerRequest: {
             shareHistory?: boolean;
-            userIds?: number[];
+            userIds: number[];
         };
         ChannelIconUploadUrlRequest: {
-            content_type?: string;
-            file_name?: string;
+            content_type: string;
+            file_name: string;
             /** Format: int64 */
             file_size: number;
         };
         StartConversationRequest: {
-            userIds?: number[];
+            userIds: number[];
         };
         AddBookmarkRequest: {
             /** Format: int64 */
@@ -74722,10 +74930,10 @@ export interface components {
         CreateChatFolderRequest: {
             color?: string;
             icon?: string;
-            name?: string;
+            name: string;
         };
         GlobalCreateThreadRequest: {
-            body?: string;
+            body: string;
             /** Format: int64 */
             categoryId?: number;
             /** Format: int64 */
@@ -74735,16 +74943,16 @@ export interface components {
             priority?: string;
             readTrackingMode?: string;
             scopeId?: string;
-            scopeType?: string;
+            scopeType: string;
             /** Format: uuid */
             scopeVillageId?: string;
             /** Format: int64 */
             sourceId?: number;
             sourceType?: string;
-            title?: string;
+            title: string;
         };
         GlobalCreateReplyRequest: {
-            body?: string;
+            body: string;
         };
         SetArchiveRequest: {
             is_archived?: boolean;
@@ -74752,7 +74960,7 @@ export interface components {
         ReadAllRequest: {
             /** Format: int64 */
             scopeId?: number;
-            scopeType?: string;
+            scopeType: string;
             /** Format: uuid */
             scopeVillageId?: string;
         };
@@ -74764,7 +74972,7 @@ export interface components {
             markedCount?: number;
         };
         CreateReactionRequest: {
-            emoji?: string;
+            emoji: string;
             /** Format: int64 */
             targetId: number;
             targetType: string;
@@ -74774,11 +74982,11 @@ export interface components {
             description?: string;
             /** Format: int32 */
             displayOrder?: number;
-            name?: string;
+            name: string;
             postMinRole?: string;
             /** Format: int64 */
             scopeId?: number;
-            scopeType?: string;
+            scopeType: string;
             /** Format: uuid */
             scopeVillageId?: string;
         };
@@ -74802,7 +75010,7 @@ export interface components {
             targetType?: string;
         };
         ReverseTransactionRequest: {
-            reason?: string;
+            reason: string;
         };
         ApiResponseTransactionResponse: {
             data?: components["schemas"]["TransactionResponse"];
@@ -74833,7 +75041,7 @@ export interface components {
             amount: number;
             /** Format: int64 */
             categoryId: number;
-            description?: string;
+            description: string;
             /** Format: int64 */
             fiscalYearId: number;
             memo?: string;
@@ -74841,7 +75049,7 @@ export interface components {
             reference?: string;
             /** Format: date */
             transactionDate: string;
-            transactionType?: string;
+            transactionType: string;
         };
         ApiResponseCsvImportResultResponse: {
             data?: components["schemas"]["CsvImportResultResponse"];
@@ -74856,7 +75064,7 @@ export interface components {
         };
         CreateSeriesRequest: {
             description?: string;
-            name?: string;
+            name: string;
             /** Format: int64 */
             organizationId?: number;
             /** Format: int64 */
@@ -74882,17 +75090,19 @@ export interface components {
             postId?: number;
             previewToken?: string;
             previewUrl?: string;
+            /** Format: int32 */
+            version?: number;
         };
         BlogMediaUploadUrlRequest: {
             /** Format: int64 */
             blog_post_id?: number;
-            content_type?: string;
+            content_type: string;
             /** Format: int64 */
             file_size?: number;
-            media_type?: string;
+            media_type: string;
             /** Format: int64 */
             scope_id: number;
-            scope_type?: string;
+            scope_type: string;
         };
         ApiResponseBlogMediaUploadUrlResponse: {
             data?: components["schemas"]["BlogMediaUploadUrlResponse"];
@@ -74911,11 +75121,11 @@ export interface components {
         };
         WebAuthnRegisterCompleteRequest: {
             aaguid?: string;
-            attestationObject?: string;
-            clientDataJson?: string;
-            credentialId?: string;
+            attestationObject: string;
+            clientDataJson: string;
+            credentialId: string;
             deviceName?: string;
-            publicKey?: string;
+            publicKey: string;
         };
         ApiResponseWebAuthnRegisterBeginResponse: {
             data?: components["schemas"]["WebAuthnRegisterBeginResponse"];
@@ -74949,13 +75159,13 @@ export interface components {
             purpose: "POINTCARD_PRESENT" | "SUPPORT_ACCESS_GRANT" | "PASSKEY_MANAGE" | "PASSKEY_REGISTER" | "PAYMENT_APPROVAL";
         };
         WebAuthnLoginCompleteRequest: {
-            authenticatorData?: string;
-            clientDataJson?: string;
-            credentialId?: string;
+            authenticatorData: string;
+            clientDataJson: string;
+            credentialId: string;
             loginChallenge?: string;
             /** Format: int64 */
             signCount?: number;
-            signature?: string;
+            signature: string;
             userHandle?: string;
         };
         ApiResponseTokenResponse: {
@@ -74981,41 +75191,45 @@ export interface components {
             timeout?: number;
         };
         VerifyEmailRequest: {
-            token?: string;
+            token: string;
         };
         ResendVerificationRequest: {
-            email?: string;
+            /** Format: email */
+            email: string;
         };
         RegisterRequest: {
             birthDate?: string;
             birth_date?: string;
-            email?: string;
-            firstName?: string;
+            /** Format: email */
+            email: string;
+            firstName: string;
             inviteToken?: string;
-            lastName?: string;
+            lastName: string;
             locale?: string;
-            nickname?: string;
-            password?: string;
+            nickname: string;
+            password: string;
             postalCode?: string;
             privacyPolicyAccepted?: boolean;
-            privacyPolicyVersion?: string;
+            privacyPolicyVersion: string;
             timezone?: string;
         };
         RequestPasswordResetRequest: {
-            email?: string;
+            /** Format: email */
+            email: string;
         };
         ConfirmPasswordResetRequest: {
-            newPassword?: string;
-            token?: string;
+            newPassword: string;
+            token: string;
         };
         LoginRequest: {
             deviceFingerprint?: string;
-            email?: string;
-            password?: string;
+            /** Format: email */
+            email: string;
+            password: string;
             rememberMe?: boolean;
         };
         VerifyTotpRequest: {
-            totpCode?: string;
+            totpCode: string;
         };
         ApiResponseBackupCodesResponse: {
             data?: components["schemas"]["BackupCodesResponse"];
@@ -75027,7 +75241,7 @@ export interface components {
             code?: string;
             /** @enum {string} */
             method?: "TOTP" | "BACKUP_CODE" | "EMAIL";
-            mfaSessionToken?: string;
+            mfaSessionToken: string;
             totpCode?: string;
         };
         ApiResponseMfaLoginTokenResponse: {
@@ -75060,13 +75274,13 @@ export interface components {
             token?: string;
         };
         MfaEmailSendRequest: {
-            mfaSessionToken?: string;
+            mfaSessionToken: string;
         };
         EnableEmailTwoFactorRequest: {
-            code?: string;
+            code: string;
         };
         DisableTwoFactorRequest: {
-            code?: string;
+            code: string;
             currentPassword?: string;
             /** @enum {string} */
             method: "TOTP" | "BACKUP_CODE" | "EMAIL";
@@ -75078,7 +75292,7 @@ export interface components {
             method?: "TOTP" | "BACKUP_CODE" | "EMAIL";
         };
         ResolveEvaluationRequest: {
-            resolutionNote?: string;
+            resolutionNote: string;
         };
         RejectApplicationRequest: {
             reason?: string;
@@ -75101,8 +75315,8 @@ export interface components {
             data?: components["schemas"]["AdClickResponse"];
         };
         UnsubscribeRequest: {
-            channels?: ("ANNOUNCEMENT" | "EMAIL" | "PUSH" | "BANNER")[];
-            token?: string;
+            channels: ("ANNOUNCEMENT" | "EMAIL" | "PUSH" | "BANNER")[];
+            token: string;
         };
         UnsubscribeResultResponse: {
             disabledChannels?: ("ANNOUNCEMENT" | "EMAIL" | "PUSH" | "BANNER")[];
@@ -75135,7 +75349,7 @@ export interface components {
             data?: components["schemas"]["AdminRegenerateResponse"];
         };
         CreateInternalNoteRequest: {
-            note?: string;
+            note: string;
         };
         ApiResponseInternalNoteResponse: {
             data?: components["schemas"]["InternalNoteResponse"];
@@ -75153,7 +75367,7 @@ export interface components {
         };
         EscalateRequest: {
             guidelineSection?: string;
-            reason?: string;
+            reason: string;
         };
         ApiResponseReportActionResponse: {
             data?: components["schemas"]["ReportActionResponse"];
@@ -75174,10 +75388,10 @@ export interface components {
             reportId?: number;
         };
         BulkResolveRequest: {
-            actionType?: string;
+            actionType: string;
             guidelineSection?: string;
             note?: string;
-            reportIds?: number[];
+            reportIds: number[];
         };
         ApiResponseMapStringInteger: {
             data?: {
@@ -75213,7 +75427,7 @@ export interface components {
         };
         LineItemRequest: {
             amount: number;
-            description?: string;
+            description: string;
             taxRate: number;
         };
         ApiResponseReceiptResponse: {
@@ -75281,9 +75495,10 @@ export interface components {
             message?: string;
         };
         VoidReceiptRequest: {
-            reason?: string;
+            reason: string;
         };
         SendEmailRequest: {
+            /** Format: email */
             email?: string;
         };
         ApiResponseSendEmailResponse: {
@@ -75346,7 +75561,7 @@ export interface components {
             issuedTo?: string;
             /** Format: int64 */
             scopeId: number;
-            scopeType?: string;
+            scopeType: string;
         };
         ApiResponseDownloadZipResponse: {
             data?: components["schemas"]["DownloadZipResponse"];
@@ -75360,14 +75575,14 @@ export interface components {
         };
         BulkCreateReceiptRequest: {
             description?: string;
-            memberPaymentIds?: number[];
+            memberPaymentIds: number[];
             /** Format: int64 */
             presetId?: number;
             sealStamp?: boolean;
         };
         BulkVoidReceiptRequest: {
-            reason?: string;
-            receiptIds?: number[];
+            reason: string;
+            receiptIds: number[];
         };
         ApiResponseBulkVoidResultResponse: {
             data?: components["schemas"]["BulkVoidResultResponse"];
@@ -75384,14 +75599,14 @@ export interface components {
             sealStamp?: boolean;
         };
         BulkApproveQueueRequest: {
-            queueIds?: number[];
+            queueIds: number[];
             sealStamp?: boolean;
         };
         CreateSynonymRequest: {
             memo?: string;
             /** Format: uuid */
             providerId: string;
-            synonymDisplay?: string;
+            synonymDisplay: string;
         };
         ApiResponseSynonymResponse: {
             data?: components["schemas"]["SynonymResponse"];
@@ -75416,7 +75631,7 @@ export interface components {
             description?: string;
             fieldsJson: string;
             icon?: string;
-            name?: string;
+            name: string;
         };
         ApiResponseBatchRunResponse: {
             data?: components["schemas"]["BatchRunResponse"];
@@ -75428,11 +75643,11 @@ export interface components {
             processedCount?: number;
         };
         CreateActionTemplateRequest: {
-            actionType?: string;
+            actionType: string;
             isDefault?: boolean;
-            name?: string;
+            name: string;
             reason?: string;
-            templateText?: string;
+            templateText: string;
         };
         ApiResponseRegenerateWeeklySummaryResponse: {
             data?: components["schemas"]["RegenerateWeeklySummaryResponse"];
@@ -75448,25 +75663,23 @@ export interface components {
         DuplicateTemplateRequest: {
             /** Format: int64 */
             targetScopeId: number;
-            targetScopeType?: string;
+            targetScopeType: string;
         };
         ImportTemplateRequest: {
             /** Format: int64 */
             presetId: number;
             /** Format: int64 */
             scopeId: number;
-            scopeType?: string;
+            scopeType: string;
         };
         CreateActivityRequest: {
             /** Format: date */
             activityDate: string;
-            /** @example 14:30:00 */
             activityTimeEnd?: string;
-            /** @example 14:30:00 */
             activityTimeStart?: string;
             description?: string;
             fieldValues?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             fileIds?: number[];
             participantUserIds?: number[];
@@ -75475,7 +75688,7 @@ export interface components {
             scheduleId?: number;
             /** Format: int64 */
             templateId: number;
-            title?: string;
+            title: string;
             visibility?: string;
         };
         ActivityVersionRequest: {
@@ -75486,7 +75699,7 @@ export interface components {
             roleLabels?: {
                 [key: string]: string;
             };
-            userIds?: number[];
+            userIds: number[];
         };
         ActivityParticipantResponse: {
             /** Format: date-time */
@@ -75510,17 +75723,15 @@ export interface components {
         CreateDraftActivityRequest: {
             /** Format: date */
             activityDate: string;
-            /** @example 14:30:00 */
             activityTimeEnd?: string;
-            /** @example 14:30:00 */
             activityTimeStart?: string;
             description?: string;
             fieldValues?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             /** Format: int64 */
             templateId?: number;
-            title?: string;
+            title: string;
             visibility?: string;
         };
         CreateDraftFromScheduleRequest: {
@@ -75532,9 +75743,7 @@ export interface components {
             activityDate?: string;
             /** Format: date */
             activityEndDate?: string | null;
-            /** @example 14:30:00 */
             activityTimeEnd?: string | null;
-            /** @example 14:30:00 */
             activityTimeStart?: string | null;
             attachments?: string | null;
             autoGeneratedFromSchedule: boolean;
@@ -75590,7 +75799,7 @@ export interface components {
             /** @enum {string} */
             category?: "WORK" | "PRIVATE" | "OTHER";
             completes_todo?: boolean;
-            content?: string;
+            content: string;
             /** Format: int32 */
             duration_minutes?: number;
             /** Format: date */
@@ -75649,7 +75858,7 @@ export interface components {
             data?: components["schemas"]["ActionMemoResponse"];
         };
         AddTagsToMemoRequest: {
-            tag_ids?: number[];
+            tag_ids: number[];
         };
         PublishToTeamRequest: {
             extra_comment?: string;
@@ -75702,7 +75911,7 @@ export interface components {
         };
         CreateActionMemoTagRequest: {
             color?: string;
-            name?: string;
+            name: string;
         };
         ActionMemoTagResponse: {
             color?: string;
@@ -75909,9 +76118,7 @@ export interface components {
             description?: string;
             /** Format: date */
             matchDate?: string;
-            /** @example 14:30:00 */
             matchTimeEnd?: string;
-            /** @example 14:30:00 */
             matchTimeStart?: string;
             /** Format: int64 */
             postedByTeamId?: number;
@@ -75957,27 +76164,28 @@ export interface components {
             todoIds: number[];
         };
         ForceUnlockRequest: {
-            reason?: string;
+            reason: string;
         };
         CompletionModeRequest: {
-            completionMode?: string;
+            completionMode: string;
         };
         ChangePasswordRequest: {
-            currentPassword?: string;
-            newPassword?: string;
+            currentPassword: string;
+            newPassword: string;
         };
         RequestEmailChangeRequest: {
-            currentPassword?: string;
-            newEmail?: string;
+            currentPassword: string;
+            /** Format: email */
+            newEmail: string;
         };
         SelfReviewRequest: {
-            action?: string;
+            action: string;
         };
         PublishRequest: {
             /** Format: date-time */
             publishedAt?: string;
             rejectionReason?: string;
-            status?: string;
+            status: string;
         };
         ContactSpaceVisibilityRequest: {
             isPublic: boolean;
@@ -76111,10 +76319,10 @@ export interface components {
             userId?: number;
         };
         BulkAttendanceRequest: {
-            attendances?: components["schemas"]["BulkAttendanceItem"][];
+            attendances: components["schemas"]["BulkAttendanceItem"][];
         };
         UpdateMemberCalendarColorRequest: {
-            calendarColor?: string;
+            calendarColor: string;
         };
         ApiResponseMemberCalendarColorResponse: {
             data?: components["schemas"]["MemberCalendarColorResponse"];
@@ -76126,8 +76334,8 @@ export interface components {
             userId?: number;
         };
         BulkStatusChangeRequest: {
-            status?: string;
-            todoIds?: number[];
+            status: string;
+            todoIds: number[];
         };
         BulkStatusChangeResponse: {
             data?: components["schemas"]["TodoStatusChangeResponse"][];
@@ -76168,7 +76376,7 @@ export interface components {
             sortOrder?: number;
         };
         FieldSortOrderRequest: {
-            fieldOrders?: components["schemas"]["FieldOrderEntry"][];
+            fieldOrders: components["schemas"]["FieldOrderEntry"][];
         };
         ApiResponseSortOrderResponse: {
             data?: components["schemas"]["SortOrderResponse"];
@@ -76186,7 +76394,6 @@ export interface components {
             /** Format: int32 */
             capacity?: number;
             clearApprovalMode?: boolean;
-            /** @example 14:30:00 */
             endTime?: string;
             /** Format: int64 */
             lineId?: number;
@@ -76196,7 +76403,6 @@ export interface components {
             slotDate?: string;
             /** Format: int64 */
             staffUserId?: number;
-            /** @example 14:30:00 */
             startTime?: string;
             title?: string;
         };
@@ -76210,7 +76416,6 @@ export interface components {
             clearStaffUserId?: boolean;
             /** @enum {string} */
             dayOfWeek?: "MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN";
-            /** @example 14:30:00 */
             endTime?: string;
             endsNextDay?: boolean;
             isActive?: boolean;
@@ -76220,7 +76425,6 @@ export interface components {
             price?: number;
             /** Format: int64 */
             staffUserId?: number;
-            /** @example 14:30:00 */
             startTime?: string;
             title?: string;
         };
@@ -76229,46 +76433,46 @@ export interface components {
              * @description 一般公開予約を許可するか（null=据え置き）
              * @example false
              */
-            allowPublicReservation?: boolean;
+            allowPublicReservation?: boolean | null;
             /**
              * @description 承認モードの既定値（AUTO/MANUAL / null=据え置き）
              * @example AUTO
-             * @enum {string}
+             * @enum {string|null}
              */
-            approvalMode?: "AUTO" | "MANUAL";
+            approvalMode?: "AUTO" | "MANUAL" | null;
             /**
              * Format: int32
              * @description キャンセル受付の締切（予約開始の何時間前まで・0〜8760 / null=据え置き）
              * @example 24
              */
-            cancelDeadlineHours?: number;
+            cancelDeadlineHours?: number | null;
             /**
              * @description 仮押さえ自動失効を無効化するか（true=自動失効しない。pendingExpireHours より優先）
              * @example false
              */
-            clearPendingExpireHours?: boolean;
+            clearPendingExpireHours?: boolean | null;
             /**
              * Format: int32
              * @description 仮押さえ(PENDING)を自動キャンセルするまでの時間数（1〜168 / null=据え置き）
              * @example 24
              */
-            pendingExpireHours?: number;
+            pendingExpireHours?: number | null;
             /**
              * @description リマインド送信タイミング（予約開始の何時間前か）の CSV 文字列（null=据え置き）
              * @example 24,1
              */
-            remindBeforeHours?: string;
+            remindBeforeHours?: string | null;
             /**
              * @description 自由入力の呼称（CUSTOM 選択時のみ有効・30文字以内 / null=据え置き）
              * @example 施術台
              */
-            resourceNameCustom?: string;
+            resourceNameCustom?: string | null;
             /**
              * @description 予約対象の呼称プリセット（null=据え置き）
              * @example SEAT
-             * @enum {string}
+             * @enum {string|null}
              */
-            resourceNameType?: "DEFAULT" | "STAFF" | "SEAT" | "COURT" | "BED" | "LANE" | "CUSTOM";
+            resourceNameType?: "DEFAULT" | "STAFF" | "SEAT" | "COURT" | "BED" | "LANE" | "CUSTOM" | null;
         };
         ApiResponseReservationSettingsResponse: {
             data?: components["schemas"]["ReservationSettingsResponse"];
@@ -76302,7 +76506,7 @@ export interface components {
              * @description 仮押さえ(PENDING)を自動キャンセルするまでの時間数（null=自動失効しない）
              * @example 24
              */
-            pendingExpireHours?: number;
+            pendingExpireHours?: number | null;
             /**
              * @description リマインド送信タイミング（予約開始の何時間前か）の CSV 文字列
              * @example 24,1
@@ -76312,7 +76516,7 @@ export interface components {
              * @description 自由入力の呼称（resourceNameType=CUSTOM のときのみ非 null）
              * @example 施術台
              */
-            resourceNameCustom?: string;
+            resourceNameCustom?: string | null;
             /**
              * @description 予約対象の呼称プリセット。DEFAULT=未設定（従来の『予約対象』表示）
              * @example SEAT
@@ -76330,7 +76534,6 @@ export interface components {
             clearLineId?: boolean;
             /** @enum {string} */
             dayOfWeek?: "MON" | "TUE" | "WED" | "THU" | "FRI" | "SAT" | "SUN";
-            /** @example 14:30:00 */
             endTime?: string;
             endsNextDay?: boolean;
             forceCancelConflicting?: boolean;
@@ -76339,7 +76542,6 @@ export interface components {
             /** Format: int64 */
             lineId?: number;
             reason?: string;
-            /** @example 14:30:00 */
             startTime?: string;
         };
         UpdateNotificationRecipientRequest: {
@@ -76406,10 +76608,8 @@ export interface components {
             isActive?: boolean;
             /** Format: int32 */
             maxQueueSize?: number;
-            name?: string;
-            /** @example 14:30:00 */
+            name: string;
             operatingTimeFrom?: string;
-            /** @example 14:30:00 */
             operatingTimeTo?: string;
         };
         SortOrderEntry: {
@@ -76419,7 +76619,7 @@ export interface components {
             sortOrder: number;
         };
         SortOrderRequest: {
-            orders?: components["schemas"]["SortOrderEntry"][];
+            orders: components["schemas"]["SortOrderEntry"][];
         };
         ApiResponseSubleaseDetailResponse: {
             data?: components["schemas"]["SubleaseDetailResponse"];
@@ -76524,7 +76724,7 @@ export interface components {
         UpdateKbTemplateRequest: {
             body?: string;
             icon?: string;
-            name?: string;
+            name: string;
             /** Format: int64 */
             version: number;
         };
@@ -76533,7 +76733,7 @@ export interface components {
             accessLevel?: "ALL_MEMBERS" | "ADMIN_ONLY" | "CUSTOM";
             body?: string;
             icon?: string;
-            title?: string;
+            title: string;
             /** Format: int64 */
             version: number;
         };
@@ -76559,9 +76759,7 @@ export interface components {
             purpose?: string;
             /** Format: int32 */
             stayNights?: number;
-            /** @example 14:30:00 */
             timeFrom: string;
-            /** @example 14:30:00 */
             timeTo: string;
         };
         ApiResponseBookingDetailResponse: {
@@ -76636,9 +76834,7 @@ export interface components {
             slotCount?: number;
             /** Format: int32 */
             stayNights?: number;
-            /** @example 14:30:00 */
             timeFrom?: string;
-            /** @example 14:30:00 */
             timeTo?: string;
         };
         BookingUsageDto: {
@@ -76723,7 +76919,7 @@ export interface components {
             returnedAt?: string;
         };
         BulkReturnRequest: {
-            assignmentIds?: number[];
+            assignmentIds: number[];
             note?: string;
         };
         ApiResponseBulkReturnResponse: {
@@ -76829,10 +77025,8 @@ export interface components {
         DailyAttendanceUpdateRequest: {
             /** @enum {string} */
             absenceReason?: "SICK" | "INJURY" | "FAMILY_REASON" | "BEREAVEMENT" | "INFECTIOUS_DISEASE" | "MENTAL_HEALTH" | "OFFICIAL_BUSINESS" | "OTHER";
-            /** @example 14:30:00 */
             arrivalTime?: string;
             comment?: string;
-            /** @example 14:30:00 */
             leaveTime?: string;
             /** @enum {string} */
             status?: "ATTENDING" | "PARTIAL" | "ABSENT" | "UNDECIDED";
@@ -76843,7 +77037,6 @@ export interface components {
         DailyAttendanceResponse: {
             /** @enum {string} */
             absenceReason?: "SICK" | "INJURY" | "FAMILY_REASON" | "BEREAVEMENT" | "INFECTIOUS_DISEASE" | "MENTAL_HEALTH" | "OFFICIAL_BUSINESS" | "OTHER";
-            /** @example 14:30:00 */
             arrivalTime?: string;
             /** Format: date */
             attendanceDate?: string;
@@ -76854,7 +77047,6 @@ export interface components {
             familyNoticeId?: number;
             /** Format: int64 */
             id?: number;
-            /** @example 14:30:00 */
             leaveTime?: string;
             /** Format: date-time */
             recordedAt?: string;
@@ -76875,6 +77067,7 @@ export interface components {
         };
         UpdateAdvertiserAccountRequest: {
             companyName?: string;
+            /** Format: email */
             contactEmail?: string;
         };
         UpdateTeamRequest: {
@@ -76960,7 +77153,7 @@ export interface components {
             value?: string;
         };
         Outcome: {
-            status?: string;
+            status: string;
         };
         ApiResponseItem: {
             data?: components["schemas"]["Item"];
@@ -77024,14 +77217,14 @@ export interface components {
         };
         ReviewUnflagRequest: {
             reviewNote?: string;
-            status?: string;
+            status: string;
         };
         EscalateReReviewRequest: {
-            escalationReason?: string;
+            escalationReason: string;
         };
         ReviewReReviewRequest: {
             reviewNote?: string;
-            status?: string;
+            status: string;
         };
         UpdateWallpaperStatusRequest: {
             isActive: boolean;
@@ -77048,16 +77241,16 @@ export interface components {
         };
         UpdateLevelAvailabilityRequest: {
             available?: boolean;
-            level?: string;
+            level: string;
         };
         UpdateModuleActiveRequest: {
             isActive: boolean;
         };
         FeedbackStatusRequest: {
-            status?: string;
+            status: string;
         };
         FeedbackRespondRequest: {
-            adminResponse?: string;
+            adminResponse: string;
             isPublicResponse?: boolean;
         };
         ErrorReportUpdateRequest: {
@@ -77135,12 +77328,12 @@ export interface components {
             assigneeId?: number;
         };
         ErrorReportBulkUpdateRequest: {
-            ids?: number[];
+            ids: number[];
             status: string;
         };
         ReviewAppealRequest: {
             reviewNote?: string;
-            status?: string;
+            status: string;
         };
         ApiResponseAppealResponse: {
             data?: components["schemas"]["AppealResponse"];
@@ -77222,11 +77415,11 @@ export interface components {
             reviewNote?: string;
         };
         RejectOperationalCampaignRequest: {
-            reason?: string;
+            reason: string;
         };
         ResolveConflictRequest: {
             mergedData?: string;
-            resolution?: string;
+            resolution: string;
         };
         ApiResponseConflictDetailResponse: {
             data?: components["schemas"]["ConflictDetailResponse"];
@@ -77255,7 +77448,6 @@ export interface components {
         };
         UpdateShiftSlotRequest: {
             assignedUserIds?: number[];
-            /** @example 14:30:00 */
             endTime?: string;
             endsNextDay?: boolean;
             /** @description 枠の日付変更に伴う希望の日付移動を確認したか。省略・null・false は未確認 */
@@ -77267,7 +77459,6 @@ export interface components {
             requiredCount?: number;
             /** Format: date */
             slotDate?: string;
-            /** @example 14:30:00 */
             startTime?: string;
         };
         SlotAssignmentPatchRequest: {
@@ -77406,6 +77597,7 @@ export interface components {
             commuteMinutes?: number;
             contactAddress?: string;
             contactAddressKana?: string;
+            /** Format: email */
             contactEmail?: string;
             contactPhone?: string;
             currentAddress?: string;
@@ -77550,10 +77742,10 @@ export interface components {
             votingStatus?: string;
         };
         ReviewDelegationRequest: {
-            status?: string;
+            status: string;
         };
         RevokeProxyInputConsentRequest: {
-            revokeMethod?: string;
+            revokeMethod: string;
             revokeReason?: string;
             /** Format: int64 */
             revokeWitnessedByUserId?: number;
@@ -77660,7 +77852,7 @@ export interface components {
             title?: string;
         };
         StatusChangeRequest: {
-            status?: string;
+            status: string;
         };
         ScoreUpdateRequest: {
             /** Format: int32 */
@@ -77687,7 +77879,7 @@ export interface components {
         PlayerStatRequest: {
             /** Format: int64 */
             participantId: number;
-            statKey?: string;
+            statKey: string;
             /** Format: int64 */
             userId: number;
             valueDecimal?: number;
@@ -77811,7 +78003,7 @@ export interface components {
             week_pattern_enabled?: boolean;
         };
         ReorderFavoritesRequest: {
-            orderedIds?: string[];
+            orderedIds: string[];
         };
         CareLinkNotifySettingsRequest: {
             notifyOnAbsentAlert?: boolean;
@@ -77826,12 +78018,12 @@ export interface components {
              * @description ユーザー指定色（#RRGGBB。null/未指定 = 変更しない）
              * @example #DC2626
              */
-            color?: string;
+            color?: string | null;
             /**
              * @description 既定で非表示にするか（null/未指定 = 変更しない）
              * @example true
              */
-            hidden?: boolean;
+            hidden?: boolean | null;
         };
         ApiResponseCalendarLayerResponse: {
             data?: components["schemas"]["CalendarLayerResponse"];
@@ -77854,7 +78046,7 @@ export interface components {
              */
             hidden?: boolean;
             /** @description アイコン表示URL（未設定は null） */
-            scopeIconUrl?: string;
+            scopeIconUrl?: string | null;
             /**
              * Format: int64
              * @description レイヤー対象ID（PERSONAL は常に 0）
@@ -77870,7 +78062,7 @@ export interface components {
              * @description PERSONAL のみ非 null の i18n キー。TEAM/ORGANIZATION は null
              * @example schedule.calendar.layer.personal
              */
-            scopeNameKey?: string;
+            scopeNameKey?: string | null;
             /**
              * @description レイヤー種別
              * @example TEAM
@@ -77906,9 +78098,7 @@ export interface components {
         AcceptProposalRequest: {
             /** Format: date */
             confirmedDate?: string;
-            /** @example 14:30:00 */
             confirmedTimeFrom?: string;
-            /** @example 14:30:00 */
             confirmedTimeTo?: string;
             confirmedVenue?: string;
             scheduleTitle?: string;
@@ -77999,7 +78189,7 @@ export interface components {
             userNote?: string;
         };
         BatchPositionRequest: {
-            positions?: components["schemas"]["CardPosition"][];
+            positions: components["schemas"]["CardPosition"][];
         };
         CardPosition: {
             /** Format: int64 */
@@ -78048,7 +78238,7 @@ export interface components {
             fieldValues?: string;
         };
         EditMessageRequest: {
-            body?: string;
+            body: string;
         };
         UpdateChannelRequest: {
             description?: string;
@@ -78100,7 +78290,7 @@ export interface components {
             tiers?: components["schemas"]["CancellationPolicyTierRequest"][];
         };
         ChangePriorityRequest: {
-            priority?: string;
+            priority: string;
         };
         SetPinRequest: {
             pinned?: boolean;
@@ -78111,15 +78301,15 @@ export interface components {
         CreateFiscalYearRequest: {
             /** Format: date */
             endDate: string;
-            name?: string;
+            name: string;
             /** Format: int64 */
             scopeId: number;
-            scopeType?: string;
+            scopeType: string;
             /** Format: date */
             startDate: string;
         };
         PublicationRequestRejectRequest: {
-            rejectionReason?: string;
+            rejectionReason: string;
             /** Format: int32 */
             version: number;
         };
@@ -78150,8 +78340,8 @@ export interface components {
             version: number;
         };
         BulkActionRequest: {
-            action?: string;
-            ids?: number[];
+            action: string;
+            ids: number[];
         };
         ApiResponseBulkActionResponse: {
             data?: components["schemas"]["BulkActionResponse"];
@@ -78163,7 +78353,7 @@ export interface components {
             skippedIds?: number[];
         };
         UpdateWebAuthnCredentialRequest: {
-            deviceName?: string;
+            deviceName: string;
         };
         ApiResponseWebAuthnCredentialResponse: {
             data?: components["schemas"]["WebAuthnCredentialResponse"];
@@ -78180,7 +78370,7 @@ export interface components {
             lastUsedAt?: string;
         };
         UpdateSessionDeviceNameRequest: {
-            deviceName?: string;
+            deviceName: string;
         };
         ApiResponseAuthSessionResponse: {
             data?: components["schemas"]["AuthSessionResponse"];
@@ -78226,8 +78416,8 @@ export interface components {
             warningThresholdRate?: number;
         };
         SubmitAppealRequest: {
-            appealReason?: string;
-            token?: string;
+            appealReason: string;
+            token: string;
         };
         SupporterNameDisclosurePatchRequest: {
             confirmed?: boolean;
@@ -78245,7 +78435,7 @@ export interface components {
             timelinePostsPublic: boolean;
         };
         ResolveReportRequest: {
-            actionType?: string;
+            actionType: string;
             /** Format: date-time */
             freezeUntil?: string;
             guidelineSection?: string;
@@ -78318,6 +78508,19 @@ export interface components {
         };
         ApiResponseListIncomingWebhookTokenResponse: {
             data?: components["schemas"]["IncomingWebhookTokenResponse"][];
+        };
+        IncomingWebhookTokenResponse: {
+            /** Format: date-time */
+            createdAt?: string;
+            description?: string;
+            /** Format: int64 */
+            id?: number;
+            isActive?: boolean;
+            name?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeType?: string;
+            token?: string;
         };
         ApiResponseListWebhookEndpointResponse: {
             data?: components["schemas"]["WebhookEndpointResponse"][];
@@ -78503,20 +78706,20 @@ export interface components {
         };
         RepairPlanDashboardResponse: {
             depletion_forecast?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             generation_meters?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             summary_card?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             upcoming_items?: components["schemas"]["RepairPlanUpcomingItemDto"][];
             /** @enum {string} */
             viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN";
             widget_visibility?: components["schemas"]["WidgetVisibilityRowDto"][];
             yearly_balances?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
         };
         RepairPlanUpcomingItemDto: {
@@ -78777,7 +78980,6 @@ export interface components {
             candidateDate?: string;
             /** Format: uuid */
             candidateDateId?: string;
-            /** @example 14:30:00 */
             candidateTime?: string;
             /** Format: int32 */
             maybeCount?: number;
@@ -79445,6 +79647,21 @@ export interface components {
             version?: number;
             viewerCanEdit?: boolean;
         };
+        ApiResponseSharedTeamCorkboardPageResponse: {
+            data?: components["schemas"]["SharedTeamCorkboardPageResponse"];
+        };
+        SharedTeamCorkboardItemResponse: {
+            board?: components["schemas"]["CorkboardResponse"];
+            teamName?: string;
+        };
+        SharedTeamCorkboardPageResponse: {
+            content?: components["schemas"]["SharedTeamCorkboardItemResponse"][];
+            hasNext?: boolean;
+            /** Format: int32 */
+            page?: number;
+            /** Format: int32 */
+            size?: number;
+        };
         ApiResponsePinnedCardListResponse: {
             data?: components["schemas"]["PinnedCardListResponse"];
         };
@@ -79611,7 +79828,6 @@ export interface components {
         CalendarTodoResponse: {
             /** Format: date */
             dueDate?: string;
-            /** @example 14:30:00 */
             dueTime?: string;
             /** Format: int64 */
             id?: number;
@@ -79683,8 +79899,7 @@ export interface components {
             audit?: components["schemas"]["PostAuditDto"];
             author?: components["schemas"]["PostAuthorDto"];
             content?: components["schemas"]["PostContentDto"];
-            /** @description 努力由来の投稿の共有内容（SharedRecord）。通常の投稿は null */
-            effortShare?: components["schemas"]["EffortSharedRecord"];
+            effortShare?: components["schemas"]["EffortSharedRecord"] | null;
             /** Format: int64 */
             id?: number;
             poll?: components["schemas"]["PollResponse"];
@@ -79692,9 +79907,9 @@ export interface components {
             scope?: components["schemas"]["PostScopeDto"];
             /**
              * @description 投稿の由来。努力由来（頑張り記録のチーム共有）の投稿だけ PERSONAL_EFFORT_SHARE、通常の投稿は null
-             * @enum {string}
+             * @enum {string|null}
              */
-            sourceType?: "PERSONAL_EFFORT_SHARE";
+            sourceType?: "PERSONAL_EFFORT_SHARE" | null;
             stats?: components["schemas"]["PostStatsDto"];
             /** @description 退会した作者の匿名表示。通常の詳細には含めない */
             user?: components["schemas"]["PostUserDto"];
@@ -80060,13 +80275,11 @@ export interface components {
             slots?: components["schemas"]["SlotInfo"][];
         };
         PeriodInfo: {
-            /** @example 14:30:00 */
             endTime?: string;
             isBreak?: boolean;
             label?: string;
             /** Format: int32 */
             periodNumber?: number;
-            /** @example 14:30:00 */
             startTime?: string;
         };
         SlotInfo: {
@@ -80393,7 +80606,6 @@ export interface components {
              * @description 枠終了日
              */
             endDate?: string;
-            /** @example 14:30:00 */
             endTime?: string;
             price?: number;
             /** @description 現在のユーザーが有効予約を持つ枠か */
@@ -80405,7 +80617,6 @@ export interface components {
             slotDate?: string;
             /** Format: int64 */
             slotId?: number;
-            /** @example 14:30:00 */
             startTime?: string;
             /** @enum {string} */
             state?: "AVAILABLE" | "BOOKED" | "CLOSED" | "UNAVAILABLE";
@@ -80466,14 +80677,12 @@ export interface components {
             reservations?: components["schemas"]["ImpactedReservationDto"][];
         };
         ImpactedReservationDto: {
-            /** @example 14:30:00 */
             endTime?: string;
             /** Format: int64 */
             reservationId?: number;
             /** Format: int64 */
             slotId?: number;
             staffName?: string;
-            /** @example 14:30:00 */
             startTime?: string;
             status?: string;
             /** Format: int64 */
@@ -81166,9 +81375,7 @@ export interface components {
             isSelected?: boolean;
             /** Format: date */
             proposedDate?: string;
-            /** @example 14:30:00 */
             proposedTimeFrom?: string;
-            /** @example 14:30:00 */
             proposedTimeTo?: string;
         };
         ApiResponseListNgTeamResponse: {
@@ -81493,7 +81700,6 @@ export interface components {
         FeeStatementResponse: {
             currency?: string;
             issuerName?: string;
-            /** @example 2025-03 */
             period?: string;
             /** Format: int64 */
             totalFeeAmount?: number;
@@ -81544,9 +81750,7 @@ export interface components {
             /** Format: int64 */
             id?: number;
             status?: string;
-            /** @example 14:30:00 */
             timeFrom?: string;
-            /** @example 14:30:00 */
             timeTo?: string;
         };
         EventResponse: {
@@ -81665,8 +81869,7 @@ export interface components {
             canCancel?: boolean;
             /** @description 解約予約を撤回できるか（期末を跨いだら false） */
             canResume?: boolean;
-            /** @description 解約予約の内容。予約が無ければ null */
-            cancel?: components["schemas"]["BillingScheduledCancel"];
+            cancel?: components["schemas"]["BillingScheduledCancel"] | null;
             /** @description 変更先として選べる PLAN の plan_key 一覧（ADDON 契約や候補が無ければ空配列） */
             changeablePlanKeys?: string[];
             /**
@@ -81683,26 +81886,24 @@ export interface components {
              * Format: date-time
              * @description 現在の課金期間の終了時刻。期末を持たない契約は null
              */
-            currentPeriodEnd?: string;
+            currentPeriodEnd?: string | null;
             /**
              * @description 機能キー（ADDON 契約時）。PLAN 時は null
              * @example ads.hide
              */
-            featureKey?: string;
-            /** @description 進行中のプラン変更（upgrade）の内容。進行中の変更が無ければ null */
-            pendingChange?: components["schemas"]["BillingPendingChange"];
-            /** @description 直近のプラン変更取消の状態。取消操作が無ければ null */
-            pendingChangeCancellation?: components["schemas"]["BillingPlanChangeCancellationResponse"];
+            featureKey?: string | null;
+            pendingChange?: components["schemas"]["BillingPendingChange"] | null;
+            pendingChangeCancellation?: components["schemas"]["BillingPlanChangeCancellationResponse"] | null;
             /**
              * @description プランキー（PLAN 契約時）。ADDON 時は null
              * @example FULL
              */
-            planKey?: string;
+            planKey?: string | null;
             /**
              * Format: int32
              * @description 契約時単価スナップショット（円）。ベータ中は null（無償）
              */
-            priceJpySnapshot?: number;
+            priceJpySnapshot?: number | null;
             /**
              * @description 契約状態（ContractStatus の6値: PENDING / ACTIVE / PAST_DUE / CANCELLED / EXPIRED / PENDING_HANDOVER）
              * @example ACTIVE
@@ -81731,14 +81932,13 @@ export interface components {
              * Format: date-time
              * @description 有効終了（ISO-8601）。無期限・virtual は null
              */
-            validUntil?: string;
+            validUntil?: string | null;
         };
         /** @description F20.1 スコープの権利サマリ */
         BillingEntitlementSummaryResponse: {
             /** @description 現在アクティブな ADDON 契約一覧（空配列可） */
             activeAddons?: components["schemas"]["BillingActiveContract"][];
-            /** @description 現在アクティブな PLAN 契約。無契約は null */
-            activePlan?: components["schemas"]["BillingActiveContract"];
+            activePlan?: components["schemas"]["BillingActiveContract"] | null;
             /** @description 利用できる機能一覧（isEntitled=true の集合・virtual 合成込み） */
             entitledFeatures?: components["schemas"]["BillingEntitledFeature"][];
             /**
@@ -81773,7 +81973,7 @@ export interface components {
              * Format: date-time
              * @description 支払い（3DS）の期限。pending_update が無ければ null
              */
-            pendingUpdateExpiresAt?: string;
+            pendingUpdateExpiresAt?: string | null;
             /**
              * @description 変更の状態（PENDING_PAYMENT または REQUIRES_ACTION）
              * @example REQUIRES_ACTION
@@ -81814,13 +82014,11 @@ export interface components {
             userId?: number;
         };
         AffectedReservation: {
-            /** @example 14:30:00 */
             endTime?: string;
             /** Format: int64 */
             reservationId?: number;
             /** Format: date */
             slotDate?: string;
-            /** @example 14:30:00 */
             startTime?: string;
             status?: string;
             userEmail?: string;
@@ -81837,11 +82035,9 @@ export interface components {
             affectedReservations?: components["schemas"]["AffectedReservation"][];
             /** Format: date */
             endDate?: string;
-            /** @example 14:30:00 */
             endTime?: string;
             /** Format: date */
             startDate?: string;
-            /** @example 14:30:00 */
             startTime?: string;
         };
         CursorPagedResponseEffortSharedRecord: {
@@ -82234,7 +82430,7 @@ export interface components {
              * @description 付与時アクティブ人数スナップショット（INDIVIDUAL は null）
              * @example 34
              */
-            activeMemberCountSnapshot?: number;
+            activeMemberCountSnapshot?: number | null;
             /**
              * Format: int32
              * @description ベータ段階
@@ -82259,12 +82455,12 @@ export interface components {
              * Format: date-time
              * @description 取消日時（未取消は null）
              */
-            revokedAt?: string;
+            revokedAt?: string | null;
             /**
              * Format: date-time
              * @description 有効期限（INDIVIDUAL は null＝サービス提供期間中無償）
              */
-            validUntil?: string;
+            validUntil?: string | null;
         };
         ApiResponseTransitionAlertListResponse: {
             data?: components["schemas"]["TransitionAlertListResponse"];
@@ -82932,7 +83128,7 @@ export interface components {
             /** Format: uuid */
             id?: string;
             location?: components["schemas"]["Location"];
-            ownerAvatarUrl?: string;
+            ownerAvatarUrl?: string | null;
             ownerDisplayName?: string;
             planType?: string;
             /** Format: date */
@@ -82961,6 +83157,7 @@ export interface components {
             canCreateVoteSession?: boolean;
             canGrantAdminOnlyPermissions?: boolean;
             canManageConfirmable?: boolean;
+            canManageRecruitments?: boolean;
             canManageReservations?: boolean;
             permissions?: string[];
             roleName?: string;
@@ -83238,7 +83435,7 @@ export interface components {
             /** @description 利用可能なら true */
             available?: boolean;
             /** @description 利用不可の理由コード（利用可能時は null） */
-            reason?: string;
+            reason?: string | null;
         };
         PagedResponseTeamSummaryResponse: {
             data?: components["schemas"]["TeamSummaryResponse"][];
@@ -83349,10 +83546,10 @@ export interface components {
             includedBytes?: number;
             /** Format: int64 */
             planId?: number;
-            planName?: string;
+            planName?: string | null;
             /** Format: int64 */
             scopeId?: number;
-            scopeName?: string;
+            scopeName?: string | null;
             /** @enum {string} */
             scopeType?: "PERSONAL" | "TEAM" | "ORGANIZATION";
             /** Format: double */
@@ -83705,7 +83902,7 @@ export interface components {
             /** Format: int64 */
             totalSuccess?: number;
         };
-        StreamingResponseBody: Record<string, never>;
+        StreamingResponseBody: unknown;
         PagedResponseFeedbackResponse: {
             data?: components["schemas"]["FeedbackResponse"][];
             meta?: components["schemas"]["PageMeta"];
@@ -83739,7 +83936,7 @@ export interface components {
             actorName?: string;
             content?: string;
             metadata?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             /** Format: date-time */
             occurredAt?: string;
@@ -83865,6 +84062,7 @@ export interface components {
             locale?: string;
             /** Format: date-time */
             nextAttemptAt?: string;
+            payloadState?: string;
             /** Format: int32 */
             retryCount?: number;
             /** Format: date-time */
@@ -83902,11 +84100,10 @@ export interface components {
             id?: string;
             lastError?: string;
             locale?: string;
+            maskedToAddress?: string;
             /** Format: date-time */
             nextAttemptAt?: string;
-            payloadVars?: {
-                [key: string]: string;
-            };
+            payloadState?: string;
             /** Format: int32 */
             retryCount?: number;
             /** Format: date-time */
@@ -83916,7 +84113,6 @@ export interface components {
             sourceEventId?: string;
             status?: string;
             templateKind?: string;
-            toAddress?: string;
         };
         ApiResponseEmailOutboxMetricsResponse: {
             data?: components["schemas"]["EmailOutboxMetricsResponse"];
@@ -83936,6 +84132,31 @@ export interface components {
             queueDepthSending?: number;
             /** Format: double */
             successRate24h?: number;
+        };
+        CursorPagedResponseDiscountCampaignResponse: {
+            data?: components["schemas"]["DiscountCampaignResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        CursorPagedResponseDiscountCampaignUsage: {
+            data?: components["schemas"]["DiscountCampaignUsage"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        DiscountCampaignUsage: {
+            /** Format: date-time */
+            createdAt?: string;
+            currency?: string;
+            /** Format: int64 */
+            expectedAmount?: number;
+            /** Format: uuid */
+            id?: string;
+            productKey?: string;
+            productKind?: string;
+            /** Format: uuid */
+            revisionId?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeKind?: string;
+            status?: string;
         };
         ApiResponseSystemAdminDashboardResponse: {
             data?: components["schemas"]["SystemAdminDashboardResponse"];
@@ -84124,7 +84345,7 @@ export interface components {
              * Format: int64
              * @description 組織を明示しなかったときに記録される代表親組織（§9.3。無所属は null）
              */
-            representativeOrganizationId?: number;
+            representativeOrganizationId?: number | null;
         };
         ApiResponsePriceRevisionPageResponse: {
             data?: components["schemas"]["PriceRevisionPageResponse"];
@@ -84283,7 +84504,7 @@ export interface components {
              * @description 表示名（チーム名 / 組織名 / ユーザー名）
              * @example サンプルチーム
              */
-            displayName?: string;
+            displayName?: string | null;
             /** @description 充足した指標の進捗 */
             metrics?: components["schemas"]["BetaPerkMetricProgress"][];
             /**
@@ -85168,7 +85389,6 @@ export interface components {
             data?: components["schemas"]["MyConfirmedSlotResponse"][];
         };
         MyConfirmedSlotResponse: {
-            /** @example 14:30:00 */
             endTime?: string;
             positionName?: string;
             /** Format: int64 */
@@ -85178,7 +85398,6 @@ export interface components {
             slotDate?: string;
             /** Format: int64 */
             slotId?: number;
-            /** @example 14:30:00 */
             startTime?: string;
             /** Format: int64 */
             teamId?: number;
@@ -85624,7 +85843,7 @@ export interface components {
         ThreadMetaResponse: {
             canPost?: boolean;
             /** @description canPost=false の理由（CLOSED/CANCELLED/ROLE）。canPost=true は null */
-            canPostReason?: string;
+            canPostReason?: string | null;
             commentsEnabled?: boolean;
             /** Format: int64 */
             scheduleId?: number;
@@ -85634,7 +85853,7 @@ export interface components {
         };
         MentionCandidateResponse: {
             /** @description アバター画像URL。未設定のユーザーは null */
-            avatarUrl?: string;
+            avatarUrl?: string | null;
             displayName?: string;
             /** Format: int64 */
             userId?: number;
@@ -85961,9 +86180,7 @@ export interface components {
         PublicActivitySummary: {
             /** Format: date */
             activityDate?: string;
-            /** @example 14:30:00 */
             activityTimeEnd?: string;
-            /** @example 14:30:00 */
             activityTimeStart?: string;
             /** Format: date-time */
             createdAt?: string;
@@ -85979,9 +86196,7 @@ export interface components {
         PublicActivityDetail: {
             /** Format: date */
             activityDate?: string;
-            /** @example 14:30:00 */
             activityTimeEnd?: string;
-            /** @example 14:30:00 */
             activityTimeStart?: string;
             /** Format: date-time */
             createdAt?: string;
@@ -86093,80 +86308,121 @@ export interface components {
             publicEventsEnabled?: boolean;
             timelinePostsPublic?: boolean;
         };
-        PagedResponseTournamentResponse: {
-            data?: components["schemas"]["TournamentResponse"][];
+        PagedResponsePublicTournamentResponse: {
+            data?: components["schemas"]["PublicTournamentResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
-        IndividualRankingContextDto: {
+        PublicTournamentResponse: {
+            description?: string;
+            /** Format: date */
+            endDate?: string;
+            format?: string;
+            /** Format: int64 */
+            id?: number;
+            /** Format: int32 */
+            knockoutLegs?: number;
+            leagueRoundType?: string;
+            name?: string;
+            /** Format: int64 */
+            organizationId?: number;
+            scoring?: components["schemas"]["PublicTournamentScoring"];
+            season?: string;
+            sport?: string;
+            /** Format: date */
+            startDate?: string;
+            statDefs?: components["schemas"]["PublicTournamentStatDef"][];
+            status?: string;
+            tiebreakers?: components["schemas"]["PublicTournamentTiebreaker"][];
+        };
+        PublicTournamentScoring: {
+            /** Format: int32 */
+            drawPoints?: number;
+            hasDraw?: boolean;
+            hasExtraTime?: boolean;
+            hasPenalties?: boolean;
+            hasSets?: boolean;
+            /** Format: int32 */
+            lossPoints?: number;
+            scoreUnitLabel?: string;
+            /** Format: int32 */
+            setsToWin?: number;
+            /** Format: int32 */
+            winPoints?: number;
+        };
+        PublicTournamentStatDef: {
+            dataType?: string;
+            isRankingTarget?: boolean;
+            name?: string;
+            rankingLabel?: string;
+            /** Format: int32 */
+            sortOrder?: number;
+            statKey?: string;
+            unit?: string;
+        };
+        PublicTournamentTiebreaker: {
+            criteria?: string;
+            direction?: string;
+            /** Format: int32 */
+            priority?: number;
+        };
+        ApiResponsePublicTournamentResponse: {
+            data?: components["schemas"]["PublicTournamentResponse"];
+        };
+        PagedResponsePublicRankingResponse: {
+            data?: components["schemas"]["PublicRankingResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        PublicRankingResponse: {
             anonymized?: boolean;
             avatarUrl?: string;
             displayName?: string;
+            /** Format: date-time */
+            lastCalculatedAt?: string;
             /** Format: int32 */
             matchesPlayed?: number;
             /** Format: int64 */
             participantId?: number;
-            /** Format: int64 */
-            tournamentId?: number;
-            /** Format: int64 */
-            userId?: number;
-        };
-        IndividualRankingResponse: {
-            context?: components["schemas"]["IndividualRankingContextDto"];
-            /** Format: int64 */
-            id?: number;
-            /** Format: date-time */
-            lastCalculatedAt?: string;
             /** Format: int32 */
             rank?: number;
-            stat?: components["schemas"]["IndividualRankingStatDto"];
-        };
-        IndividualRankingStatDto: {
             rankingLabel?: string;
             statKey?: string;
             totalValueDecimal?: number;
             /** Format: int32 */
             totalValueInt?: number;
-            /** @example 14:30:00 */
             totalValueTime?: string;
         };
-        PagedResponseIndividualRankingResponse: {
-            data?: components["schemas"]["IndividualRankingResponse"][];
-            meta?: components["schemas"]["PageMeta"];
+        ApiResponseListPublicDivisionResponse: {
+            data?: components["schemas"]["PublicDivisionResponse"][];
         };
-        ApiResponseListStandingResponse: {
-            data?: components["schemas"]["StandingResponse"][];
-        };
-        StandingMetaDto: {
+        PublicDivisionResponse: {
             /** Format: int64 */
-            divisionId?: number;
-            /** Format: int64 */
-            participantId?: number;
+            id?: number;
+            /** Format: int32 */
+            level?: number;
+            name?: string;
+            /** Format: int32 */
+            sortOrder?: number;
         };
-        StandingRecordDto: {
+        ApiResponseListPublicStandingResponse: {
+            data?: components["schemas"]["PublicStandingResponse"][];
+        };
+        PublicStandingResponse: {
+            /** Format: int32 */
+            bonusPoints?: number;
             /** Format: int32 */
             draws?: number;
+            form?: string;
+            /** Format: date-time */
+            lastCalculatedAt?: string;
             /** Format: int32 */
             losses?: number;
             /** Format: int32 */
             played?: number;
             /** Format: int32 */
-            wins?: number;
-        };
-        StandingResponse: {
-            form?: string;
-            /** Format: int64 */
-            id?: number;
-            meta?: components["schemas"]["StandingMetaDto"];
-            record?: components["schemas"]["StandingRecordDto"];
-            score?: components["schemas"]["StandingScoreDto"];
-            status?: components["schemas"]["StandingStatusDto"];
-            team?: components["schemas"]["StandingTeamDto"];
-        };
-        StandingScoreDto: {
-            /** Format: int32 */
-            bonusPoints?: number;
-            /** Format: int32 */
             points?: number;
+            promotionZone?: string;
+            /** Format: int32 */
+            rank?: number;
             /** Format: int32 */
             scoreAgainst?: number;
             /** Format: int32 */
@@ -86177,23 +86433,32 @@ export interface components {
             setsLost?: number;
             /** Format: int32 */
             setsWon?: number;
-        };
-        StandingStatusDto: {
-            /** Format: date-time */
-            lastCalculatedAt?: string;
-            promotionZone?: string;
-        };
-        StandingTeamDto: {
+            team?: components["schemas"]["PublicTeamRef"];
             /** Format: int32 */
-            rank?: number;
+            wins?: number;
+        };
+        PublicTeamRef: {
+            displayName?: string;
             /** Format: int64 */
-            teamId?: number;
-            teamName?: string;
+            participantId?: number;
+            teamSlug?: string;
         };
-        ApiResponseMatrixResponse: {
-            data?: components["schemas"]["MatrixResponse"];
+        ApiResponseListPublicParticipantResponse: {
+            data?: components["schemas"]["PublicParticipantResponse"][];
         };
-        MatrixCell: {
+        PublicParticipantResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            participantId?: number;
+            /** Format: int32 */
+            seed?: number;
+            status?: string;
+            teamSlug?: string;
+        };
+        ApiResponsePublicMatrixResponse: {
+            data?: components["schemas"]["PublicMatrixResponse"];
+        };
+        PublicMatrixCell: {
             /** Format: int32 */
             awayScore?: number;
             /** Format: int32 */
@@ -86202,21 +86467,58 @@ export interface components {
             matchId?: number;
             result?: string;
         };
-        MatrixResponse: {
+        PublicMatrixResponse: {
             cells?: {
-                [key: string]: components["schemas"]["MatrixCell"];
+                [key: string]: components["schemas"]["PublicMatrixCell"];
             };
-            participants?: components["schemas"]["ParticipantSummary"][];
+            participants?: components["schemas"]["PublicTeamRef"][];
         };
-        ParticipantSummary: {
-            /** Format: int64 */
-            participantId?: number;
-            /** Format: int64 */
-            teamId?: number;
-            teamName?: string;
+        ApiResponseListPublicMatchdayResponse: {
+            data?: components["schemas"]["PublicMatchdayResponse"][];
         };
-        ApiResponseListFixtureResponse: {
-            data?: components["schemas"]["FixtureResponse"][];
+        PublicFixtureResponse: {
+            away?: components["schemas"]["PublicTeamRef"];
+            /** Format: int32 */
+            awayPenaltyScore?: number;
+            /** Format: int32 */
+            awayScore?: number;
+            home?: components["schemas"]["PublicTeamRef"];
+            /** Format: int32 */
+            homePenaltyScore?: number;
+            /** Format: int32 */
+            homeScore?: number;
+            /** Format: int64 */
+            id?: number;
+            /** Format: int32 */
+            leg?: number;
+            /** Format: int32 */
+            matchNumber?: number;
+            /** Format: int64 */
+            matchdayId?: number;
+            /** Format: int64 */
+            nextMatchId?: number;
+            nextMatchSlot?: string;
+            result?: string;
+            /** Format: date-time */
+            scheduledDatetime?: string;
+            status?: string;
+            venue?: string;
+            /** Format: int64 */
+            winnerParticipantId?: number;
+        };
+        PublicMatchdayResponse: {
+            /** Format: int64 */
+            id?: number;
+            /** Format: int32 */
+            matchdayNumber?: number;
+            matches?: components["schemas"]["PublicFixtureResponse"][];
+            name?: string;
+            /** Format: date */
+            scheduledDate?: string;
+            status?: string;
+        };
+        ApiResponseListPublicFixtureResponse: {
+            data?: components["schemas"]["PublicFixtureResponse"][];
         };
         PagePublicOrganizationSearchResultResponse: {
             content?: components["schemas"]["PublicOrganizationSearchResultResponse"][];
@@ -86387,8 +86689,7 @@ export interface components {
             featureKey?: string;
             priceBands?: components["schemas"]["PublicPriceBand"][];
             quoteRequired?: boolean;
-            /** @description 月額の起点（税込）。見積り必須又は未提供時はnull */
-            startingMonthlyTotal?: components["schemas"]["PublicMoney"];
+            startingMonthlyTotal?: components["schemas"]["PublicMoney"] | null;
         };
         /** @description スコープ種別ごとの公開プラン・アドオン価格 */
         PublicBillingCatalogResponse: {
@@ -86429,13 +86730,13 @@ export interface components {
              * @description 税名称
              * @example 消費税
              */
-            taxName?: string;
+            taxName?: string | null;
             /**
              * Format: int32
              * @description 税率（basis points）
              * @example 1000
              */
-            taxRateBasisPoints?: number;
+            taxRateBasisPoints?: number | null;
         };
         /** @description 公開プラン価格 */
         PublicPlan: {
@@ -86446,8 +86747,7 @@ export interface components {
             planKey?: string;
             priceBands?: components["schemas"]["PublicPriceBand"][];
             quoteRequired?: boolean;
-            /** @description 月額の起点（税込）。見積り必須又は未提供時はnull */
-            startingMonthlyTotal?: components["schemas"]["PublicMoney"];
+            startingMonthlyTotal?: components["schemas"]["PublicMoney"] | null;
         };
         /** @description 公開価格の人数帯 */
         PublicPriceBand: {
@@ -86456,15 +86756,14 @@ export interface components {
              * @description この帯の最大人数。上限なしはnull
              * @example 10
              */
-            maxMembers?: number;
+            maxMembers?: number | null;
             /**
              * Format: int32
              * @description この帯の最小人数
              * @example 1
              */
             minMembers?: number;
-            /** @description この帯の月額（税込）。見積り必須又は未提供時はnull */
-            startingMonthlyTotal?: components["schemas"]["PublicMoney"];
+            startingMonthlyTotal?: components["schemas"]["PublicMoney"] | null;
         };
         PagedResponseSessionListResponse: {
             data?: components["schemas"]["SessionListResponse"][];
@@ -86707,6 +87006,7 @@ export interface components {
         };
         MetricSummary: {
             achievementRate?: number;
+            aggregatedValue?: number;
             aggregationType?: string;
             changeRate?: number;
             latestRecord?: components["schemas"]["LatestRecord"];
@@ -87001,7 +87301,7 @@ export interface components {
             meta?: components["schemas"]["PageMeta"];
         };
         PagedResponseObject: {
-            data?: Record<string, never>[];
+            data?: unknown[];
             meta?: components["schemas"]["PageMeta"];
         };
         ApiResponseAttendanceTeamBreakdownResponse: {
@@ -87123,6 +87423,10 @@ export interface components {
             /** Format: int32 */
             yellowCards?: number;
         };
+        PagedResponseTournamentResponse: {
+            data?: components["schemas"]["TournamentResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
         ApiResponseListSubmissionRequirementResponse: {
             data?: components["schemas"]["SubmissionRequirementResponse"][];
         };
@@ -87181,6 +87485,37 @@ export interface components {
         ApiResponseRankingSummaryResponse: {
             data?: components["schemas"]["RankingSummaryResponse"];
         };
+        IndividualRankingContextDto: {
+            anonymized?: boolean;
+            avatarUrl?: string;
+            displayName?: string;
+            /** Format: int32 */
+            matchesPlayed?: number;
+            /** Format: int64 */
+            participantId?: number;
+            /** Format: int64 */
+            tournamentId?: number;
+            /** Format: int64 */
+            userId?: number;
+        };
+        IndividualRankingResponse: {
+            context?: components["schemas"]["IndividualRankingContextDto"];
+            /** Format: int64 */
+            id?: number;
+            /** Format: date-time */
+            lastCalculatedAt?: string;
+            /** Format: int32 */
+            rank?: number;
+            stat?: components["schemas"]["IndividualRankingStatDto"];
+        };
+        IndividualRankingStatDto: {
+            rankingLabel?: string;
+            statKey?: string;
+            totalValueDecimal?: number;
+            /** Format: int32 */
+            totalValueInt?: number;
+            totalValueTime?: string;
+        };
         RankingCategory: {
             leader?: components["schemas"]["IndividualRankingResponse"];
             name?: string;
@@ -87191,11 +87526,97 @@ export interface components {
         RankingSummaryResponse: {
             categories?: components["schemas"]["RankingCategory"][];
         };
+        PagedResponseIndividualRankingResponse: {
+            data?: components["schemas"]["IndividualRankingResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
         ApiResponseListDivisionResponse: {
             data?: components["schemas"]["DivisionResponse"][];
         };
+        ApiResponseListStandingResponse: {
+            data?: components["schemas"]["StandingResponse"][];
+        };
+        StandingMetaDto: {
+            /** Format: int64 */
+            divisionId?: number;
+            /** Format: int64 */
+            participantId?: number;
+        };
+        StandingRecordDto: {
+            /** Format: int32 */
+            draws?: number;
+            /** Format: int32 */
+            losses?: number;
+            /** Format: int32 */
+            played?: number;
+            /** Format: int32 */
+            wins?: number;
+        };
+        StandingResponse: {
+            form?: string;
+            /** Format: int64 */
+            id?: number;
+            meta?: components["schemas"]["StandingMetaDto"];
+            record?: components["schemas"]["StandingRecordDto"];
+            score?: components["schemas"]["StandingScoreDto"];
+            status?: components["schemas"]["StandingStatusDto"];
+            team?: components["schemas"]["StandingTeamDto"];
+        };
+        StandingScoreDto: {
+            /** Format: int32 */
+            bonusPoints?: number;
+            /** Format: int32 */
+            points?: number;
+            /** Format: int32 */
+            scoreAgainst?: number;
+            /** Format: int32 */
+            scoreDifference?: number;
+            /** Format: int32 */
+            scoreFor?: number;
+            /** Format: int32 */
+            setsLost?: number;
+            /** Format: int32 */
+            setsWon?: number;
+        };
+        StandingStatusDto: {
+            /** Format: date-time */
+            lastCalculatedAt?: string;
+            promotionZone?: string;
+        };
+        StandingTeamDto: {
+            /** Format: int32 */
+            rank?: number;
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
+        };
         ApiResponseListParticipantResponse: {
             data?: components["schemas"]["ParticipantResponse"][];
+        };
+        ApiResponseMatrixResponse: {
+            data?: components["schemas"]["MatrixResponse"];
+        };
+        MatrixCell: {
+            /** Format: int32 */
+            awayScore?: number;
+            /** Format: int32 */
+            homeScore?: number;
+            /** Format: int64 */
+            matchId?: number;
+            result?: string;
+        };
+        MatrixResponse: {
+            cells?: {
+                [key: string]: components["schemas"]["MatrixCell"];
+            };
+            participants?: components["schemas"]["ParticipantSummary"][];
+        };
+        ParticipantSummary: {
+            /** Format: int64 */
+            participantId?: number;
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
         };
         ApiResponseEntryMemberSummaryResponse: {
             data?: components["schemas"]["EntryMemberSummaryResponse"];
@@ -88178,7 +88599,7 @@ export interface components {
             meta?: components["schemas"]["CursorMeta"];
         };
         ApiResponseListObject: {
-            data?: Record<string, never>[];
+            data?: unknown[];
         };
         /** @description スコープ別ストレージ使用量 */
         StorageScopeUsage: {
@@ -88199,7 +88620,7 @@ export interface components {
              * @description プラン上限バイト数（無制限は null）
              * @example 53687091200
              */
-            maxBytes?: number;
+            maxBytes?: number | null;
             /**
              * Format: int64
              * @description スコープ ID
@@ -88221,7 +88642,7 @@ export interface components {
              * @description URL slug（PERSONAL は null）
              * @example soccer-club
              */
-            slug?: string;
+            slug?: string | null;
             /**
              * Format: double
              * @description 使用率（%）。includedBytes=0 のときは 0
@@ -88937,7 +89358,6 @@ export interface components {
             color?: string;
             course_code?: string;
             credits?: number;
-            /** @example 14:30:00 */
             end_time?: string;
             has_attachments?: boolean;
             is_changed?: boolean;
@@ -88956,7 +89376,6 @@ export interface components {
             /** Format: int64 */
             source_team_id?: number;
             source_team_name?: string;
-            /** @example 14:30:00 */
             start_time?: string;
             subject_name?: string;
             teacher_name?: string;
@@ -89053,7 +89472,7 @@ export interface components {
              * @description 表示名。USER スコープ（本人）は null
              * @example 桜サッカークラブ
              */
-            name?: string;
+            name?: string | null;
         };
         /** @description F20.1 課金を管理できるスコープ一覧 */
         BillingManageableScopeList: {
@@ -89085,24 +89504,24 @@ export interface components {
              * Format: date-time
              * @description 確定日時
              */
-            finalizedAt?: string;
+            finalizedAt?: string | null;
             /** @description 請求書 ID（UUID） */
             id?: string;
             /**
              * Format: date-time
              * @description 支払日時
              */
-            paidAt?: string;
+            paidAt?: string | null;
             /**
              * Format: date-time
              * @description 対象期間の終了
              */
-            periodEnd?: string;
+            periodEnd?: string | null;
             /**
              * Format: date-time
              * @description 対象期間の開始
              */
-            periodStart?: string;
+            periodStart?: string | null;
             /**
              * Format: int64
              * @description スコープ ID
@@ -89167,7 +89586,7 @@ export interface components {
              * @description 理由（PSP のコード）
              * @example requested_by_customer
              */
-            reason?: string;
+            reason?: string | null;
             /**
              * @description ステータス
              * @example SUCCEEDED
@@ -89179,7 +89598,7 @@ export interface components {
             /** @description 調整（返金・credit note・dispute） */
             adjustments?: components["schemas"]["BillingInvoiceAdjustment"][];
             /** @description 請求先名（発行時スナップショット） */
-            billingName?: string;
+            billingName?: string | null;
             /**
              * @description 請求理由（Stripe billing_reason）
              * @example subscription_cycle
@@ -89191,7 +89610,7 @@ export interface components {
              * Format: date-time
              * @description 確定日時
              */
-            finalizedAt?: string;
+            finalizedAt?: string | null;
             /** @description 請求書 ID（UUID） */
             id?: string;
             /** @description 発行元 */
@@ -89202,17 +89621,17 @@ export interface components {
              * Format: date-time
              * @description 支払日時
              */
-            paidAt?: string;
+            paidAt?: string | null;
             /**
              * Format: date-time
              * @description 対象期間の終了
              */
-            periodEnd?: string;
+            periodEnd?: string | null;
             /**
              * Format: date-time
              * @description 対象期間の開始
              */
-            periodStart?: string;
+            periodStart?: string | null;
             /**
              * Format: int64
              * @description スコープ ID
@@ -89239,7 +89658,7 @@ export interface components {
              * Format: date-time
              * @description 無効化日時
              */
-            voidedAt?: string;
+            voidedAt?: string | null;
         };
         /** @description F20.1 請求書の発行元 */
         BillingInvoiceIssuer: {
@@ -89280,12 +89699,12 @@ export interface components {
              * Format: date-time
              * @description 対象期間の終了
              */
-            periodEnd?: string;
+            periodEnd?: string | null;
             /**
              * Format: date-time
              * @description 対象期間の開始
              */
-            periodStart?: string;
+            periodStart?: string | null;
             /**
              * @description 数量
              * @example 1
@@ -89311,13 +89730,13 @@ export interface components {
              * @description 税の表示名スナップショット
              * @example 消費税
              */
-            taxName?: string;
+            taxName?: string | null;
             /**
              * Format: int32
              * @description 税率（basis points。1000 = 10%）
              * @example 1000
              */
-            taxRateBasisPoints?: number;
+            taxRateBasisPoints?: number | null;
         };
         ApiResponseBillingPaymentActionResponse: {
             data?: components["schemas"]["BillingPaymentActionResponse"];
@@ -89352,8 +89771,7 @@ export interface components {
         };
         /** @description F20.3 自分のベータ特典 */
         BetaPerkMyPerksResponse: {
-            /** @description 現行フェーズの充足状況（criteria 未定義時は null） */
-            eligibility?: components["schemas"]["BetaPerkEligibilityStatus"];
+            eligibility?: components["schemas"]["BetaPerkEligibilityStatus"] | null;
             /** @description 自分に付与された特典一覧（空配列可） */
             grants?: components["schemas"]["BetaPerkGrantItem"][];
         };
@@ -89425,7 +89843,6 @@ export interface components {
         AttendanceHistoryItem: {
             /** @enum {string} */
             absenceReason?: "SICK" | "INJURY" | "FAMILY_REASON" | "BEREAVEMENT" | "INFECTIOUS_DISEASE" | "MENTAL_HEALTH" | "OFFICIAL_BUSINESS" | "OTHER";
-            /** @example 14:30:00 */
             arrivalTime?: string;
             /** Format: date */
             attendanceDate?: string;
@@ -89436,7 +89853,6 @@ export interface components {
             familyNoticeId?: number;
             /** Format: int64 */
             id?: number;
-            /** @example 14:30:00 */
             leaveTime?: string;
             /** Format: date-time */
             recordedAt?: string;
@@ -89656,6 +90072,7 @@ export interface components {
             size?: number;
             /** Format: int64 */
             totalEstimated?: number;
+            truncated: boolean;
         };
         ApiResponseInboxSummaryResponse: {
             data?: components["schemas"]["InboxSummaryResponse"];
@@ -89670,6 +90087,7 @@ export interface components {
             byState: {
                 [key: string]: number;
             };
+            truncated: boolean;
         };
         ApiResponseListLabelDto: {
             data?: components["schemas"]["LabelDto"][];
@@ -89892,8 +90310,8 @@ export interface components {
             teamId?: number;
             teamName?: string;
         };
-        ApiResponseListIndividualRankingResponse: {
-            data?: components["schemas"]["IndividualRankingResponse"][];
+        ApiResponseListPublicRankingResponse: {
+            data?: components["schemas"]["PublicRankingResponse"][];
         };
         CursorPagedResponseEffortOwnerRecordResponse: {
             data?: components["schemas"]["EffortOwnerRecordResponse"][];
@@ -89955,39 +90373,39 @@ export interface components {
         };
         PersonalDashboardResponse: {
             chatHub?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             greeting?: components["schemas"]["GreetingResponse"];
             myPosts?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             notices?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             performanceSummary?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             personalCalendar?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             personalProjectProgress?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             personalTodo?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             platformAnnouncements?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             recentActivity?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             scopeCoverage?: components["schemas"]["ScopeCoverageResponse"];
             unreadThreads?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             upcomingEvents?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             widgetSettings?: components["schemas"]["WidgetSettingResponse"][];
         };
@@ -90025,7 +90443,7 @@ export interface components {
         };
         ApiResponseListMapStringObject: {
             data?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
         };
         AdminReservationSummaryResponse: {
@@ -90177,47 +90595,47 @@ export interface components {
         };
         TeamDashboardResponse: {
             platformAnnouncements?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             teamActionRequired?: components["schemas"]["ActionRequiredSummaryResponse"];
             teamActivity?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             teamBilling?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             teamCalendarSummary?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             teamChatSummary?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             teamLatestBlogPosts?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             teamLatestPosts?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             teamMemberAttendance?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             teamNotices?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             teamPageViews?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             teamProjectProgress?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             teamTodo?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             teamUnreadThreads?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             teamUpcomingEvents?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             /** @enum {string} */
             viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN";
@@ -90270,43 +90688,43 @@ export interface components {
         OrgDashboardResponse: {
             orgActionRequired?: components["schemas"]["ActionRequiredSummaryResponse"];
             orgBilling?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             orgCalendarSummary?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             orgChatSummary?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             orgLatestBlogPosts?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             orgLatestPosts?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             orgNotices?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             orgProjectProgress?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             orgStats?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             orgTeamList?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             orgTodo?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             orgUnreadThreads?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             };
             orgUpcomingEvents?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             platformAnnouncements?: {
-                [key: string]: Record<string, never>;
+                [key: string]: unknown;
             }[];
             /** @enum {string} */
             viewer_role?: "PUBLIC" | "SUPPORTER" | "MEMBER" | "DEPUTY_ADMIN" | "ADMIN";
@@ -90422,14 +90840,13 @@ export interface components {
             /** @description このページのアクティビティ一覧 */
             items?: components["schemas"]["ActivityFeedResponse"][];
             /** @description 次ページの起点となるアクティビティID（文字列）。続きが無い場合は null */
-            nextCursor?: string;
+            nextCursor?: string | null;
         };
         ActivityFeedResponse: {
             actor?: components["schemas"]["ActorSummary"];
             /** Format: date-time */
             createdAt?: string;
-            /** @description 変更差分（SCHEDULE系のみ非null） */
-            detail?: components["schemas"]["ScheduleFeedDetail"];
+            detail?: components["schemas"]["ScheduleFeedDetail"] | null;
             /** Format: int64 */
             id?: number;
             /** Format: int64 */
@@ -90457,7 +90874,6 @@ export interface components {
             changed?: boolean;
             field?: string;
         };
-        /** @description 変更差分（SCHEDULE系のみ非null） */
         ScheduleFeedDetail: {
             /** Format: int32 */
             affectedCount?: number;
@@ -90789,6 +91205,7 @@ export interface components {
         CategoryTreeResponse: {
             budgetAmount?: number;
             categoryType?: string;
+            children?: components["schemas"]["CategoryTreeResponse"][];
             description?: string;
             /** Format: int64 */
             fiscalYearId?: number;
@@ -90845,7 +91262,7 @@ export interface components {
              * @description アドオン月額（円）。未定は null
              * @example 300
              */
-            addonPriceJpy?: number;
+            addonPriceJpy?: number | null;
             /**
              * @description 区分（INTERNAL / REVENUE）
              * @example INTERNAL
@@ -90879,7 +91296,7 @@ export interface components {
              * @description 基準月額（円）。未定は null（ベータ計測後に決定）
              * @example 2000
              */
-            baseMonthlyPriceJpy?: number;
+            baseMonthlyPriceJpy?: number | null;
             /**
              * @description 説明の i18n キー
              * @example billing.plans.full.description
@@ -90913,7 +91330,7 @@ export interface components {
              * @description アクティブ人数上限（この値以下）。無制限は null
              * @example 50
              */
-            maxMembers?: number;
+            maxMembers?: number | null;
             /**
              * Format: int32
              * @description アクティブ人数下限（この値以上）
@@ -90925,7 +91342,7 @@ export interface components {
              * @description 月額（円）。未定は null
              * @example 5000
              */
-            monthlyPriceJpy?: number;
+            monthlyPriceJpy?: number | null;
             /**
              * @description スコープ種別（TEAM / ORG）
              * @example TEAM
@@ -90942,7 +91359,7 @@ export interface components {
              * @description アドオン月額（円）。addon 不可・未定は null
              * @example 300
              */
-            addonPriceJpy?: number;
+            addonPriceJpy?: number | null;
             /**
              * @description 権利があるか（BE 判定と一致）
              * @example false
@@ -91190,7 +91607,7 @@ export interface components {
         /** @description 固定FAQ 1問 */
         FixedFaqItem: {
             /** @description 回答本文（未回答の場合は null） */
-            answer?: string;
+            answer?: string | null;
             /**
              * Format: int32
              * @description 表示順（1始まり）
@@ -91771,7 +92188,7 @@ export interface components {
             feeAmountAtRequest?: number;
         };
         BatchDeleteRequest: {
-            ids?: number[];
+            ids: number[];
         };
         ApiResponseBatchDeleteResponse: {
             data?: components["schemas"]["BatchDeleteResponse"];
@@ -91792,8 +92209,17 @@ export interface components {
             /** Format: int64 */
             version?: number;
         };
+        ApiResponseBlogPreviewTokenRevokeResponse: {
+            data?: components["schemas"]["BlogPreviewTokenRevokeResponse"];
+        };
+        BlogPreviewTokenRevokeResponse: {
+            /** Format: int64 */
+            postId?: number;
+            /** Format: int32 */
+            version?: number;
+        };
         RemoveParticipantsRequest: {
-            userIds?: number[];
+            userIds: number[];
         };
         /**
          * @description 暗記カード（TERM_CARD）の出題方向（§13-B）。到来済み想起予定日数のパリティで決定論的に算出する。
@@ -94586,7 +95012,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamId: string;
+                teamId: number;
                 id: number;
                 commentId: number;
             };
@@ -99918,6 +100344,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseMaintenanceScheduleResponse"];
                 };
             };
+            /** @description 予定（SCHEDULED）でない（ADMIN_004）、または期間がほかの予定と重なる（ADMIN_012） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     deleteSchedule: {
@@ -100144,6 +100579,54 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseFeatureFlagResponse"];
+                };
+            };
+        };
+    };
+    getDiscountCampaignDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiscountCampaignResponse"];
+                };
+            };
+        };
+    };
+    updateDiscountCampaignDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCampaignDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiscountCampaignResponse"];
                 };
             };
         };
@@ -108786,36 +109269,6 @@ export interface operations {
             };
         };
     };
-    processIncoming: {
-        parameters: {
-            query?: {
-                eventType?: string;
-            };
-            header?: never;
-            path: {
-                token: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": {
-                    [key: string]: Record<string, never>;
-                };
-            };
-        };
-        responses: {
-            /** @description OK */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseVoid"];
-                };
-            };
-        };
-    };
     listTokens: {
         parameters: {
             query: {
@@ -108858,7 +109311,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseIncomingWebhookTokenResponse"];
+                    "*/*": components["schemas"]["ApiResponseIncomingWebhookCreatedResponse"];
                 };
             };
         };
@@ -108906,6 +109359,28 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseWebhookEndpointCreatedResponse"];
+                };
+            };
+        };
+    };
+    sendTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebhookTestSendResponse"];
                 };
             };
         };
@@ -110888,6 +111363,36 @@ export interface operations {
                     "*/*": {
                         [key: string]: string;
                     };
+                };
+            };
+        };
+    };
+    processIncoming: {
+        parameters: {
+            query?: {
+                eventType?: string;
+            };
+            header?: never;
+            path: {
+                token: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseVoid"];
                 };
             };
         };
@@ -114005,7 +114510,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 membershipId: number;
             };
             cookie?: never;
@@ -114059,7 +114564,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 membershipId: number;
             };
             cookie?: never;
@@ -114112,7 +114617,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -114143,7 +114648,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -126128,6 +126633,15 @@ export interface operations {
                     "*/*": components["schemas"]["ApiResponseMaintenanceScheduleResponse"];
                 };
             };
+            /** @description 期間がほかの予定と重なる（ADMIN_012） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     activateSchedule: {
@@ -126148,6 +126662,15 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseMaintenanceScheduleResponse"];
+                };
+            };
+            /** @description 予定（SCHEDULED）でない（ADMIN_004）、または別の予定の実施中・即時切替中（ADMIN_013） */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ErrorResponse"];
                 };
             };
         };
@@ -126574,6 +127097,107 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listDiscountCampaignDrafts: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseDiscountCampaignResponse"];
+                };
+            };
+        };
+    };
+    createDiscountCampaignDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCampaignDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiscountCampaignResponse"];
+                };
+            };
+        };
+    };
+    stopDiscountCampaign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCampaignLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseStopResponse"];
+                };
+            };
+        };
+    };
+    publishDiscountCampaign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCampaignLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublication"];
+                };
             };
         };
     };
@@ -139562,32 +140186,6 @@ export interface operations {
             };
         };
     };
-    snoozeNotification: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                notificationId: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SnoozeRequest"];
-            };
-        };
-        responses: {
-            /** @description スヌーズ成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseNotificationResponse"];
-                };
-            };
-        };
-    };
     markAsRead_3: {
         parameters: {
             query?: never;
@@ -142133,6 +142731,30 @@ export interface operations {
             };
         };
     };
+    confirmCampaignPurchase: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseResult"];
+                };
+            };
+        };
+    };
     getMyNotices: {
         parameters: {
             query: {
@@ -144268,7 +144890,7 @@ export interface operations {
                 };
                 content: {
                     "*/*": {
-                        [key: string]: Record<string, never>;
+                        [key: string]: unknown;
                     };
                 };
             };
@@ -144279,7 +144901,7 @@ export interface operations {
                 };
                 content: {
                     "*/*": {
-                        [key: string]: Record<string, never>;
+                        [key: string]: unknown;
                     };
                 };
             };
@@ -147010,12 +147632,14 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 無効化成功 */
-            204: {
+            /** @description 無効化成功（加算後の version を返す） */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };
-                content?: never;
+                content: {
+                    "*/*": components["schemas"]["ApiResponseBlogPreviewTokenRevokeResponse"];
+                };
             };
         };
     };
@@ -151412,7 +152036,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    [key: string]: Record<string, never>;
+                    [key: string]: unknown;
                 };
             };
         };
@@ -156250,6 +156874,15 @@ export interface operations {
                 };
                 content?: never;
             };
+            /** @description 公開予約と競合（SHIFT_018）または公開済み・アーカイブ済みの親シフト表（SHIFT_012）。両方に該当する場合は SHIFT_018 を返す */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorResponse"];
+                };
+            };
         };
     };
     updateSlot_2: {
@@ -158623,7 +159256,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    [key: string]: Record<string, never>;
+                    [key: string]: unknown;
                 };
             };
         };
@@ -160309,7 +160942,7 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": {
-                    [key: string]: Record<string, never>;
+                    [key: string]: unknown;
                 };
             };
         };
@@ -165074,6 +165707,29 @@ export interface operations {
             };
         };
     };
+    listSharedTeamBoards: {
+        parameters: {
+            query?: {
+                page?: number;
+                size?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseSharedTeamCorkboardPageResponse"];
+                };
+            };
+        };
+    };
     listPinnedCards: {
         parameters: {
             query?: {
@@ -165744,7 +166400,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -165778,7 +166434,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -167823,7 +168479,7 @@ export interface operations {
                 };
                 content: {
                     "*/*": {
-                        [key: string]: Record<string, never>;
+                        [key: string]: unknown;
                     };
                 };
             };
@@ -172072,6 +172728,7 @@ export interface operations {
                 sourceDomain?: string;
                 fromDate?: string;
                 toDate?: string;
+                toAddress?: string;
                 pageable: components["schemas"]["Pageable"];
             };
             header?: never;
@@ -172129,6 +172786,31 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseEmailOutboxMetricsResponse"];
+                };
+            };
+        };
+    };
+    listDiscountCampaignUsages: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseDiscountCampaignUsage"];
                 };
             };
         };
@@ -174156,6 +174838,8 @@ export interface operations {
             /** @description 検索成功 */
             200: {
                 headers: {
+                    /** @description 範囲外機能の表示版（OPEN=開放中、CLOSED=閉鎖中）。この応答を作った時点の確定値。保存のときは、取得時に受け取った値を同じ名前の要求ヘッダで送る */
+                    "X-Extended-Scope-View"?: "OPEN" | "CLOSED";
                     [name: string]: unknown;
                 };
                 content: {
@@ -175465,7 +176149,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseTournamentResponse"];
+                    "*/*": components["schemas"]["PagedResponsePublicTournamentResponse"];
                 };
             };
         };
@@ -175488,7 +176172,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseTournamentResponse"];
+                    "*/*": components["schemas"]["ApiResponsePublicTournamentResponse"];
                 };
             };
         };
@@ -175515,7 +176199,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseIndividualRankingResponse"];
+                    "*/*": components["schemas"]["PagedResponsePublicRankingResponse"];
+                };
+            };
+        };
+    };
+    listPublicDivisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                tId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPublicDivisionResponse"];
                 };
             };
         };
@@ -175539,7 +176246,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListStandingResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicStandingResponse"];
+                };
+            };
+        };
+    };
+    listPublicParticipants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                tId: number;
+                divId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPublicParticipantResponse"];
                 };
             };
         };
@@ -175563,7 +176294,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseMatrixResponse"];
+                    "*/*": components["schemas"]["ApiResponsePublicMatrixResponse"];
+                };
+            };
+        };
+    };
+    listPublicMatchdays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                tId: number;
+                divId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPublicMatchdayResponse"];
                 };
             };
         };
@@ -175586,7 +176341,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFixtureResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicFixtureResponse"];
                 };
             };
         };
@@ -179090,7 +179845,7 @@ export interface operations {
                 };
                 content: {
                     "*/*": {
-                        [key: string]: Record<string, never>;
+                        [key: string]: unknown;
                     };
                 };
             };
@@ -182462,6 +183217,28 @@ export interface operations {
             };
         };
     };
+    campaignPurchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseResult"];
+                };
+            };
+        };
+    };
     getMyBetaPerks: {
         parameters: {
             query?: never;
@@ -183666,7 +184443,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListStandingResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicStandingResponse"];
                 };
             };
         };
@@ -183690,7 +184467,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListIndividualRankingResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicRankingResponse"];
                 };
             };
         };
@@ -183713,7 +184490,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFixtureResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicFixtureResponse"];
                 };
             };
         };
@@ -187418,7 +188195,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 membershipId: number;
             };
             cookie?: never;
@@ -187460,7 +188237,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 restrictionId: string;
             };
             cookie?: never;

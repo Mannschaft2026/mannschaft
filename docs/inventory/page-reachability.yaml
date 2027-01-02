@@ -169,9 +169,9 @@ pages:
   # --- BE不在7枚（CMP-260912-0909系）: 2026-09-20 実査で訂正。6枚のうち実装すべきものは0件
   #     （CMP-260920-0218 参照）。以下、個別の訂正内容 ---
   - path: /admin/campaigns
-    classification: be-pending
+    classification: reachable
     cmp: CMP-260917-0121
-    reason: "/api/v1/system-admin/discount-campaigns がBEに存在しないこと自体は確定（再確認済み）。ただし『クーポン型キャンペーンを設計として採らない』という明示的な否定文は見つかっていない（org-billing・module-pricing・消費税設定（CMP-261224-1648 で廃止）のような確定した代替設計の記述が無い）。F20.1の価格変更機構（plans/feature_catalog/plan_price_bandsのDRAFT→SCHEDULED→ACTIVE revision方式）とは仕組みが異なるが、それが『代替』なのか『単に未実装』なのかは判断できない。要追加調査（F20.1裁可時の議事録、system-admin/billing.vue側にクーポンUIの痕跡があるかの確認）。分類はbe-pendingのまま据え置くが、実装着手前に上記調査を先行させること"
+    reason: "/system-admin/billing の課金マスタ管理に、拡張機能と販促の両方が有効なときだけ運営向けのリンクを表示する。"
   - path: /admin/promotions
     classification: be-pending
     cmp: CMP-260917-0121

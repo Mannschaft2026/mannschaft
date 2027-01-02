@@ -1,0 +1,52 @@
+{
+  "sha": "5dfb1fd5c8d05c6d1bf8ef2a9f691d34f5e99548",
+  "cases": [
+    {
+      "label": "組織下書き作成",
+      "path": "/organizations/4/recruitment-listings",
+      "status": 201
+    },
+    {
+      "label": "組織下書き・作成者",
+      "path": "/recruitment-listings/6",
+      "status": 200
+    },
+    {
+      "label": "組織下書き・他組織管理者",
+      "path": "/recruitment-listings/6",
+      "status": 404,
+      "code": "RECRUITMENT_001"
+    },
+    {
+      "label": "組織下書き・作成者",
+      "path": "/recruitment-listings/6/cancellation-fee-estimate",
+      "status": 200
+    },
+    {
+      "label": "組織下書き・他組織管理者",
+      "path": "/recruitment-listings/6/cancellation-fee-estimate",
+      "status": 404,
+      "code": "RECRUITMENT_001"
+    },
+    {
+      "label": "組織の公開配信対象",
+      "path": "/recruitment-listings/6/distribution-targets",
+      "status": 200
+    },
+    {
+      "label": "組織募集公開",
+      "path": "/recruitment-listings/6/publish",
+      "status": 200
+    },
+    {
+      "label": "組織公開・他組織管理者",
+      "path": "/recruitment-listings/6",
+      "status": 200
+    },
+    {
+      "label": "組織公開・他組織管理者",
+      "path": "/recruitment-listings/6/cancellation-fee-estimate",
+      "status": 200
+    }
+  ]
+}

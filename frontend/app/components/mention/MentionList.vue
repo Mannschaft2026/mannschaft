@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 const api = useApi()
 const notification = useNotification()
 const { t } = useI18n()
@@ -40,7 +41,7 @@ async function loadMentions() {
 
 async function markAsRead(id: number) {
   try {
-    await api(`/api/v1/mentions/${id}/read`, { method: 'POST' })
+    await api(`/api/v1/mentions/${id}/read`, { method: 'POST', ...AUTOMATIC_WRITE })
     const mention = mentions.value.find(m => m.id === id)
     if (mention) mention.isRead = true
   } catch {

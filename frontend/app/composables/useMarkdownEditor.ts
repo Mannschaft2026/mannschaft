@@ -1,4 +1,6 @@
 import { marked } from 'marked'
+import { applyHeadingIds } from '~/composables/useMarkdownRenderer'
+import { findHeadingSources, headingKey } from '~/utils/markdownHeadingLines'
 import { sanitizeHtml } from '~/utils/sanitizeHtml'
 
 interface Heading {
@@ -6,16 +8,6 @@ interface Heading {
   text: string
   lineIndex: number
   id: string
-}
-
-function toHeadingId(text: string): string {
-  return (
-    'h-' +
-    text
-      .replace(/[^\w\u3040-\u9fff]+/g, '-')
-      .toLowerCase()
-      .replace(/^-|-$/g, '')
-  )
 }
 
 export function useMarkdownEditor(
@@ -26,17 +18,35 @@ export function useMarkdownEditor(
   const textareaRef = ref<HTMLTextAreaElement | null>(null)
   const previewPaneRef = ref<HTMLElement | null>(null)
 
+  // ──────────────── 描画（目次・プレビュー共通） ────────────────
+  const rendered = computed(() => {
+    const val = modelValue.value
+    if (!val || val === '.') return { html: '', headings: [] }
+    return applyHeadingIds(sanitizeHtml(marked(val) as string))
+  })
+
   // ──────────────── 目次 ────────────────
+  // 見出しの並びと id はプレビューの HTML そのもの（閲覧ページと同じ作り方）。本文からは行番号だけを引く。
   const headings = computed<Heading[]>(() => {
-    return modelValue.value
-      .split('\n')
-      .map((line, i) => {
-        const m = line.match(/^(#{1,3})\s+(.+)/)
-        if (!m) return null
-        const text = m[2]!.trim()
-        return { level: m[1]!.length, text, lineIndex: i, id: toHeadingId(text) }
-      })
-      .filter((h): h is Heading => h !== null)
+    if (rendered.value.headings.length === 0) return []
+    const sources = findHeadingSources(modelValue.value)
+    const byKey = new Map<string, { indexes: number[]; head: number }>()
+    for (const [index, source] of sources.entries()) {
+      const entry = byKey.get(source.key)
+      if (entry) entry.indexes.push(index)
+      else byKey.set(source.key, { indexes: [index], head: 0 })
+    }
+    let next = 0
+    let lineIndex = 0
+    return rendered.value.headings.map(({ id, level, text }) => {
+      const entry = byKey.get(headingKey(text))
+      while (entry && entry.head < entry.indexes.length && entry.indexes[entry.head]! < next) entry.head++
+      const index = entry?.indexes[entry.head]
+      if (index === undefined) return { id, level, text, lineIndex }
+      next = index + 1
+      lineIndex = sources[index]!.lineIndex
+      return { id, level, text: sources[index]!.text, lineIndex }
+    })
   })
 
   function jumpToHeading(heading: Heading, showPreview: Ref<boolean>) {
@@ -64,19 +74,12 @@ export function useMarkdownEditor(
   const lineCount = computed(() => (modelValue.value || '').split('\n').length)
 
   // ──────────────── プレビュー HTML ────────────────
-  function addHeadingIds(html: string): string {
-    return html.replace(/<(h[1-3])>(.+?)<\/h[1-3]>/gi, (_, tag, inner) => {
-      const plain = inner.replace(/<[^>]+>/g, '')
-      return `<${tag} id="${toHeadingId(plain)}">${inner}</${tag}>`
-    })
-  }
-
   const previewHtml = computed(() => {
     const val = modelValue.value
     if (!val || val === '.') {
       return `<p class="empty-msg">${t('markdown_editor.preview.empty')}</p>`
     }
-    return sanitizeHtml(addHeadingIds(marked(val) as string))
+    return rendered.value.html
   })
 
   // ──────────────── テキスト挿入ヘルパー ────────────────

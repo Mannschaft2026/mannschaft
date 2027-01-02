@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import { useAuthApi } from './useAuthApi'
 import type { TokenResponse, WebAuthnLoginBeginResponse } from '~/types/auth'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
@@ -20,10 +21,10 @@ export function useWebAuthnLogin() {
       && Boolean(window.PublicKeyCredential && navigator.credentials?.get)
   }
 
-  function prepareDiscoverableLogin(): Promise<WebAuthnLoginBeginResponse> {
+  function prepareDiscoverableLogin(options?: typeof AUTOMATIC_WRITE): Promise<WebAuthnLoginBeginResponse> {
     if (preparing) return preparing
     const startedAt = Date.now()
-    preparing = beginWebAuthnLogin()
+    preparing = beginWebAuthnLogin(undefined, options)
       .then(({ data }) => {
         prepared = { data, expiresAt: startedAt + data.timeout }
         return data
@@ -34,7 +35,7 @@ export function useWebAuthnLogin() {
 
   function prefetchPasskeyLogin(): void {
     if (!supported() || prepared) return
-    void prepareDiscoverableLogin().catch(() => {
+    void prepareDiscoverableLogin(AUTOMATIC_WRITE).catch(() => {
       // ボタンを押したときにもう一度取得し、その失敗はログイン画面に表示する。
       if (import.meta.dev) console.warn('[passkey-login] challenge prefetch failed')
     })

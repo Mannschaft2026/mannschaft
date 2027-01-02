@@ -1,0 +1,78 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261228-0836",
+  "scope": "app",
+  "implementation": {
+    "pr": 6819,
+    "sha": "179c66f5de487741132b7a8bb13a64b136ab597a"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "長い説明のインシデントから自動作成された工事を、画面で編集して保存できる",
+      "tests": [
+        {
+          "name": "AC-4: {0} の行は、別の項目だけ変えて再送すると 200 で値が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackagePlainTextIT.java"
+        },
+        {
+          "name": "4-インシデント確認で自動生成した長い経緯の工事は、題名を直せて経緯が全文残る",
+          "evidence": "frontend/tests/e2e/real/cmp-261229-1251-property-plain-text.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "経緯の上限の扱いが、自動作成・更新 API・設計書で一致する（自動作成は全文保存、更新は変えた値だけを検査）",
+      "tests": [
+        {
+          "name": "AC-5: 65,535 バイトちょうどの & 入りの説明が切り詰められず全文入る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/event/IncidentConfirmPackageIsolationIT.java"
+        },
+        {
+          "name": "AC-4: 上限を超えて保存済みの{0}も、値を変えて上限を超えていれば 400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/property/PropertyWorkPackagePlainTextIT.java"
+        },
+        {
+          "name": "§5.2・§6.6 の記載",
+          "evidence": "docs/features/F09.13_property_history.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52581507762
+    },
+    {
+      "runId": 52581507689
+    },
+    {
+      "runId": 52581507748
+    },
+    {
+      "runId": 52581507641
+    },
+    {
+      "runId": 52581507658
+    },
+    {
+      "runId": 52581507730
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-1251-real-exploratory.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-1251-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-1251-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

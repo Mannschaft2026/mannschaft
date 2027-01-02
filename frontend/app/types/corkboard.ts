@@ -30,16 +30,12 @@ export type CardType = 'NOTE' | 'IMAGE' | 'LINK' | 'CHECKLIST' | 'FILE'
  */
 export interface CorkboardResponse {
   id: number
-  scopeType: 'PERSONAL' | 'TEAM' | 'ORGANIZATION'
-  scopeId: string | null
+  scope: { scopeType: CorkboardScope; scopeId: number | null }
   ownerId: number | null
   name: string
-  backgroundStyle: string | null
-  editPolicy: string | null
-  isDefault: boolean
+  settings: { backgroundStyle: string | null; editPolicy: string | null; isDefault: boolean }
   version: number | null
-  createdAt: string
-  updatedAt: string | null
+  audit: { createdAt: string; updatedAt: string | null }
 }
 
 export interface CorkboardCard {
@@ -107,19 +103,7 @@ export type CorkboardCardSize = 'SMALL' | 'MEDIUM' | 'LARGE'
 /**
  * ボード一覧レスポンス（{@link com.mannschaft.app.corkboard.dto.CorkboardResponse} と 1:1）。
  */
-export interface CorkboardSummary {
-  id: number
-  scopeType: CorkboardScope
-  scopeId: string | null
-  ownerId: number | null
-  name: string
-  backgroundStyle: CorkboardBackgroundStyle | string
-  editPolicy: CorkboardEditPolicy | string
-  isDefault: boolean
-  version: number
-  createdAt: string
-  updatedAt: string
-}
+export type CorkboardSummary = CorkboardResponse
 
 // ===== CorkboardCardDetail のネスト化 DTO =====
 
@@ -361,6 +345,18 @@ export interface CorkboardEventPayload {
 /**
  * ボード詳細レスポンス（{@link com.mannschaft.app.corkboard.dto.CorkboardDetailResponse} と 1:1）。
  */
+/** Wire representation returned by the board detail endpoints. */
+export interface CorkboardDetailResponse {
+  id: number
+  scope: { scopeType: CorkboardScope; scopeId: number | null }
+  ownerId: number | null
+  name: string
+  settings: { backgroundStyle: string; editPolicy: string; isDefault: boolean }
+  version: number
+  boardContent: { cards: CorkboardCardDetail[]; groups: CorkboardGroupDetail[]; createdAt: string; updatedAt: string }
+  viewerCanEdit: boolean
+}
+
 export interface CorkboardDetail {
   id: number
   scopeType: CorkboardScope

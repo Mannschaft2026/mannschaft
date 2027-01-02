@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,6 +31,17 @@ public interface ContactRequestRepository extends JpaRepository<ContactRequestEn
            "  (r.requesterId = :userB AND r.targetId = :userA)" +
            ")")
     boolean isContact(@Param("userA") Long userA, @Param("userB") Long userB);
+
+    /**
+     * {@code counterpartIds} のうち、{@code userId} とどちら向きかに ACCEPTED がある相手の ID を 1 本の SQL で返す。
+     * 両向きにあれば同じ ID が 2 回返る。{@code counterpartIds} は空にしないこと。
+     */
+    @Query("SELECT CASE WHEN r.requesterId = :userId THEN r.targetId ELSE r.requesterId END "
+            + "FROM ContactRequestEntity r WHERE r.status = 'ACCEPTED' AND ("
+            + "(r.requesterId = :userId AND r.targetId IN :counterpartIds) OR "
+            + "(r.targetId = :userId AND r.requesterId IN :counterpartIds))")
+    List<Long> findAcceptedCounterpartIds(@Param("userId") Long userId,
+                                          @Param("counterpartIds") Collection<Long> counterpartIds);
 
     /** REJECTED後の再申請クールダウンチェック（72時間） */
     @Query("SELECT COUNT(r) > 0 FROM ContactRequestEntity r " +

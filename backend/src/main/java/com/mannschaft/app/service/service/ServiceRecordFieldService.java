@@ -34,10 +34,9 @@ import java.util.stream.Collectors;
  * カスタムフィールド定義・設定サービス。
  *
  * <p><b>認可方針（認可根治戦役 Wave7）:</b> 兄弟である {@link ServiceRecordService} /
- * {@code ServiceRecordExportService} と同じく {@link AccessControlService} でスコープ認可する。
- * 参照系（一覧・設定取得）は {@code checkMembership}、フィールド定義や機能設定を書き換える
- * 変更系は {@code checkAdminOrAbove} を敷く（{@code ServiceRecordService} の
- * 参照=membership／変更=adminOrAbove の粒度に揃えた）。</p>
+ * {@code ServiceRecordExportService} と同じく {@link ScopeContentAccessGate} でスコープ認可する。
+ * 参照系（一覧・設定取得）は {@code checkScopeContentAccess}（チームに在籍する人）、フィールド定義や
+ * 機能設定を書き換える変更系は {@code isScopeAdminOrAbove}（ADMIN・DEPUTY_ADMIN）を敷く。</p>
  *
  * <p><b>BOLA 厳禁:</b> 単一フィールドを対象とする操作は {@code findByIdAndTeamId} で
  * path の teamId に束縛して fetch し、認可は fetch 済み entity 由来の teamId で行う。
@@ -189,18 +188,18 @@ public class ServiceRecordFieldService {
     // ==================== 設定 ====================
 
     /**
-     * 機能設定を取得する。
+     * 機能設定を取得する。設定行が無いチームには、行を保存せずに初期値（どちらも無効）を返す。
      */
     public SettingsResponse getSettings(Long teamId, Long actorUserId) {
         // 認可: チーム会員のみ機能設定を参照可。
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, SCOPE_TEAM);
         ServiceRecordSettingsEntity settings = settingsRepository.findByTeamId(teamId)
-                .orElseGet(() -> createDefaultSettings(teamId));
+                .orElseGet(() -> defaultSettings(teamId));
         return mapper.toSettingsResponse(settings);
     }
 
     /**
-     * 機能設定を更新する。
+     * 機能設定を更新する（送られた項目だけを変える）。設定行が無いチームでは、ここで行を作る。
      */
     @Transactional
     public SettingsResponse updateSettings(Long teamId, Long actorUserId, UpdateSettingsRequest request) {
@@ -208,7 +207,7 @@ public class ServiceRecordFieldService {
         requireAdminWithinCap(actorUserId, teamId, SCOPE_TEAM);
 
         ServiceRecordSettingsEntity settings = settingsRepository.findByTeamId(teamId)
-                .orElseGet(() -> createDefaultSettings(teamId));
+                .orElseGet(() -> defaultSettings(teamId));
 
         settings.update(
                 request.getIsDashboardEnabled() != null ? request.getIsDashboardEnabled() : settings.getIsDashboardEnabled(),
@@ -221,11 +220,11 @@ public class ServiceRecordFieldService {
 
     // ==================== プライベートメソッド ====================
 
-    private ServiceRecordSettingsEntity createDefaultSettings(Long teamId) {
-        ServiceRecordSettingsEntity settings = ServiceRecordSettingsEntity.builder()
+    /** 初期値の設定（どちらも無効）を組み立てる。保存はしない。 */
+    private static ServiceRecordSettingsEntity defaultSettings(Long teamId) {
+        return ServiceRecordSettingsEntity.builder()
                 .teamId(teamId)
                 .build();
-        return settingsRepository.save(settings);
     }
 
     private String convertOptionsToJson(List<String> options) {

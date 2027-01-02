@@ -186,7 +186,7 @@ describe.each(locales)('TODO（%s）', (locale) => {
 
   it('一覧の列見出し・絞り込み・優先度', async () => {
     api.listTodos!.mockResolvedValue({ data: [...PRIORITIES, 'NEW_CODE'].map((priority, i) => my(i + 1, { priority, schedule: { dueDate: '2026-12-26' } })), meta: { total: 5 } })
-    const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, canEdit: true, canDelete: true })
+    const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, isAdminOrDeputy: true, canDelete: true })
     expect(attr(wrapper, 'column')).toEqual([...['title', 'status', 'priority', 'dueDate'].map(k => c(`todo.field.${k}`)), p('actions')])
     expect(options(wrapper, 0)).toEqual([[p('filter_all'), ''], ...STATUSES.map(v => [p(`status.${v}`), v])])
     expect(options(wrapper, 1)).toEqual([[p('filter_all_priority'), ''], ...priorities])
@@ -196,7 +196,7 @@ describe.each(locales)('TODO（%s）', (locale) => {
 
   it('一覧の状態変更と一括変更の通知', async () => {
     api.listTodos!.mockResolvedValue({ data: [my(1)], meta: { total: 1 } })
-    const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, canEdit: true, canDelete: true })
+    const { wrapper } = await render(TodoListTable, locale, { ...SCOPE, isAdminOrDeputy: true, canDelete: true })
     const table = wrapper.vm as unknown as { changeStatus: (id: number, s: string) => Promise<void> }
     await table.changeStatus(1, 'COMPLETED')
     expect(last('success')).toBe(p('notice.status_changed'))
@@ -328,6 +328,10 @@ describe.each(locales)('TODO（%s）', (locale) => {
     ;[p('scope.personal'), p('scope.team'), p('scope.organization'), 'Reds'].forEach((name, i) => expect(cards[i]).toContain(name))
     ;['URGENT', 'HIGH', 'MEDIUM'].forEach((v, i) => expect(cards[i]).toContain(c(`todo.priorityValue.${v}`)))
     expect(cards[3]).toContain('NEW_CODE')
+    // 削除できるのは個人の TODO（1・5・6）だけ
+    const deletes = wrapper.findAll('[data-testid^="todo-delete-"]')
+    expect(deletes.map(b => b.attributes('data-testid'))).toEqual([1, 5, 6].map(id => `todo-delete-${id}`))
+    for (const button of deletes) expect(button.attributes('aria-label')).toBe(c('todo.list.deleteAriaLabel'))
     assertClean(wrapper, locale)
   })
 
@@ -358,13 +362,11 @@ describe.each(locales)('TODO（%s）', (locale) => {
     api.changeTodoStatusById!.mockRejectedValue(new Error('x'))
     await list.changeStatus(my(1) as unknown as MyTodo, 'COMPLETED')
     expect(last('error')).toBe(p('notice.status_update_failed'))
-    await list.deleteTodo(my(2, { scopeType: 'TEAM', scopeId: 't1' }) as unknown as MyTodo)
-    expect(last('error')).toBe(p('notice.delete_from_detail'))
   })
 })
 
 it('表示中に言語を切り替えると、選択肢と区分名も変わる', async () => {
-  const table = await render(TodoListTable, 'ja', { ...SCOPE, canEdit: true, canDelete: true })
+  const table = await render(TodoListTable, 'ja', { ...SCOPE, isAdminOrDeputy: true, canDelete: true })
   const form = await render(TodoForm, 'ja', { ...SCOPE, visible: true })
   const mine = await render(MyTodos, 'ja')
   for (const { i18n } of [table, form, mine]) (i18n.global.locale as unknown as Ref<string>).value = 'de'
@@ -419,7 +421,6 @@ it('日本語の文言は変更前と同じ', () => {
     'notice.status_change_failed': 'ステータス変更に失敗しました',
     'notice.status_update_failed': 'ステータスの更新に失敗しました',
     'notice.bulk_failed': '一括変更に失敗しました',
-    'notice.delete_from_detail': 'チーム・組織TODOの削除はTODO詳細画面から行ってください',
     'notice.refresh_failed': '最新のTODO一覧の再取得に失敗しました',
     'memo.save_failed': '保存できませんでした。入力した内容はこの欄に残っています。',
     'memo.leave_save_failed': '個人メモを保存できませんでした。最後に入力した内容は保存されていません。',

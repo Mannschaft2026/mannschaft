@@ -1,0 +1,63 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-1413",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 6927,
+    "sha": "b407ac6a50437f43b81fdcd5aec4ba1410b8708d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "同じ参照先の読み取りを重複させない",
+      "tests": [
+        {
+          "name": "CLI は重複参照 scripts/check.mjs と scripts/missing.mjs をそれぞれ一度だけ読む",
+          "evidence": "scripts/completion-evidence.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "正常・欠落・不正証拠の判定と診断、終了値を維持する",
+      "tests": [
+        {
+          "name": "一時リポジトリの7条件で標準出力・標準エラー・終了値を比較",
+          "evidence": "docs/evidence/CMP-261230-1413-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "実台帳で重複削減を検証する",
+      "tests": [
+        {
+          "name": "固定コミット間でGit起動数と検査時間を各2回比較",
+          "evidence": "docs/evidence/CMP-261230-1413-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52724890554
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1413-review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "ローカルの開発用CLI、回帰試験と説明文のみの変更で、製品の画面・APIや利用者の操作に変更がない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "ローカルの開発用CLI、回帰試験と説明文のみの変更で、製品の画面・APIや利用者の操作に変更がない"
+    }
+  },
+  "regressions": []
+}

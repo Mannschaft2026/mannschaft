@@ -127,7 +127,7 @@ const t = (key: string) => useNuxtApp().$i18n.t(key)
 
 const MEMBER_TEAM_LINKS = [
   'announcements', 'chat', 'bulletin', 'schedule', 'shifts', 'timetable', 'duties', 'annual-plan', 'matches', 'match-analytics',
-  'market', 'member-profiles', 'skills', 'circulation', 'safety', 'todos', 'workflows', 'forms', 'voting', 'projects',
+  'market', 'member-profiles', 'skills', 'circulation', 'corkboards', 'safety', 'todos', 'workflows', 'forms', 'voting', 'projects',
   'repair-plan', 'incidents', 'equipment', 'parking', 'files', 'analytics', 'league-transfers', 'guide', 'settings/billing',
 ].map(path => `/teams/sample/${path}`).sort()
 
@@ -273,7 +273,9 @@ describe('AC-1531-17: サイドバー 1 部品の mount あたりの API 回数�
     { label: 'チーム ADMIN', scope: 'team' as const, perm: { roleName: 'ADMIN', scopeAdmin: true, scopeAdminOrDeputy: true }, expected: { permissions: 1, modules: 1, shiftSettings: 0, schoolPermissions: 0, featureDisplay: 1, myScopes: 1 } },
     { label: 'チーム 委任なしの DEPUTY_ADMIN', scope: 'team' as const, perm: { roleName: 'DEPUTY_ADMIN', scopeAdmin: false, scopeAdminOrDeputy: true }, expected: { permissions: 1, modules: 1, shiftSettings: 1, schoolPermissions: 0, featureDisplay: 1, myScopes: 1 } },
     { label: 'チーム MEMBER', scope: 'team' as const, perm: { roleName: 'MEMBER', scopeAdmin: false, scopeAdminOrDeputy: false }, expected: { permissions: 1, modules: 1, shiftSettings: 0, schoolPermissions: 0, featureDisplay: 1, myScopes: 1 } },
-    { label: 'チーム SUPPORTER', scope: 'team' as const, perm: { roleName: 'SUPPORTER', scopeAdmin: false, scopeAdminOrDeputy: false }, expected: { permissions: 1, modules: 0, shiftSettings: 0, schoolPermissions: 0, featureDisplay: 1, myScopes: 1 } },
+    // CMP-261226-0029: SUPPORTER は安否確認だけの例外としてメニューを出すので、メンバーと同じ回数だけ取得する
+    { label: '組織 SUPPORTER', scope: 'organization' as const, perm: { roleName: 'SUPPORTER', scopeAdmin: false, scopeAdminOrDeputy: false }, expected: { permissions: 1, modules: 1, shiftSettings: 0, schoolPermissions: 0, featureDisplay: 1, myScopes: 1 } },
+    { label: 'チーム SUPPORTER', scope: 'team' as const, perm: { roleName: 'SUPPORTER', scopeAdmin: false, scopeAdminOrDeputy: false }, expected: { permissions: 1, modules: 1, shiftSettings: 0, schoolPermissions: 0, featureDisplay: 1, myScopes: 1 } },
     { label: 'チーム GUEST', scope: 'team' as const, perm: { roleName: 'GUEST', scopeAdmin: false, scopeAdminOrDeputy: false }, expected: { permissions: 1, modules: 0, shiftSettings: 0, schoolPermissions: 0, featureDisplay: 0, myScopes: 1 } },
     { label: 'チーム 未知のロール', scope: 'team' as const, perm: { roleName: 'OWNER', scopeAdmin: false, scopeAdminOrDeputy: false }, expected: { permissions: 1, modules: 0, shiftSettings: 0, schoolPermissions: 0, featureDisplay: 0, myScopes: 1 } },
     { label: 'チーム SYSTEM_ADMIN の roleName', scope: 'team' as const, perm: { roleName: 'SYSTEM_ADMIN', scopeAdmin: false, scopeAdminOrDeputy: false }, expected: { permissions: 1, modules: 0, shiftSettings: 0, schoolPermissions: 0, featureDisplay: 0, myScopes: 1 } },

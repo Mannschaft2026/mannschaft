@@ -26,6 +26,11 @@ public interface InboxLabelLinkRepository
             Long userId, InboxSourceType sourceType, Collection<Long> sourceIds);
 
     /**
+     * 本人がそのラベルを付けた通知のリンクをすべて取得する（受信箱のラベル絞り込み。CMP-270101-0901）。
+     */
+    List<InboxLabelLinkEntity> findByUserIdAndLabelId(Long userId, UUID labelId);
+
+    /**
      * 同一ラベルの重複付与チェック（冪等付与の判定用）。
      */
     boolean existsByLabelIdAndSourceTypeAndSourceId(

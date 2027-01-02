@@ -13,9 +13,9 @@ import lombok.RequiredArgsConstructor;
 @RequiredArgsConstructor
 public class MediaUploadUrlRequest {
 
-    /** メディア種別: PHOTO / VIDEO */
+    /** メディア種別: PHOTO / VIDEO / THUMBNAIL（動画用サムネイル画像） */
     @NotBlank
-    @Pattern(regexp = "PHOTO|VIDEO", message = "PHOTO または VIDEO を指定してください")
+    @Pattern(regexp = "PHOTO|VIDEO|THUMBNAIL", message = "PHOTO・VIDEO・THUMBNAIL のいずれかを指定してください")
     private final String mediaType;
 
     /** MIME タイプ */

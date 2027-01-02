@@ -1,0 +1,61 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261231-1932",
+  "scope": "app",
+  "implementation": {
+    "pr": 7064,
+    "sha": "d16f2e5fca34340e7e052596c174f8716ab73989"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "初回の空辞書だけ高速化し既存訳・後続切替・復元を維持",
+      "tests": [
+        {
+          "name": "初回の空辞書だけ高速化し既存訳・後続切替・復元を維持",
+          "evidence": "frontend/app/utils/initialLocaleMessages.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "初回hook・app単位・呼出し前後と終了時の復元を確認",
+      "tests": [
+        {
+          "name": "初回hook・app単位・呼出し前後と終了時の復元を確認",
+          "evidence": "frontend/app/plugins/i18nInitialMessages.client.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "6言語・SSR・権限と辞書区間の変更前後を確認",
+      "tests": [
+        {
+          "name": "6言語・SSR・権限と辞書区間の変更前後を確認",
+          "evidence": "docs/evidence/CMP-261231-1932.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52992040911
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-1932.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-1932.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-1932.md"
+    }
+  },
+  "regressions": []
+}

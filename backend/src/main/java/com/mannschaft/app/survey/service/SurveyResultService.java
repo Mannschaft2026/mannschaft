@@ -1,7 +1,7 @@
 package com.mannschaft.app.survey.service;
 
-import com.mannschaft.app.auth.entity.UserEntity;
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.SurveyRespondentQueryService;
+import com.mannschaft.app.auth.service.SurveyRespondentQueryService.Respondent;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
@@ -64,7 +64,7 @@ public class SurveyResultService {
     private final SurveyResultViewerRepository resultViewerRepository;
     private final SurveyService surveyService;
     private final AccessControlService accessControlService;
-    private final UserRepository userRepository;
+    private final SurveyRespondentQueryService respondentQueryService;
     /** 結果閲覧可否の唯一の判定点（詳細応答の viewerCanViewResults と共用）。 */
     private final SurveyResultAccessGuard resultAccessGuard;
     private final OrganizationMembershipService organizationMembershipService;
@@ -102,6 +102,7 @@ public class SurveyResultService {
      * <b>「見られる」と応答したのに 403</b>（またはその逆）が構造的に起こらない。</p>
      */
     private void validateResultAccess(SurveyEntity survey, Long userId) {
+        resultAccessGuard.requireNotConcealedFromSupportAccess(survey);
         // Issue #2779: 「作成者高速パス → ContentVisibilityChecker 委譲」の 2 段は
         // SurveyResultAccessGuard に抽出済み。詳細応答の viewerCanViewResults も
         // 同じメソッドを呼ぶため、応答と実際の 403 が構造的に食い違わない。
@@ -131,6 +132,7 @@ public class SurveyResultService {
      *   <li>{@code unresponded_visibility = ALL_MEMBERS} かつ MEMBER（本人が survey_targets に含まれる）
      *       → 未回答者のみ（user_id, display_name, avatar_url のみ。responded_at は null）</li>
      *   <li>それ以外 → {@link SurveyErrorCode#RESPONDENTS_ACCESS_DENIED}</li>
+     *   <li>サポート閲覧（F10.9）中の匿名アンケート → 立場によらず 403（SUPPORT_ACCESS_004。CMP-261228-0549）</li>
      * </ul>
      *
      * <p>母集団の決定（設計書 §1035-1036 に準拠）:
@@ -146,6 +148,7 @@ public class SurveyResultService {
     public List<RespondentResponse> getRespondents(Long surveyId, Long userId) {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
         requireNotHiddenDraft(survey, userId);
+        resultAccessGuard.requireNotConcealedFromSupportAccess(survey);
 
         // 親チーム上限（F00 §20.4・AC-0159-16）: 作成者・結果閲覧者・管理者の成功経路にも上限を AND する。
         // 非公開チームの MEMBER 未満には、権限なしと同一の RESPONDENTS_ACCESS_DENIED（存在・本文を出さない）。
@@ -180,13 +183,13 @@ public class SurveyResultService {
 
         List<Long> universeUserIds = resolveUniverseUserIds(survey);
 
-        List<UserEntity> users = userRepository.findAllById(universeUserIds);
-        Map<Long, UserEntity> userById = users.stream()
-                .collect(Collectors.toMap(UserEntity::getId, u -> u));
+        List<Respondent> users = respondentQueryService.findByIds(universeUserIds, true);
+        Map<Long, Respondent> userById = users.stream()
+                .collect(Collectors.toMap(Respondent::id, u -> u));
 
         List<RespondentResponse> result = new ArrayList<>();
         for (Long uid : universeUserIds) {
-            UserEntity u = userById.get(uid);
+            Respondent u = userById.get(uid);
             if (u == null) {
                 continue;
             }
@@ -197,12 +200,12 @@ public class SurveyResultService {
                 if (hasResponded) {
                     continue;
                 }
-                result.add(new RespondentResponse(u.getId(), u.getLastName() + " " + u.getFirstName(), mediaUrlResolver.resolve(u.getAvatarUrl()), false, null));
+                result.add(new RespondentResponse(u.id(), u.lastName() + " " + u.firstName(), mediaUrlResolver.resolve(u.avatarUrl()), false, null));
             } else {
                 java.time.LocalDateTime respondedAt = hasResponded
                         ? firstResponseByUser.get(uid).getCreatedAt()
                         : null;
-                result.add(new RespondentResponse(u.getId(), u.getLastName() + " " + u.getFirstName(), mediaUrlResolver.resolve(u.getAvatarUrl()),
+                result.add(new RespondentResponse(u.id(), u.lastName() + " " + u.firstName(), mediaUrlResolver.resolve(u.avatarUrl()),
                         hasResponded, respondedAt));
             }
         }
@@ -276,6 +279,32 @@ public class SurveyResultService {
         Map<Long, List<SurveyResponseEntity>> byUser = allResponses.stream()
                 .collect(Collectors.groupingBy(SurveyResponseEntity::getUserId));
 
+        // 匿名では個人情報を取得せず、非匿名でも回答者をまとめて取得する。
+        Map<Long, Respondent> usersById = new HashMap<>();
+        if (!isAnonymous && !byUser.isEmpty()) {
+            for (Respondent user : respondentQueryService.findByIds(byUser.keySet(), false)) {
+                usersById.put(user.id(), user);
+            }
+        }
+
+        // 回答順と重複を保持するため、選択肢は ID で引けるようにする。
+        Set<Long> choiceQuestionIds = questions.stream()
+                .filter(q -> q.getQuestionType() == QuestionType.SINGLE_CHOICE
+                        || q.getQuestionType() == QuestionType.MULTIPLE_CHOICE)
+                .map(SurveyQuestionEntity::getId)
+                .collect(Collectors.toSet());
+        Set<Long> optionIds = allResponses.stream()
+                .filter(r -> choiceQuestionIds.contains(r.getQuestionId()))
+                .map(SurveyResponseEntity::getOptionId)
+                .filter(java.util.Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, SurveyOptionEntity> optionsById = new HashMap<>();
+        if (!optionIds.isEmpty()) {
+            for (SurveyOptionEntity option : optionRepository.findAllById(optionIds)) {
+                optionsById.put(option.getId(), option);
+            }
+        }
+
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
         for (Map.Entry<Long, List<SurveyResponseEntity>> entry : byUser.entrySet()) {
@@ -288,10 +317,10 @@ public class SurveyResultService {
             if (isAnonymous) {
                 sb.append("匿名");
             } else {
-                UserEntity u = userRepository.findById(uid).orElse(null);
+                Respondent u = usersById.get(uid);
                 String name = u != null
-                        ? ((u.getLastName() != null ? u.getLastName() : "") + " "
-                           + (u.getFirstName() != null ? u.getFirstName() : "")).trim()
+                        ? ((u.lastName() != null ? u.lastName() : "") + " "
+                           + (u.firstName() != null ? u.firstName() : "")).trim()
                         : "";
                 sb.append(escape(name));
             }
@@ -302,7 +331,7 @@ public class SurveyResultService {
             for (SurveyQuestionEntity q : questions) {
                 sb.append(',');
                 List<SurveyResponseEntity> qResponses = byQuestion.getOrDefault(q.getId(), List.of());
-                sb.append(escape(formatAnswerForCsv(q, qResponses)));
+                sb.append(escape(formatAnswerForCsv(q, qResponses, optionsById)));
             }
             sb.append('\n');
         }
@@ -315,7 +344,8 @@ public class SurveyResultService {
     /**
      * 設問単位の回答を CSV セル用文字列にフォーマットする。
      */
-    private String formatAnswerForCsv(SurveyQuestionEntity question, List<SurveyResponseEntity> responses) {
+    private String formatAnswerForCsv(SurveyQuestionEntity question, List<SurveyResponseEntity> responses,
+                                      Map<Long, SurveyOptionEntity> optionsById) {
         if (responses.isEmpty()) {
             return "";
         }
@@ -324,8 +354,10 @@ public class SurveyResultService {
             List<String> labels = new ArrayList<>();
             for (SurveyResponseEntity r : responses) {
                 if (r.getOptionId() != null) {
-                    optionRepository.findById(r.getOptionId())
-                            .ifPresent(o -> labels.add(o.getOptionText()));
+                    SurveyOptionEntity option = optionsById.get(r.getOptionId());
+                    if (option != null) {
+                        labels.add(option.getOptionText());
+                    }
                 }
             }
             return String.join(",", labels);
@@ -452,6 +484,7 @@ public class SurveyResultService {
     public SurveyTeamBreakdownResponse getTeamBreakdown(Long surveyId, Long userId) {
         SurveyEntity survey = surveyService.findSurveyEntityOrThrow(surveyId);
         requireNotHiddenDraft(survey, userId);
+        resultAccessGuard.requireNotConcealedFromSupportAccess(survey);
 
         // 親チーム上限: 在籍を失い管理者ロールだけ残った利用者にも返さない（権限なしと同一の応答）
         if (resultAccessGuard.isBeyondTeamContentCap(survey, userId)) {

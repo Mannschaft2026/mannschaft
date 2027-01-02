@@ -5,6 +5,8 @@ import type { CalendarViewMode } from '~/composables/useMyCalendarData'
 import { dateToOrdinal, shiftDate, todayInTimezone, weekStartOf } from '~/utils/calendarWeek'
 import { PERSONAL_SCOPE_KEY } from '~/utils/scheduleScopeKey'
 import { toCalendarPanelEvent, type NestedScheduleResponse } from '~/utils/scheduleCalendar'
+import { useScheduleDetailAccess } from '~/composables/schedule/useScheduleDetailAccess'
+import { useScheduleDeleteLock } from '~/composables/schedule/useScheduleDeleteLock'
 
 definePageMeta({ middleware: 'auth' })
 
@@ -18,6 +20,7 @@ const scheduleApi = useScheduleApi()
 const ganttApi = useTodoGantt()
 const notification = useNotification()
 const errorReport = useErrorReport()
+const { handleApiError } = useErrorHandler()
 
 type CalendarTab = 'calendar' | 'gantt'
 const route = useRoute()
@@ -117,6 +120,8 @@ interface EventDetail {
   myAttendance?: string | null
   attendanceStats?: { yes: number; no: number; maybe: number; pending: number; total: number } | null
   createdBy?: { displayName: string }
+  /** 予定の作成者のユーザー ID（詳細 GET の createdBy）。分からなければ null。 */
+  createdById?: number | null
   status?: string
   categoryName?: string | null
   categoryColor?: string | null
@@ -136,12 +141,31 @@ interface PersonalScheduleRaw {
 
 const selectedEvent = ref<EventDetail | null>(null)
 
+/**
+ * 予定詳細のボタン（編集・削除・コメント欄の受付の開閉）と管理者向けの補助表示の可否。
+ * 予定ごとにスコープ（チーム／組織）が違うため、表示中の予定のスコープで自分の権限を取得して判定する。
+ * 以前は `:can-edit="true"` 固定で、権限の無い MEMBER にも出ていた（CMP-261230-0440 AC-7）。
+ */
+const detailAccess = useScheduleDetailAccess(() => {
+  const ev = selectedEvent.value
+  if (!ev) return null
+  const scopeType = (ev.scopeType ?? '').toLowerCase()
+  return {
+    isPersonal: selectedEventIsPersonal.value,
+    scopeType: scopeType === 'team' || scopeType === 'organization' ? scopeType : null,
+    scopeId: ev.scopeId ?? '',
+    createdById: ev.createdById ?? null,
+  }
+})
+
 const ganttTodos = ref<GanttTodo[]>([])
 const ganttFromDate = ref('')
 const ganttToDate = ref('')
 const ganttLoading = ref(false)
 /** 取得失敗は「TODO なし」ではない。空のガントに化けさせずエラー状態を出す。 */
 const ganttLoadFailed = ref(false)
+/** 選んだチーム・組織の TODO を見られない人（サポーター等）。再試行しても変わらないので、取得失敗とは分けて伝える。 */
+const ganttDenied = ref(false)
 
 const pad = (n: number) => String(n).padStart(2, '0')
 
@@ -246,12 +270,13 @@ async function onEventClick(eventId: number, isPersonal: boolean) {
     return
   }
   try {
-    selectedEventId.value = eventId
-    selectedEventIsPersonal.value = isPersonal
+    // 選択中の予定 ID・個人予定か・表示する予定は、詳細の取得後にまとめて切り替える
+    // （取得中に前の予定の表示へ新しい予定の個人/スコープの判定を混ぜない。CMP-261230-0440 AC-8）。
+    let next: EventDetail
     if (isPersonal) {
       const res = await scheduleApi.getMyScheduleDetail(eventId)
       const d = res.data as PersonalScheduleRaw
-      selectedEvent.value = {
+      next = {
         id: d.id,
         // 個人予定はコメント機能の対象外（設計書 §AC-17。本人からの全 API も 404）。
         // scheduleId を渡すとコメント欄の表示ガードを通過し、空のコメント欄とエラー通知が出る。
@@ -284,7 +309,7 @@ async function onEventClick(eventId: number, isPersonal: boolean) {
       // 題名が空・日時が区切り記号だけ）。個人予定側と同じく明示的に詰め替える。
       // 変換はチーム／組織カレンダーと同じ toCalendarPanelEvent に一本化する
       // （画面ごとに詰め替えを書くと、また1画面だけ取り残される）。
-      selectedEvent.value = toCalendarPanelEvent(res.data as NestedScheduleResponse, {
+      next = toCalendarPanelEvent(res.data as NestedScheduleResponse, {
         scheduleId: ext.scheduleId ?? null,
         scopeType: ext.scopeType,
         scopeId: ext.scopeRouteId,
@@ -294,6 +319,9 @@ async function onEventClick(eventId: number, isPersonal: boolean) {
         targets: ext.targets,
       })
     }
+    selectedEventId.value = eventId
+    selectedEventIsPersonal.value = isPersonal
+    selectedEvent.value = next
     showEventPanel.value = true
     showDayPanel.value = false
   }
@@ -309,31 +337,42 @@ async function onEventClick(eventId: number, isPersonal: boolean) {
 }
 
 function onEditEvent() {
+  if (!detailAccess.value.canEdit) return
   showEventPanel.value = false
   showEditDialog.value = true
 }
 
+const deleteLock = useScheduleDeleteLock()
+
 async function onDeleteEvent() {
-  if (!selectedEventId.value || !confirm(t('schedule.confirmDelete'))) return
+  if (!detailAccess.value.canDelete) return
+  const id = selectedEventId.value
+  if (!id || deleteLock.isLocked(id) || !confirm(t('schedule.confirmDelete'))) return
+  const isPersonal = selectedEventIsPersonal.value
+  const ext = isPersonal ? undefined : extendedEvents.value.find(e => e.id === id && !e.isPersonal)
+  if (!isPersonal && !ext) return
+  deleteLock.lock(id)
   try {
-    if (selectedEventIsPersonal.value) {
-      await scheduleApi.deletePersonalSchedule(selectedEventId.value)
+    if (!ext) {
+      await scheduleApi.deletePersonalSchedule(id)
     }
     else {
-      const ext = extendedEvents.value.find(e => e.id === selectedEventId.value && !e.isPersonal)
-      if (!ext) return
       const st = (ext.scopeType ?? '').toLowerCase() as 'team' | 'organization'
       // P1修繕: 削除APIも公開スコープID（slug）が必要（詳細取得と同じ経路）。
       const sid = ext.scopeRouteId ?? ''
-      await scheduleApi.deleteSchedule(st, sid, selectedEventId.value)
+      await scheduleApi.deleteSchedule(st, sid, id)
     }
-    showEventPanel.value = false
-    selectedEvent.value = null
-    await refresh()
   }
-  catch {
-    // エラーは api 側で処理
+  catch (error) {
+    deleteLock.unlock(id)
+    // 4xx（権限なしの 403 等）は useApi では知らせない。以前はここで握りつぶしており、拒否されても
+    // 何も出ず予定が残るだけだった（CMP-261230-0440 AC-12）。予定は残っているので詳細も閉じない。
+    handleApiError(error, t('schedule.operation.delete'))
+    return
   }
+  showEventPanel.value = false
+  selectedEvent.value = null
+  await refresh()
 }
 
 async function onSaved() {
@@ -538,6 +577,7 @@ async function loadGantt() {
   ganttFromDate.value = from
   ganttToDate.value = to
   ganttLoadFailed.value = false
+  ganttDenied.value = false
 
   if (ganttCache.has(ganttCacheKey(year, month))) {
     // キャッシュヒット: ローディングなしで即表示
@@ -548,6 +588,10 @@ async function loadGantt() {
       ganttTodos.value = await fetchGanttMonth(year, month)
     } catch (error) {
       ganttTodos.value = []
+      if (getLoadErrorHttpStatus(error) === 403) {
+        ganttDenied.value = true
+        return
+      }
       ganttLoadFailed.value = true
       errorReport.captureQuiet(error, { context: 'calendar.loadGantt' })
     } finally {
@@ -937,7 +981,11 @@ onMounted(async () => {
             }"
             :scope-type="selectedEventIsPersonal ? 'team' : ((selectedEvent.scopeType ?? '').toLowerCase() as 'team' | 'organization')"
             :scope-id="selectedEvent.scopeId ?? ''"
-            :can-edit="true"
+            :can-edit="detailAccess.canAdminister"
+            :can-manage-schedule="detailAccess.canEdit"
+            :can-delete="detailAccess.canDelete"
+            :deleting="deleteLock.isLocked(selectedEventId)"
+            :can-manage-comment-settings="detailAccess.canManageCommentSettings"
             :skip-delegations="selectedEventIsPersonal"
             :scope-name="selectedEvent.scopeName ?? null"
             :scope-icon-url="selectedEvent.scopeIconUrl ?? null"
@@ -1069,7 +1117,11 @@ onMounted(async () => {
               }"
               :scope-type="selectedEventIsPersonal ? 'team' : ((selectedEvent.scopeType ?? '').toLowerCase() as 'team' | 'organization')"
               :scope-id="selectedEvent.scopeId ?? ''"
-              :can-edit="true"
+              :can-edit="detailAccess.canAdminister"
+              :can-manage-schedule="detailAccess.canEdit"
+              :can-delete="detailAccess.canDelete"
+              :deleting="deleteLock.isLocked(selectedEventId)"
+              :can-manage-comment-settings="detailAccess.canManageCommentSettings"
               :skip-delegations="selectedEventIsPersonal"
               :scope-name="selectedEvent.scopeName ?? null"
               :scope-icon-url="selectedEvent.scopeIconUrl ?? null"
@@ -1125,6 +1177,12 @@ onMounted(async () => {
         <div v-if="ganttLoading" class="space-y-3">
           <Skeleton v-for="i in 5" :key="i" height="2rem" />
         </div>
+        <DashboardEmptyState
+          v-else-if="ganttDenied"
+          icon="pi pi-lock"
+          :message="t('schedule.gantt_denied')"
+          data-testid="calendar-gantt-denied"
+        />
         <DashboardErrorState
           v-else-if="ganttLoadFailed"
           testid="calendar-gantt-error-state"

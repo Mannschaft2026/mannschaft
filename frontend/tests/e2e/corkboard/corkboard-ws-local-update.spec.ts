@@ -5,6 +5,8 @@ import {
   buildBoardDetail,
   buildCard,
   mockCatchAllApis,
+  wireBoard,
+  wireCard,
   setupOwnerAuth,
   type E2eCard,
 } from './_helpers'
@@ -67,6 +69,7 @@ async function emitCorkboardEvent(
   page: import('@playwright/test').Page,
   payload: Record<string, unknown>,
 ): Promise<void> {
+  if (payload.card) payload = { ...payload, card: wireCard(payload.card as E2eCard) }
   await page.evaluate((p) => {
     const w = window as unknown as {
       __corkboardE2eEmit?: (payload: unknown) => void
@@ -113,7 +116,7 @@ async function mockBoardDetailWithCounter(
         await route.fulfill({
           status: 200,
           contentType: 'application/json',
-          body: JSON.stringify({ data: initialBoard }),
+          body: JSON.stringify({ data: wireBoard(initialBoard) }),
         })
       } else {
         await route.continue()

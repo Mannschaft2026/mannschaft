@@ -1,0 +1,256 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-0406",
+  "scope": "app",
+  "implementation": {
+    "pr": 6887,
+    "sha": "8c5170b6857d7145649640e754cfda5af1d389d6"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "<style>・フォーム・入力部品・dialog・iframe が残らない",
+      "tests": [
+        {
+          "name": "AC-1: 許可しない要素を残さない（要素ごと）",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        },
+        {
+          "name": "AC-1: checkbox は disabled を強制し、checked だけを引き継ぐ",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "style・class・popover などで本文の枠の外を覆えない",
+      "tests": [
+        {
+          "name": "AC-2: 枠外を覆えない（手口ごと）",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        },
+        {
+          "name": "AC-2: 画面の部品として振る舞わせる属性を全要素から落とす",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        },
+        {
+          "name": "枠外: 上付き・下付きと見出しを重ねても、本文の外を覆えない",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "sup / sub を重ねた偽リンクが題名やボタンを覆わない",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0406-body-sanitize.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "書き手の id は残らず、目次からの移動は今までどおり動く",
+      "tests": [
+        {
+          "name": "AC-3: Markdown の見出しは接頭辞つきの生成 id を持ち、書き手の id・Nuxt の id と衝突しない",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        },
+        {
+          "name": "AC-3: 編集画面の目次から、プレビューの見出しへ移れる",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "目次: ブログの目次と本文中の旧見出しリンクをクリックすると見出しへ移る",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0406-body-sanitize.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "許した装飾・チェック済みの印・language-* は残る",
+      "tests": [
+        {
+          "name": "AC-4: 許可した要素がすべて残る",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        },
+        {
+          "name": "AC-4: marked のチェックリストの checkbox と checked が残る",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        },
+        {
+          "name": "AC-4: marked のコードの言語 language-* が残る",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "style は値まで検査し、url()・var()・複数の値は落とす",
+      "tests": [
+        {
+          "name": "AC-5: 許可した style の値がすべて残る",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        },
+        {
+          "name": "AC-5: 許可外の宣言だけを落とし、許可した宣言は残す",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "リンクは http・https・mailto・tel・相対・# だけ通し、javascript: と data: は落とす",
+      "tests": [
+        {
+          "name": "AC-6: 許可しないスキームを落とす（要素・属性ごと）",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        },
+        {
+          "name": "AC-6: mailto: と tel: は a[href] だけに許し、ほかのスキームは残さない",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "公開記事（チーム・組織）のサーバー出力に、本文由来のタグが1つも無い",
+      "tests": [
+        {
+          "name": "AC-7/8: チーム・組織の公開記事は、サーバーの HTML の時点で無害で、mismatch なく装飾付きへ切り替わる",
+          "evidence": "frontend/tests/e2e/sanitize/public-post-hydration.spec.ts"
+        },
+        {
+          "name": "公開記事: request で受けた生 HTML の本文領域にタグが1つも無い",
+          "evidence": "frontend/tests/e2e/real/cmp-261227-0406-body-sanitize.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "公開記事が装飾付きに切り替わり、描画の不一致エラーが出ない",
+      "tests": [
+        {
+          "name": "AC-7/8: チーム・組織の公開記事は、サーバーの HTML の時点で無害で、mismatch なく装飾付きへ切り替わる",
+          "evidence": "frontend/tests/e2e/sanitize/public-post-hydration.spec.ts"
+        },
+        {
+          "name": "hydration 直後は文字だけで、mount 後に消毒済みの v-html へ切り替わる",
+          "evidence": "frontend/tests/unit/components/public/PublicPostDetail.ssr.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "本文を表示する各画面を実ブラウザの負例で確かめる",
+      "tests": [
+        {
+          "name": "AC-9: ブログ記事の本文が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: 下書きプレビュー（/blog/preview/[token]）の本文が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: ブログ編集画面のプレビューが無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: ナレッジベースの本文が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: 掲示板スレッドの本文が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: お知らせ詳細（BLOG_POST）の本文が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: お知らせ詳細（BULLETIN_THREAD）の本文が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: ダッシュボードの掲示板プレビューが無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: ダッシュボードのブログプレビューが無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: 活動記録の説明が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: 検索結果の抜粋が無害で、一致箇所の mark と装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "印影が設定・回覧・ワークフローの3画面で今までどおり見え、細工した SVG は無害になる",
+      "tests": [
+        {
+          "name": "AC-10: 設定の印鑑一覧で印影が見え、細工した印影は無害",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-10: 回覧の押印で印影が見え、細工した印影は無害",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-10: ワークフローの承認で印影が見え、細工した印影は無害",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-10: 正規の印影は allowSvg で属性・文字・大きさを保って残る",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "空や null の本文でも落ちない",
+      "tests": [
+        {
+          "name": "AC-11: 空・null・undefined の本文でも落ちない",
+          "evidence": "frontend/tests/e2e/sanitize/sanitize-policy.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52764984199
+    },
+    {
+      "runId": 52764984191
+    },
+    {
+      "runId": 52764984242
+    },
+    {
+      "runId": 52764984187
+    },
+    {
+      "runId": 52764984152
+    },
+    {
+      "runId": 52764984182
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6887"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0406/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0406/exploratory.md"
+    }
+  },
+  "regressions": []
+}

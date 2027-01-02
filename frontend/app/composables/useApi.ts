@@ -3,6 +3,17 @@ import { unprocessedRequestError } from '~/utils/loadError'
 import { getAuthSessionContext, type AuthSessionSnapshot } from '~/composables/authSessionContext'
 import { resolveApiBaseUrl } from '~/composables/useApiBaseUrl'
 import { resolveApiErrorMessage } from '~/utils/resolveApiErrorMessage'
+import { requestMaintenanceStatusRefresh } from '~/composables/useMaintenanceStatus'
+import {
+  currentMaintenancePage,
+  isAlwaysOpenRead,
+  MAINTENANCE_SSR_FAILED_KEY,
+  MAINTENANCE_SSR_SUCCEEDED_KEY,
+  notePageReadFailed,
+  notePageReadSucceeded,
+  type PageReadFailure,
+} from '~/composables/useMaintenancePageLoad'
+import { isMaintenanceErrorCode, SERVICE_READ_ONLY_CODE, SERVICE_UNDER_MAINTENANCE_CODE } from '~/utils/maintenance'
 import type { PaywallDetails } from '~/stores/usePaywallStore'
 
 /**
@@ -318,6 +329,10 @@ function supportAccessHeaderApplies(request: unknown): boolean {
   return !/^\/api\/v1\/(system-admin|auth)(\/|$)/.test(path)
 }
 
+// 閲覧のみの 503（ADMIN_010）のトーストは、何本失敗しても画面上で1枚にする
+const READ_ONLY_TOAST_LIFE_MS = 5000
+let _shownReadOnlyToast: Record<string, unknown> | null = null
+
 export function useApi() {
   const config = useRuntimeConfig()
   const authStore = useAuthStore()
@@ -328,6 +343,20 @@ export function useApi() {
   const session = getAuthSessionContext(authStore)
   session.bindApp(nuxtApp)
   const errorReport = useErrorReport()
+  const isRead = (method: string | undefined) => (method ?? 'GET').toUpperCase() === 'GET'
+  // 画面の読み込みが失敗した。SSR の失敗はクライアントへ引き継ぐ（それより先に成功していれば数えない）。
+  const noteReadFailed = async (page: number | null | undefined, failure: PageReadFailure) => {
+    if (import.meta.server) {
+      await nuxtApp.runWithContext(() => {
+        if (!useState<boolean>(MAINTENANCE_SSR_SUCCEEDED_KEY, () => false).value) {
+          const mark = useState<PageReadFailure | null>(MAINTENANCE_SSR_FAILED_KEY, () => null)
+          if (mark.value !== 'stop') mark.value = failure
+        }
+      })
+    } else if (page !== undefined) {
+      notePageReadFailed(page, failure)
+    }
+  }
 
   // useI18n() は setup コンテキスト外（イベントハンドラや Pinia アクション）では
   // 呼べないため、useNuxtApp().$i18n 経由でアクセスする。
@@ -362,8 +391,28 @@ export function useApi() {
     retry: 1,
     retryStatusCodes: [401],
 
+    async onResponse({ request, options, response }) {
+      const meta = options as typeof options & { _maintenancePage?: number | null }
+      if (!response.ok || !isRead(options.method) || isAlwaysOpenRead(String(request))) return
+      if (import.meta.server) {
+        await nuxtApp.runWithContext(() => {
+          useState<boolean>(MAINTENANCE_SSR_SUCCEEDED_KEY, () => false).value = true
+        })
+      } else if (meta._maintenancePage !== undefined) {
+        notePageReadSucceeded(meta._maintenancePage)
+      }
+    },
+
+    async onRequestError({ options, error }) {
+      // 通信断も読み込みの失敗。呼び出し側の中断は数えない
+      if (!isRead(options.method) || error.name === 'AbortError') return
+      await noteReadFailed((options as typeof options & { _maintenancePage?: number | null })._maintenancePage, 'transient')
+    },
+
     onRequest({ request, options }) {
-      const meta = options as typeof options & { _authSessionSnapshot?: AuthSessionSnapshot }
+      const meta = options as typeof options & { _authSessionSnapshot?: AuthSessionSnapshot, _maintenancePage?: number | null }
+      // 再試行でも最初に始めた時点の扱いを保つ
+      if (meta._maintenancePage === undefined) meta._maintenancePage = currentMaintenancePage()
       meta._authSessionSnapshot ??= session.capture()
       if (!session.current(meta._authSessionSnapshot) || options.signal?.aborted) throw unprocessedRequestError('AUTH_SESSION_CHANGED')
       // CMP-261113-1507: BE は未ログイン時に Accept-Language でエラー文言の言語を決める（ログイン済みは users.locale 優先）。
@@ -548,6 +597,39 @@ export function useApi() {
             life: 5000,
           })
         }
+      }
+
+      // 503 のメンテナンス（F10.1）: 不具合ではないので、汎用の 5xx トーストもエラー報告も出さず、
+      // ログアウトもさせない。閲覧のみ（ADMIN_010）は保存できなかった理由を知らせる。完全メンテナンスは案内画面が出る。
+      const stopped = response.status === 503
+        ? (response._data as { error?: { code?: unknown; message?: unknown } } | undefined)?.error
+        : undefined
+      // 読み込みの失敗（完全メンテナンス・サーバーの再起動中など）。閲覧のみの 503 は GET には返らない
+      if ([502, 503, 504].includes(response.status) && isRead(options.method) && stopped?.code !== SERVICE_READ_ONLY_CODE) {
+        await noteReadFailed(
+          (options as typeof options & { _maintenancePage?: number | null })._maintenancePage,
+          stopped?.code === SERVICE_UNDER_MAINTENANCE_CODE ? 'stop' : 'transient',
+        )
+      }
+      if (stopped && isMaintenanceErrorCode(stopped.code)) {
+        requestMaintenanceStatusRefresh(stopped.code === SERVICE_READ_ONLY_CODE ? 'READ_ONLY' : 'MAINTENANCE')
+        const meta = options as typeof options & { userInitiated?: boolean }
+        const toast = nuxtApp.$toast as
+          | { add: (opts: Record<string, unknown>) => void, remove: (opts: Record<string, unknown>) => void }
+          | undefined
+        if (toast && stopped.code === SERVICE_READ_ONLY_CODE && meta.userInitiated !== false) {
+          if (_shownReadOnlyToast) toast.remove(_shownReadOnlyToast)
+          _shownReadOnlyToast = {
+            severity: 'warn',
+            summary: t('maintenance_mode.toast.read_only'),
+            detail: typeof stopped.message === 'string' && stopped.message !== ''
+              ? stopped.message
+              : t('error.ADMIN_010'),
+            life: READ_ONLY_TOAST_LIFE_MS,
+          }
+          toast.add(_shownReadOnlyToast)
+        }
+        return
       }
 
       // 5xx: トースト集約 + エラー報告

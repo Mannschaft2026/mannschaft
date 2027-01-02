@@ -1,7 +1,7 @@
 plugins {
     java
     jacoco
-    id("org.springframework.boot") version "3.5.13"
+    id("org.springframework.boot") version "3.5.16"
     id("io.spring.dependency-management") version "1.1.7"
     id("org.springdoc.openapi-gradle-plugin") version "2.1.0"
     // OWASP Dependency-Check: 依存ライブラリの既知 CVE をスキャンする（週次 CI で使用）
@@ -57,6 +57,14 @@ tasks.named("archTest") {
     // 認可の入口の番人 G2・G3（AuthzEntryGuardScanning）の走査範囲の正本。変更したら前回結果を再利用しない。
     inputs.file(rootProject.layout.projectDirectory.file("../docs/features/early_release/scope-in.txt"))
     finalizedBy(modulithVerificationReport)
+}
+// 生成 OpenAPI の契約番人（ReferenceNullTypeOpenApiContractTest・LocalTimeOpenApiContractTest・
+// ErrorResponseOpenApiContractTest など）は正規生成物 docs/openapi.json を直接読む。
+// 再生成したら前回結果（up-to-date・build cache）を再利用しない（CMP-261225-2113）。
+tasks.named<Test>("test") {
+    inputs.file(rootProject.layout.projectDirectory.file("../docs/openapi.json"))
+        .withPathSensitivity(PathSensitivity.RELATIVE)
+        .withPropertyName("openApiJson")
 }
 
 // L1-M 実機E2E: 通常の本番クラスパスに、試験用の検体（moduleevent/e2e パッケージ）だけを足して起動する。
@@ -205,8 +213,10 @@ dependencyCheck {
     // ただし developmentOnly / testAndDevelopmentOnly に宣言した依存（devtools など）は runtimeClasspath に入るので走査される。
     skipTestGroups = false
 
-    // 誤検知（false positive）の抑制ファイル
-    // suppressionFile = "${projectDir}/owasp-suppressions.xml"
+    // 抑制ファイル（このアプリで到達しないと確かめた CVE だけを、理由付きで 1 件ずつ名指しする）。
+    // 中身の規則（notes 必須・CVE の名指し必須・到達しうる CVE の抑制禁止）は
+    // build-logic の OwaspSuppressionFileTest が CI で検査する（CMP-261225-2113）。
+    suppressionFile = layout.projectDirectory.file("owasp-suppression.xml").asFile.absolutePath
 
     // analyzers: 不要なアナライザを無効化してスキャン高速化
     analyzers {

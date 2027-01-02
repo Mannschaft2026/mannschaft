@@ -75,7 +75,7 @@ public class PropertyWorkExportService {
     /**
      * 1 パッケージ単独の PDF / Excel を出力する。
      *
-     * @throws BusinessException PROPERTY_001（不在）/ PROPERTY_002（不可視）/ PROPERTY_004（フォーマット不正）
+     * @throws BusinessException PROPERTY_001（不在・不可視）/ PROPERTY_004（フォーマット不正）
      */
     public ResponseEntity<byte[]> exportSinglePackage(
             String scopeType, Long scopeId, Long packageId, String format,
@@ -92,8 +92,9 @@ public class PropertyWorkExportService {
                 ? safeLoadVendor(entity.getScopeType(), entity.getScopeId(), entity.getVendorId())
                 : null;
         MaskedView masked = maskingService.applyMasking(entity, vendor, viewerUserId, viewer);
+        // 不可視は不在と同じ応答にする
         if (!masked.visible()) {
-            throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_002);
+            throw new BusinessException(PropertyHistoryErrorCode.PROPERTY_001);
         }
 
         return switch (normalizeFormat(format)) {
@@ -144,6 +145,8 @@ public class PropertyWorkExportService {
                 .filter(e -> workType == null || workType == e.getWorkType())
                 .filter(e -> vendorId == null || vendorId.equals(e.getVendorId()))
                 .filter(e -> status == null || status == e.getStatus())
+                // 件数上限に不可視のものを数えない（出ない件数で出力が拒まれないように）
+                .filter(e -> maskingService.isVisible(e, viewer))
                 .toList();
 
         String fmt = normalizeFormat(format);

@@ -1,5 +1,6 @@
 package com.mannschaft.app.support.test;
 
+import com.mannschaft.app.membership.domain.ScopeType;
 import jakarta.persistence.EntityManager;
 import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -70,6 +71,39 @@ public final class TeamOrgFixtureHelper {
                 }
                 ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", id);
                 em.createNativeQuery("DELETE FROM teams WHERE id=:id AND slug=:slug")
+                        .setParameter("id", id).setParameter("slug", slug).executeUpdate();
+            });
+        }
+    }
+
+    /** 論理削除を検査する独立PRIMARY取引から見えるよう、親行のみを先に確定する。 */
+    public static CommittedScope commitScope(PlatformTransactionManager manager, EntityManager em, ScopeType scope,
+            String name, String slug) {
+        TransactionTemplate tx = new TransactionTemplate(manager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        Long id = tx.execute(status -> switch (scope) {
+            case TEAM -> insertTeam(em, name, slug);
+            case ORGANIZATION -> insertOrganization(em, name, slug);
+            default -> throw new IllegalArgumentException("TEAM/ORGANIZATION が必要です");
+        });
+        return new CommittedScope(scope, id, slug);
+    }
+
+    public record CommittedScope(ScopeType scope, Long id, String slug) {
+        public void rollbackAndDelete(PlatformTransactionManager manager, EntityManager em) {
+            if (TestTransaction.isActive()) {
+                TestTransaction.flagForRollback();
+                TestTransaction.end();
+            }
+            new TransactionTemplate(manager).executeWithoutResult(status -> {
+                String table = scope == ScopeType.TEAM ? "teams" : "organizations";
+                var owned = em.createNativeQuery("SELECT id FROM " + table + " WHERE id=:id AND slug=:slug")
+                        .setParameter("id", id).setParameter("slug", slug).getResultList();
+                if (owned.size() != 1) {
+                    throw new IllegalStateException("試験で確定した親を特定できません");
+                }
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, scope.name(), id);
+                em.createNativeQuery("DELETE FROM " + table + " WHERE id=:id AND slug=:slug")
                         .setParameter("id", id).setParameter("slug", slug).executeUpdate();
             });
         }

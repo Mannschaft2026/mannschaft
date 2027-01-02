@@ -46,6 +46,8 @@ const { error: showError, success: showSuccess } = useNotification()
 const { confirmAction } = useConfirmDialog()
 const { resolveMessage } = useErrorHandler()
 const authStore = useAuthStore()
+// 閲覧の期限が切れてから運営画面へ戻るまでの間に中身が出ないよう、開いた時点の値で決める
+const openedInSupportAccess = useSupportAccessStore().isActive
 const teamApi = useTeamApi()
 const organizationApi = useOrganizationApi()
 const {
@@ -267,6 +269,11 @@ const managementContext = computed(() =>
  */
 const canViewTeamBreakdown = computed(() => canViewSurveyTeamBreakdown(survey.value))
 
+/** サポート閲覧中の匿名アンケートか。回答・結果・チーム別内訳・回答者を出さない（F10.9 §7.2.1）。 */
+const concealedFromSupportAccess = computed(
+  () => openedInSupportAccess && survey.value?.policy?.isAnonymous === true,
+)
+
 /** 回答者セクションの開閉状態（初期は閉じた状態） */
 const showRespondents = ref(false)
 
@@ -327,7 +334,9 @@ const resultsWithheldForPrivacy = computed(() =>
  * 「自分の回答」の有無から導出して詰めている。
  */
 const hasResponded = computed(
-  () => (survey.value as SurveyDetailResponse['data'] | null)?.hasResponded ?? false,
+  () =>
+    !concealedFromSupportAccess.value &&
+    ((survey.value as SurveyDetailResponse['data'] | null)?.hasResponded ?? false),
 )
 
 /**
@@ -393,6 +402,7 @@ const displayMode = computed<SurveyDisplayMode>(() => {
     allowMultipleSubmissions: s.policy?.allowMultipleSubmissions ?? false,
     responseRequested: responseRequested.value,
     resultsForbidden: resultsForbidden.value,
+    concealedFromSupportAccess: concealedFromSupportAccess.value,
   })
 })
 
@@ -529,7 +539,7 @@ onMounted(async () => {
           {{ t(`surveys.statusLabel.${survey.status}`) }}
         </span>
         <Badge
-          v-if="(survey as SurveyDetailResponse['data']).hasResponded"
+          v-if="hasResponded"
           :value="t('surveys.detail.answeredBadge')"
           severity="success"
           class="shrink-0 whitespace-nowrap"
@@ -813,12 +823,24 @@ onMounted(async () => {
         </p>
       </div>
 
+      <!-- サポート閲覧中の匿名アンケート（F10.9 §7.2.1）。回答の有無によらず同じ説明だけを出す -->
+      <div
+        v-if="concealedFromSupportAccess"
+        class="mb-4 flex flex-col items-center gap-2 rounded-lg border border-surface-300 bg-surface-50 p-8 text-center dark:border-surface-600 dark:bg-surface-800/60"
+        data-testid="survey-support-access-concealed"
+      >
+        <i class="pi pi-eye-slash text-3xl text-surface-400" />
+        <p class="text-sm text-surface-700 dark:text-surface-100">
+          {{ t('surveys.detail.concealedFromSupportAccess') }}
+        </p>
+      </div>
+
       <!-- F05.4 (B) チーム別内訳（組織スコープ + ADMIN／MANAGE_SURVEYS 保有 DEPUTY_ADMIN）。
            認可は BE 側 org-ADMIN+ 限定 EP。ここでは出し分けの一次フィルタとして
            組織スコープ + canViewTeamBreakdown（BE の内訳 EP 認可と同一の viewerCanViewTeamBreakdown）を
            要求する（403 時はパネル内で明示表示）。 -->
       <section
-        v-if="canViewTeamBreakdown && scopeType === 'ORGANIZATION'"
+        v-if="canViewTeamBreakdown && scopeType === 'ORGANIZATION' && !concealedFromSupportAccess"
         class="mt-6"
         data-testid="survey-team-breakdown-section"
       >
@@ -831,7 +853,7 @@ onMounted(async () => {
 
       <!-- 回答者セクション（管理操作可のみ。BE: SurveyResponseService の認可と同一粒度） -->
       <section
-        v-if="canManage"
+        v-if="canManage && !concealedFromSupportAccess"
         data-testid="survey-respondents-section"
         class="mt-6"
       >

@@ -47,7 +47,7 @@
 import { describe, expect, it } from 'vitest'
 import type { SidebarItem } from '../types/sidebar'
 import {
-  isSidebarItemVisible,
+  canOpenScopeSidebar, isSidebarItemVisible,
   type SidebarItemVisibilityContext,
 } from './useSidebarItemVisibility'
 
@@ -165,5 +165,32 @@ describe('isSidebarItemVisible（BaseSidebar.isItemVisible の純関数化）', 
     expect(isSidebarItemVisible(residents, ctx({ roleName: 'SYSTEM_ADMIN', canManageScope: true, enabledModuleSlugs: enabled }))).toBe(false)
     expect(isSidebarItemVisible(residents, ctx({ canManageScope: false, enabledModuleSlugs: enabled }))).toBe(false)
     expect(isSidebarItemVisible(residents, ctx({ canManageScope: true, enabledModuleSlugs: enabled, memberLensActive: true }))).toBe(false)
+  })
+})
+
+describe('CMP-261226-0029: サポーターの例外（supporterAccess）と、メニューを出すロール（canOpenScopeSidebar）', () => {
+  const safety: SidebarItem = { labelKey: 'x', icon: '', path: 'safety', moduleSlug: 'safety_check', requiredRole: 'MEMBER', supporterAccess: true }
+  const supporter = { roleName: 'SUPPORTER', isScopeAdmin: false, isAdmin: false, isAdminOrDeputy: false, enabledModuleSlugs: new Set(['safety_check']) }
+
+  it('A-6: メニューを出すのは ADMIN・DEPUTY_ADMIN・MEMBER・SUPPORTER だけ。GUEST・SYSTEM_ADMIN・未知・空・null・undefined は出さない', () => {
+    for (const role of ['ADMIN', 'DEPUTY_ADMIN', 'MEMBER', 'SUPPORTER']) expect(canOpenScopeSidebar(role), role).toBe(true)
+    for (const role of ['GUEST', 'SYSTEM_ADMIN', 'OWNER', 'supporter', '', null, undefined]) expect(canOpenScopeSidebar(role), String(role)).toBe(false)
+  })
+
+  it('A-4: SUPPORTER には supporterAccess の項目だけを出す（印の無い同じ項目は出さない）', () => {
+    expect(isSidebarItemVisible(safety, ctx(supporter))).toBe(true)
+    expect(isSidebarItemVisible({ ...safety, supporterAccess: undefined }, ctx(supporter))).toBe(false)
+  })
+
+  it('A-8: 表示設定・閉鎖・モジュールの判定は SUPPORTER にもそのまま掛かる', () => {
+    expect(isSidebarItemVisible(safety, ctx({ ...supporter, isFeatureVisible: () => false }))).toBe(false)
+    expect(isSidebarItemVisible(safety, ctx({ ...supporter, isRouteAvailable: () => false }))).toBe(false)
+    expect(isSidebarItemVisible(safety, ctx({ ...supporter, enabledModuleSlugs: new Set() }))).toBe(false)
+  })
+
+  it('A-6: supporterAccess の項目でも GUEST・SYSTEM_ADMIN・未知・null には出さない', () => {
+    for (const roleName of ['GUEST', 'SYSTEM_ADMIN', 'OWNER', null]) {
+      expect(isSidebarItemVisible(safety, ctx({ ...supporter, roleName, isScopeAdmin: true, isAdmin: true, isAdminOrDeputy: true })), String(roleName)).toBe(false)
+    }
   })
 })

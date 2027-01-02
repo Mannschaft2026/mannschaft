@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE, isMaintenanceRejection } from '~/utils/maintenance'
 import { offlineDb, type OfflineQueueItem } from '~/composables/useOfflineDb'
 
 /**
@@ -154,6 +155,7 @@ export function useOfflineSync() {
       }>('/api/v1/sync', {
         method: 'POST',
         body: { items: payload },
+        ...AUTOMATIC_WRITE,
       })
 
       let success = 0
@@ -187,7 +189,9 @@ export function useOfflineSync() {
       }
 
       return { success, failed, conflicts }
-    } catch {
+    } catch (error) {
+      // 閲覧のみ・停止中に断られた分は失敗に数えない（キューに残して次の機会に送る）
+      if (isMaintenanceRejection(error)) return { success: 0, failed: 0, conflicts: 0 }
       // ネットワークエラー時は全件をリトライ可能な状態に留める
       return { success: 0, failed: items.length, conflicts: 0 }
     }

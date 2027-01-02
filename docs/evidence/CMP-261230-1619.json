@@ -1,0 +1,113 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-1619",
+  "scope": "app",
+  "implementation": {
+    "pr": 7002,
+    "sha": "8383fef7ddf515f718d781586fd838696babf907"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "8種すべての通知の本文の先頭に、種別とチーム名・組織名が入る",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 全種別の本文に種別と名前が入る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "実機: チームの8種と組織の報告の46件",
+          "evidence": "docs/evidence/CMP-261230-1619-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "同じ名前のチームと組織から同じ件名で届いても、本文で見分けられる",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 同名のチームと組織は本文で見分けられる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        },
+        {
+          "name": "実機: 同名・同件名の2件を見分けて開く",
+          "evidence": "docs/evidence/CMP-261230-1619-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "種別と名前も受け取る人の言語（6言語）で出る",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 接頭辞も受信者の言語で出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "名前100字・件名200字・再オープンの理由500字でも、どの言語でも保存できる",
+      "tests": [
+        {
+          "name": "IncidentNotificationIT: 長い件名と理由でも保存できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "名前を引けないときも、名前なしの本文で届く",
+      "tests": [
+        {
+          "name": "IncidentNotificationListenerTest: 名前が引けなくても接頭辞なしで届ける",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/event/IncidentNotificationListenerTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "名前や件名に入った記号が、そのまま表示される",
+      "tests": [
+        {
+          "name": "IncidentNotificationListenerTest: 記号を含む名前と件名はそのまま表示される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/event/IncidentNotificationListenerTest.java"
+        },
+        {
+          "name": "実機: 記号入りの名前と件名を6言語で",
+          "evidence": "docs/evidence/CMP-261230-1619-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "文面が messages の7ファイルにそろっている",
+      "tests": [
+        {
+          "name": "IncidentNotificationMessagesTest: 接頭辞の文面がそろっている",
+          "evidence": "backend/src/test/java/com/mannschaft/app/incident/IncidentNotificationMessagesTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52902394659
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7002"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1619-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-1619-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

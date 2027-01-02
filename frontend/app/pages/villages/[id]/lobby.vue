@@ -20,6 +20,7 @@
  *     拡張インターフェースを用意する（FE1 の改変はしない）。
  */
 import dayjs from 'dayjs'
+import { formatCalendarMonthDay } from '~/utils/localDate'
 import type { ChatMessageResponse } from '~/types/chat'
 import { mapBeMessage, type BeMessageResponse } from '~/composables/chat/chatMessageMapper'
 import type {
@@ -54,7 +55,7 @@ interface LobbyDailyThreadDetail extends DailyThreadResponse {
 // =============================================================================
 
 const route = useRoute()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const villageApi = useVillageApi()
 const chatApi = useChatApi()
 const authStore = useAuthStore()
@@ -108,7 +109,7 @@ function formatDateLabel(iso: string): string {
   const diffDays = today.diff(target, 'day')
   if (diffDays === 1) return t('village.lobby.yesterday')
   // 月日表記
-  return target.format('M月D日')
+  return formatCalendarMonthDay(target.format('YYYY-MM-DD'), locale.value)
 }
 
 /**

@@ -486,3 +486,11 @@ describe('useCorkboardApi', () => {
     })
   })
 })
+
+describe('shared team boards', () => {
+  it('requests a selected page for the signed-in user', async () => {
+    mockFetch.mockResolvedValueOnce({ data: { content: [], page: 1, size: 20, hasNext: false } })
+    await useCorkboardApi().getSharedTeamBoards(1)
+    expect(mockFetch).toHaveBeenCalledWith('/api/v1/users/me/corkboards/shared-teams?page=1&size=20')
+  })
+})

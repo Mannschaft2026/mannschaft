@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { formatShortCalendarDate, formatShortCalendarDay, formatShortCalendarWeekday, formatShiftWeekRange, formatShiftCalendarDay, formatSpacedTimeRange, formatCalendarMonth, formatCalendarWeekday, toLocalDateString, formatLocalDateOnly, formatInstantDateTimeSeconds, formatNumericLocalDate, formatNumericLocalDateRange } from '~/utils/localDate'
+import { formatShortCalendarDate, formatShortCalendarDay, formatShortCalendarWeekday, formatShiftWeekRange, formatShiftCalendarDay, formatSpacedTimeRange, formatCalendarMonth, formatCalendarWeekday, toLocalDateString, formatLocalDateOnly, formatInstantDateTimeSeconds, formatNumericLocalDate, formatNumericLocalDateRange, formatCalendarDayRange } from '~/utils/localDate'
 
 /**
  * localDate ユニットテスト（BE の LocalDate へ送る yyyy-MM-dd の組み立て）
@@ -200,5 +200,23 @@ describe('予定とシフトの一覧書式', () => {
     expect(formatSpacedTimeRange('09:00', '10:30', 'en')).toBe('09:00 – 10:30')
     expect(formatShortCalendarDay('2026-02-30', 'ja')).toBe('')
     expect(formatSpacedTimeRange('09:00', 'bad', 'ja')).toBe('')
+  })
+})
+
+describe('formatCalendarDayRange は実行環境の ICU に依らず同じ文字列を返す（CMP-261216-1827 アリシゼーション ⑤ hydration mismatch）', () => {
+  // Node（SSR）の ICU 78 は formatRange の区切りの前後に細いスペース U+2009 を入れ、ブラウザの ICU は通常の空白を入れる。
+  // SSR とクライアントで文字列が食い違い、公開の大会詳細で毎回 hydration mismatch になっていた
+  it.each([
+    ['en', 'Wed, Apr 1 – Tue, Jun 30'],
+    ['de', 'Mi., 1. Apr. – Di., 30. Juni'],
+    ['es', 'mié, 1 abr – mar, 30 jun'],
+  ])('%s: 範囲の区切りの空白は通常の空白（U+0020）', (locale, expected) => {
+    const text = formatCalendarDayRange('2026-04-01', '2026-06-30', locale)
+    expect(text).not.toMatch(/[\u2009\u202f]/)
+    expect(text).toBe(expected)
+  })
+
+  it('ja は従来どおり「〜」で繋ぐ', () => {
+    expect(formatCalendarDayRange('2026-04-01', '2026-06-30', 'ja')).toBe('4月1日（水）〜6月30日（火）')
   })
 })

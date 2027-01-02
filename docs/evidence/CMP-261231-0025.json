@@ -1,0 +1,322 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261231-0025",
+  "scope": "app",
+  "implementation": {
+    "pr": 7069,
+    "sha": "19c9d68d74f7808b36f6f9bcedf46d7d9535d8f2"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "題名または本文を変えて未保存のとき、離脱の警告と遷移前の確認が出る。取り消すと入力が残り、承諾すると移る",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-1: %s を変えて未保存なら警告と確認が出て、取り消すと入力が残り、承諾すると遷移する",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "実機 1: 書きかけて離れると確認が出る",
+          "evidence": "docs/evidence/CMP-261231-0025/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "開いただけのとき、元の値に戻したときは出ない（本文が空の記事を含む）",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-2: 開いただけでは出ず、%s を変えると出て、元の値に戻すと出ない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-2: 本文が空の記事（BE の値「%s」）は開いただけでは出ず、書いて消しても出ない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "実機 2a: 開いただけでは出ない",
+          "evidence": "docs/evidence/CMP-261231-0025/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "保存または自動保存が成功した後は出ない",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-3: $name が成功した後は出ず、保存前の値へ戻すと出る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "実機 2b・2c: 保存・自動保存の成功後は出ない",
+          "evidence": "docs/evidence/CMP-261231-0025/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "保存の応答を待つ間に追加で入力したら、応答の後も出る",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-4: $name の応答待ち中に追加入力したら、応答の前も後も出る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-4: $name の応答待ち中に元の値へ戻しても、応答の前も後も出る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-4: 順番待ちの保存に合流したときは、実際に送った時点の内容だけを保存済みとみなす",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "保存・自動保存が失敗したら出続ける",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-5: $name が $label で失敗したら出続ける",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "実機 8: 保存が 4xx で失敗した後に離れると出る",
+          "evidence": "docs/evidence/CMP-261231-0025/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "入力が無くても、保存・リンクの操作・公開表示の切替の送信中と順番待ちの間は出る。終われば出ない",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-6: 入力が無くても $name の通信中は送信中の文言で出て、終われば出ない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-6: 入力が無ければ、$name が失敗して終わった後も出ない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-6: 先の通信が終わっても、順番待ちの操作が終わるまで出る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-6: 通信中でも未保存の入力があれば、未保存の文言で出る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "実機 3a・3b: 保存・リンク発行の途中は出る",
+          "evidence": "docs/evidence/CMP-261231-0025/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "変更のない自動保存の応答待ちだけなら出ない。後ろに操作が並べば出る",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-7: 応答待ちだけなら出ず、後ろにリンク発行が並べば送信中の文言で出る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-7: 応答待ちだけなら確認なしで遷移でき、応答待ち中に入力すれば出る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "公開範囲を変えて未保存なら出る。自動保存では消えず、保存の成功で消える",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-8: 変えて未保存なら出て、自動保存の成功では消えず、PUT の成功で消える",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-8: 匿名の FOLLOWERS_ONLY を PRIVATE に倒しただけでは出ず、自分で選べば出る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "実機 4: 公開範囲だけを変えて離れると出る",
+          "evidence": "docs/evidence/CMP-261231-0025/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "画像・動画のアップロード中は出る。失敗して終わり、入力も無ければ出ない",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-9: $name のアップロード中は出て、失敗して終わり入力も無ければ出ない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-9: $name のアップロードが成功すると本文へ挿入され、未保存の入力として出る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-9: アップロード中に最新の内容を読み込み直しても、終わった後に出続けない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "実機 3c: 画像アップロードの途中は出る",
+          "evidence": "docs/evidence/CMP-261231-0025/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "別の記事の編集画面への遷移で確認が1回だけ出る。クエリだけの変更では出ない",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-10: 別記事の編集画面への遷移で確認が 1 回だけ出て、取り消すと入力が残り、承諾すると移る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-10: 複製の後の自動遷移でも、未保存の入力があれば確認が 1 回だけ出る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-10: query だけの変更では、未保存の入力があっても確認が出ず入力も残る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "実機 6: 複製の後の遷移で確認が1回出る",
+          "evidence": "docs/evidence/CMP-261231-0025/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "公開・再公開・削除の成功後の自動遷移では出ない",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-11: 未保存の入力は$name の前に保存され、成功後の遷移では出ない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-11: $name の通信中に新しく入力したら、成功後の遷移で未保存の確認が出る",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-11: セルフレビューの削除は、失敗なら出続け、成功すれば未保存があっても離脱の確認は出ない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "実機 7: 公開の成功後の自動遷移では出ない",
+          "evidence": "docs/evidence/CMP-261231-0025/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "公開中の記事でも、未保存なら出る",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-12: %s の記事でも、未保存なら出て、保存すれば出ない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "実機 5: 公開中の記事でも出る",
+          "evidence": "docs/evidence/CMP-261231-0025/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "読込中・読込失敗の画面では出ない。離れた後に警告が残らない",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-13: 読込中と読込失敗の画面では出ない（読み込めた画面では出る）",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-13: 未保存のまま読み込み直して失敗したら、入力欄が無いので出ない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-13: 未保存のまま承諾して離れた後に、beforeunload のリスナーが残らない",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "新しい文言が6言語にある",
+      "tests": [
+        {
+          "name": "CMP-261231-0025 AC-14: %s に、未保存の文言とは別の空でない文言がある",
+          "evidence": "frontend/tests/unit/i18n/blog-leave-guard-locale-parity.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025 AC-14: 6 言語の文言が互いに異なる（他言語の写しでない）",
+          "evidence": "frontend/tests/unit/i18n/blog-leave-guard-locale-parity.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "ログアウトは送る前に確認を出し、取り消せばログアウトせず保存できる（住民観測で見つけて追加）",
+      "tests": [
+        {
+          "name": "取り消すと false で、ガードは残る",
+          "evidence": "frontend/tests/unit/composables/useUnsavedChangesGuard.spec.ts"
+        },
+        {
+          "name": "承諾すると true で、その後の遷移と beforeunload で確認を出さない",
+          "evidence": "frontend/tests/unit/composables/useUnsavedChangesGuard.spec.ts"
+        },
+        {
+          "name": "CMP-261231-0025: 取り消した後は、入力が残り「保存」が送れる",
+          "evidence": "frontend/tests/unit/pages/blogEdit.leave-guard.spec.ts"
+        },
+        {
+          "name": "実機 12a・12b: ログアウトの取り消しと承諾",
+          "evidence": "docs/evidence/CMP-261231-0025/real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53010803128
+    },
+    {
+      "runId": 53010803111
+    },
+    {
+      "runId": 53010803228
+    },
+    {
+      "runId": 53010803241
+    },
+    {
+      "runId": 53010803096
+    },
+    {
+      "runId": 53010803289
+    },
+    {
+      "runId": 53010803295
+    },
+    {
+      "runId": 53010803155
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-0025/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-0025/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-0025/exploratory.md"
+    }
+  },
+  "regressions": []
+}

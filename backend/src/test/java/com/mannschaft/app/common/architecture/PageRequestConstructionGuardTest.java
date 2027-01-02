@@ -67,10 +67,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 class PageRequestConstructionGuardTest {
 
     /** 凍結リストの総出現数（＝現在の負債量。凍結リストと一致必須）。是正で減らしたら同じ PR で同じ値へ下げる。 */
-    static final int FREEZE_TOTAL_CEILING = 403;
+    static final int FREEZE_TOTAL_CEILING = 396;  // 396 = 400 − 受信箱の全件化で不要になった組み立て（4 件。CMP-270101-0901）
 
     /** 凍結リストのキー数（FQCN#メソッド。凍結リストと一致必須）。 */
-    static final int FREEZE_KEY_CEILING = 369;
+    static final int FREEZE_KEY_CEILING = 362;
 
     private static final String HELPER_FQCN = "com.mannschaft.app.common.paging.PageRequests";
 

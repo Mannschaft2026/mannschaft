@@ -34,6 +34,18 @@ public interface BillingPriceBandVersionRepository extends JpaRepository<Billing
             @Param("at") Instant at,
             @Param("memberCount") int memberCount);
 
+    @Query("""
+            SELECT b FROM BillingPriceBandVersionEntity b
+            WHERE b.productKind = :kind AND b.productKey = :key AND b.scopeKind = :scope
+                AND b.status IN :statuses AND b.deletedAt IS NULL
+                AND b.effectiveFrom < :until AND (b.effectiveUntil IS NULL OR b.effectiveUntil > :from)
+            ORDER BY b.effectiveFrom ASC, b.bandNo ASC
+            """)
+    List<BillingPriceBandVersionEntity> findCampaignBands(
+            @Param("kind") BillingProductKind kind, @Param("key") String key,
+            @Param("scope") EntitlementScopeKind scope, @Param("statuses") Collection<BillingPriceVersionStatus> statuses,
+            @Param("from") Instant from, @Param("until") Instant until);
+
     /** revision の全 band を悲観ロックして取得する。 */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT b FROM BillingPriceBandVersionEntity b "

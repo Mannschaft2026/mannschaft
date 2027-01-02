@@ -85,7 +85,8 @@
         "priority": "優先度",
         "due_date": "締切（任意）",
         "sequential_count": "順番で回す人数（先頭 N 人）",
-        "sequential_count_placeholder": "人数を入力"
+        "sequential_count_placeholder": "人数を入力",
+        "attachments": "添付ファイル（任意）"
       },
       "mode": {
         "SIMULTANEOUS": "一斉",
@@ -112,6 +113,22 @@
         "members_load_failed": "メンバー一覧の取得に失敗しました",
         "hybrid_needs_two_or_more": "ハイブリッドモードはあて先を2人以上選択してください",
         "sequential_count_range": "順番で回す人数は1以上かつあて先数未満（最大 {max}）にしてください"
+      },
+      "close_as_draft": "下書きのまま閉じる",
+      "drop_and_start": "失敗したファイルを外して回覧を開始",
+      "retry_upload": "失敗したファイルだけ再試行",
+      "retry_activate": "回覧の開始を再試行",
+      "unknown": "回覧を作成できたか確認できませんでした。送り直すと二重になることがあるため、先に一覧を確かめてください。",
+      "unknown_reopen": "回覧ができていなければ、この画面を閉じて開き直すと新しく作れます。",
+      "stalled": {
+        "upload": "下書きは保存済みです。{count}件が未添付のため、回覧はまだ開始していません。",
+        "activate": "下書きは保存済みですが、回覧を開始できませんでした。",
+        "changed": "回覧の状態がほかの操作で変わりました。未添付は{count}件です。一覧で確かめてください。",
+        "drop_failed": "失敗したファイルを外せませんでした。もう一度お試しください。"
+      },
+      "closed": {
+        "unattached": "下書きは保存済みです。添付が終わっていないファイルが{count}件あります。下書きを開いて確かめてください",
+        "draft_saved": "下書きとして保存しました（まだ回覧していません）"
       }
     },
     "list": {
@@ -121,7 +138,9 @@
         "confirm_message": "「{title}」の配布を開始しますか？",
         "accept": "配布を開始する",
         "success": "配布を開始しました",
-        "failed": "配布の開始に失敗しました"
+        "failed": "配布の開始に失敗しました",
+        "with_attachments": "{message}（添付ファイル{count}件）",
+        "without_attachments": "{message}（添付ファイルなし）"
       },
       "back": "戻る",
       "cancel": {
@@ -144,6 +163,54 @@
       "status": "ステータス",
       "create": "回覧作成",
       "empty": "回覧がありません"
+    },
+    "notices_label": "お知らせ",
+    "attachment": {
+      "add": "ファイルを追加",
+      "hint": "10件まで・1件20MBまで・合計50MBまで（画像・PDF・テキスト・CSV・Office文書）",
+      "remove_label": "{name} を外す",
+      "progress": "{total}件中{done}件を添付しました",
+      "retry": "添付を再試行",
+      "state": {
+        "pending": "送信待ち",
+        "uploading": "送信中",
+        "registered": "添付しました",
+        "failed": "失敗しました"
+      },
+      "rejected": {
+        "count": "{name}：添付は10件までです",
+        "size": "{name}：1件の上限（20MB）を超えています",
+        "total": "{name}：合計の上限（50MB）を超えます",
+        "empty": "{name}：空のファイルは添付できません",
+        "type": "{name}：添付できない形式です",
+        "duplicate": "{name}：同じ名前のファイルがあります",
+        "nameTooLong": "{name}：ファイル名は255文字以内にしてください"
+      },
+      "failure": {
+        "network": "通信できませんでした。再試行してください",
+        "storage": "保存先への送信に失敗しました",
+        "quota": "ストレージの容量が足りません。不要なファイルを削除してから再試行してください",
+        "restart": "アップロードの有効期限切れか競合が起きました。再試行するとアップロードからやり直します",
+        "state": "回覧の状態が変わったため添付できません",
+        "count": "添付の件数の上限を超えています",
+        "size": "1件の容量の上限を超えています",
+        "total": "添付の合計容量の上限を超えています",
+        "type": "添付できない形式です",
+        "notFound": "回覧が見つからないため添付できません",
+        "rejected": "添付できませんでした"
+      },
+      "delete": {
+        "label": "{name} を削除",
+        "confirm": "「{name}」を削除しますか？この操作は元に戻せません。",
+        "accept": "削除する",
+        "success": "添付ファイルを削除しました"
+      },
+      "notice": {
+        "changed": "回覧の状態が変わったため、表示を更新しました",
+        "delete_failed": "添付ファイルを削除できませんでした。もう一度お試しください。",
+        "drop_failed": "添付できたか確認できないか、取り消せなかったため、ファイルを外せませんでした。もう一度お試しください。"
+      },
+      "closed_unattached": "添付が終わっていないファイルが{count}件あります。下書きを開いて確かめてください"
     }
   }
 }

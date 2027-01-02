@@ -459,6 +459,22 @@ class NotificationHelperTest {
         }
 
         @Test
+        @DisplayName("優先度を指定すると、その優先度で作られる（CMP-261230-0855）")
+        void 優先度を指定できる() {
+            given(userLocaleCache.getLocales(any())).willReturn(Map.of(1L, "ja"));
+
+            notificationHelper.notifyAllLocalized(List.of(1L), NOTIFICATION_TYPE, NotificationPriority.URGENT,
+                    SOURCE_TYPE, SOURCE_ID, NotificationScopeType.TEAM, SCOPE_ID,
+                    ACTION_URL, ACTOR_ID,
+                    (userId, locale) -> new NotificationHelper.LocalizedMessage(TITLE, BODY));
+
+            verify(notificationService, times(1)).createNotification(
+                    eq(1L), eq(NOTIFICATION_TYPE), eq(NotificationPriority.URGENT), eq(TITLE), eq(BODY),
+                    eq(SOURCE_TYPE), eq(SOURCE_ID),
+                    eq(NotificationScopeType.TEAM), eq(SCOPE_ID), eq(ACTION_URL), eq(ACTOR_ID));
+        }
+
+        @Test
         @DisplayName("受信者N人でも locale 解決の bulk クエリ相当呼び出しは1回のみ（N+1防止）")
         void locale解決はgetLocalesを1回だけ呼ぶ() {
             // Given: 5人全員 canView=true

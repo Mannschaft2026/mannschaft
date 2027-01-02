@@ -36,6 +36,7 @@ mockNuxtImport('navigateTo', () => mocks.navigateTo)
 mockNuxtImport('useTeamStore', () => () => ({
   myTeams: [{ id: 12, slug: 'team-a', name: 'A', role: 'DEPUTY_ADMIN' }],
   fetchMyTeams: async () => {},
+  fetchMyTeamsShared: async () => ({ ok: true }),
 }))
 mockNuxtImport('useShiftPermission', () => () => ({
   canManageShift: computed(() => perm.manage),

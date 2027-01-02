@@ -29,6 +29,8 @@ class ChatChannelListingServiceTest {
     private ChatGroupDmDerivedNameResolver derivedNameResolver;
     @Mock
     private ExtendedScopeTypeGuard scopeTypeGuard;
+    @Mock
+    private ChatChannelAccessGuard channelAccessGuard;
     @InjectMocks
     private ChatChannelListingService service;
 

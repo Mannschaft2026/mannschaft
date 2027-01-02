@@ -136,6 +136,7 @@
       "deleteSuccess": "Survey deleted",
       "deleteFailed": "Failed to delete the survey",
       "closedNoPermission": "This survey has been closed. Results are not public.",
+      "concealedFromSupportAccess": "This survey is anonymous, so answers, results, and respondents are not shown during support viewing",
       "form": {
         "alreadyResponded": "You have already responded to this survey.",
         "requiredBadge": "Required",

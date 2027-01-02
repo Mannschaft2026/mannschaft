@@ -24,7 +24,7 @@ const server = vi.hoisted(() => ({
 const notify = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warn: vi.fn() }))
 const captureQuiet = vi.hoisted(() => vi.fn())
 const push = vi.hoisted(() => vi.fn())
-const showUndoToast = vi.hoisted(() => vi.fn<(options: { onUndo: () => Promise<void> }) => void>())
+const showUndoToast = vi.hoisted(() => vi.fn<(options: { summary: string, detail?: string, severity?: string, onUndo: () => Promise<void> }) => void>())
 
 mockNuxtImport('useApi', () => () => async (url: string, options: { method?: string, body?: unknown } = {}) => {
   const method = options.method ?? 'GET'
@@ -487,5 +487,137 @@ describe('一覧', () => {
     await openLabels(w, 1)
     expect(calls()).toHaveLength(before)
     expect(has(w, 'todo-label-load-error')).toBe(true)
+  })
+
+  // CMP-261227-0843: ホバーの無い端末でも削除ボタンが見え、押しても消せないスコープには出さない
+  const deleteButton = (w: VueWrapper, id: number) => w.find(`[data-testid="todo-delete-${id}"]`)
+
+  it('CMP-261227-0843: 個人の行の削除ボタンはホバー前から見え、押すと1回だけ削除され、元に戻すと復活する', async () => {
+    rows = [row(1, 'PERSONAL'), row(2, 'PERSONAL', { status: 'COMPLETED' })]
+    const w = await render()
+    for (const id of [1, 2]) {
+      expect(deleteButton(w, id).classes().filter(name => /(^|:)(opacity-|invisible|hidden)/.test(name))).toEqual([])
+      expect(deleteButton(w, id).classes()).toEqual(expect.arrayContaining(['min-h-11', 'min-w-11']))
+    }
+    await remove(w, 1)
+    expect(calls().filter(c => c.method === 'DELETE').map(c => c.url)).toEqual(['/api/v1/todos/1'])
+    expect(shown(w)).toEqual(['T2'])
+    expect(push).not.toHaveBeenCalled()
+    expect(showUndoToast.mock.calls[0]![0].detail, '続けて消しても、どれを戻すのか分かる').toBe('T1')
+    await showUndoToast.mock.calls[0]![0].onUndo()
+    await flushPromises()
+    expect(shown(w)).toEqual(['T1', 'T2'])
+  })
+
+  it('CMP-261227-0843: 元に戻すのに失敗したら、もう一度「元に戻す」を出し、やり直すと復活する', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    await remove(w, 1)
+    intercept = () => { throw httpError(503) }
+    await showUndoToast.mock.calls[0]![0].onUndo()
+    intercept = null
+    expect(showUndoToast).toHaveBeenCalledTimes(2)
+    expect(showUndoToast.mock.calls[1]![0]).toMatchObject({ summary: '元に戻せませんでした', detail: 'T1', severity: 'error' })
+    expect(notify.success).not.toHaveBeenCalled()
+    await showUndoToast.mock.calls[1]![0].onUndo()
+    await flushPromises()
+    expect(shown(w)).toEqual(['T1'])
+  })
+
+  /** 要求は処理されたが、応答だけが届かなかった。 */
+  const loseNextResponse = () => {
+    intercept = (method, url) => {
+      intercept = null
+      respond(method, url)
+      throw httpError(503)
+    }
+  }
+
+  it('CMP-261227-0843: 復元の応答だけが失われても、やり直せば一覧に戻り、失敗を出し続けない', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    await remove(w, 1)
+    loseNextResponse()
+    await showUndoToast.mock.calls[0]![0].onUndo()
+    await showUndoToast.mock.calls[1]![0].onUndo()
+    await flushPromises()
+    expect(shown(w)).toEqual(['T1'])
+    expect(showUndoToast).toHaveBeenCalledTimes(2)
+    expect(notify.success.mock.calls).toEqual([['TODOを元に戻しました']])
+    expect(notify.error).not.toHaveBeenCalled()
+  })
+
+  it('CMP-261227-0843: 戻す TODO がもう無ければ、やり直しを勧めずに失敗を知らせる', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    await remove(w, 1)
+    deleted = []
+    await showUndoToast.mock.calls[0]![0].onUndo()
+    await flushPromises()
+    expect(showUndoToast).toHaveBeenCalledTimes(1)
+    expect(notify.success).not.toHaveBeenCalled()
+    expect(notify.error.mock.calls).toEqual([['元に戻せませんでした']])
+  })
+
+  it('CMP-261227-0843: 削除の応答だけが失われても、押し直せば一覧から消え、元に戻せる', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    loseNextResponse()
+    await remove(w, 1)
+    expect(shown(w)).toEqual(['T1'])
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    await remove(w, 1)
+    expect(shown(w)).toEqual([])
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    await showUndoToast.mock.calls[0]![0].onUndo()
+    await flushPromises()
+    expect(shown(w)).toEqual(['T1'])
+  })
+
+  it('CMP-261227-0843: 削除の送信中に押し直しても、要求は1回だけで失敗は出ない。失敗した後は押し直せる', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    const slow = deferred()
+    intercept = () => slow.promise.then(() => { throw httpError(503) })
+    const deletes = () => calls().filter(c => c.method === 'DELETE').length
+    await remove(w, 1)
+    await remove(w, 1)
+    expect(deletes()).toBe(1)
+    intercept = null
+    slow.release()
+    await flushPromises()
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    await remove(w, 1)
+    expect(deletes()).toBe(2)
+    expect(notify.error).toHaveBeenCalledTimes(1)
+    expect(shown(w)).toEqual([])
+  })
+
+  it('CMP-261227-0843: チーム・組織の行には削除ボタンが無い', async () => {
+    rows = [row(1, 'PERSONAL'), row(2, 'TEAM'), row(3, 'ORGANIZATION'), row(4, 'TEAM', { scopeId: null, scopeSlug: null })]
+    const w = await render()
+    expect([1, 2, 3, 4].map(id => deleteButton(w, id).exists())).toEqual([true, false, false, false])
+  })
+
+  it.each([
+    ['削除ボタン', '[data-testid="todo-delete-1"]'],
+    ['ラベルの札', '[aria-label="ステータスラベルを変更"]'],
+    ['チェックボックス', 'input[type="checkbox"]'],
+  ])('CMP-261227-0843: %s の Enter・Space は行の遷移に取られず、ボタン本来の動きを止めない', async (_, selector) => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    for (const key of ['Enter', ' ']) {
+      const event = new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })
+      card(w, 1).get(selector).element.dispatchEvent(event)
+      expect(event.defaultPrevented).toBe(false)
+    }
+    expect(push).not.toHaveBeenCalled()
+  })
+
+  it('CMP-261227-0843: 行自身の Enter・Space では詳細へ移る', async () => {
+    rows = [row(1, 'PERSONAL')]
+    const w = await render()
+    for (const key of ['Enter', ' ']) await card(w, 1).trigger('keydown', { key })
+    expect(push.mock.calls).toEqual([['/todos/1'], ['/todos/1']])
   })
 })

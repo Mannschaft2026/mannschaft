@@ -14,9 +14,14 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -28,7 +33,6 @@ import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.verifyNoInteractions;
 
 /**
  * {@link MaintenanceScheduleService} の単体テスト。
@@ -46,6 +50,12 @@ class MaintenanceScheduleServiceTest {
 
     @Mock
     private MaintenanceModeSwitchService modeSwitchService;
+
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
+
+    @Spy
+    private Clock wallClock = Clock.fixed(Instant.parse("2026-03-01T00:00:00Z"), ZoneId.of("Asia/Tokyo"));
 
     @InjectMocks
     private MaintenanceScheduleService service;
@@ -402,7 +412,7 @@ class MaintenanceScheduleServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ADMIN_004"));
-            verifyNoInteractions(modeSwitchService);
+            verify(modeSwitchService, never()).startSchedule(any(), any(), any());
         }
     }
 
@@ -446,7 +456,7 @@ class MaintenanceScheduleServiceTest {
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("ADMIN_004"));
-            verifyNoInteractions(modeSwitchService);
+            verify(modeSwitchService, never()).finishSchedule(any(), any());
         }
     }
 }

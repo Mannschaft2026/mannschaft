@@ -10,9 +10,11 @@ import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.CursorPagedResponse;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.digest.DigestErrorCode;
 import com.mannschaft.app.digest.DigestMapper;
 import com.mannschaft.app.digest.DigestProperties;
@@ -79,6 +81,7 @@ public class DigestGenerationService {
     private final FeatureFlagService featureFlagService;
     private final ObjectMapper objectMapper;
     private final AccessControlService accessControlService;
+    private final ScopeContentAccessGate scopeContentAccessGate;
 
     private static final int MAX_PERIOD_DAYS = 31;
     private static final int GENERATING_TIMEOUT_MINUTES = 5;
@@ -97,7 +100,10 @@ public class DigestGenerationService {
                 : DigestStyle.SUMMARY;
 
         // 認可根治戦役 Wave2-2C: 生成トリガー（変更系）はリクエスト先スコープの ADMIN/DEPUTY_ADMIN のみ
-        accessControlService.checkAdminOrAbove(userId, request.getScopeId(), scopeType.name());
+        // CMP-261229-0332: 非公開チームの在籍の無いロールだけの元管理者は拒否（F00 §20.2 規則 9。SYSTEM_ADMIN 免除なし）
+        if (!scopeContentAccessGate.isScopeAdminOrAboveWithoutExemption(userId, request.getScopeId(), scopeType.name())) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
 
         // 期間バリデーション
         validatePeriod(request.getPeriodStart(), request.getPeriodEnd());

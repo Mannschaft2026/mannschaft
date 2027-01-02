@@ -6,6 +6,8 @@ import { createI18n } from 'vue-i18n'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import MemberTable from './MemberTable.vue'
 import ja from '~/locales/ja/common.json'
+import jaPrefecture from '~/locales/ja/prefecture.json'
+import dePrefecture from '~/locales/de/prefecture.json'
 
 // 先行リリース A4-5 T5（AC-1f・AC-1k・P2-11）: 帰省は範囲外。
 // 閉鎖・未取得・取得失敗ではメンバー表の帰省の列を描かず、一括取得（GET .../members/return-stay-plans）を 0 件にする。
@@ -44,7 +46,7 @@ function members(count: number) {
 
 let wrapper: VueWrapper | undefined
 let stayItems: unknown[] = []
-async function render(count: number) {
+async function render(count: number, locale: 'ja' | 'de' = 'ja') {
   wrapper?.unmount()
   h2.api.mockReset().mockImplementation(async (url: string) => {
     if (String(url).includes(STAY)) return { data: { items: stayItems } }
@@ -53,8 +55,8 @@ async function render(count: number) {
   wrapper = mount(MemberTable, {
     props: { scopeType: 'team', scopeId: 'team-a', canChangeRole: false, canRemove: false },
     global: {
-      plugins: [createI18n({ legacy: false, locale: 'ja', messages: { ja: structuredClone(ja) } as never })],
-      stubs: { DataTable: Table, Column: true, RoleBadge: true, Button: true, Dialog: true, Tag: true, MemberProfileDetailDialog: true },
+      plugins: [createI18n({ legacy: false, locale, messages: { ja: { ...structuredClone(ja), ...jaPrefecture }, de: { ...dePrefecture } } as never })],
+      stubs: { DataTable: Table, Column: true, RoleBadge: true, Button: true, Dialog: { template: '<div><slot /></div>' }, Tag: true, MemberProfileDetailDialog: true },
     },
   })
   await flushPromises()
@@ -125,5 +127,26 @@ describe('帰省の詳細表示中の閉鎖（Codex P2）', () => {
     await flushPromises()
     expect(vm.returnStayDetailVisible).toBe(false)
     expect(vm.selectedReturnStayPlan).toBeNull()
+  })
+})
+
+describe('帰省先の表示', () => {
+  const plan = (location: Record<string, string | null>) => [{ memberId: 1, plans: [{ id: 'p1', status: 'ACTIVE', planType: 'STAYING', startDate: '2026-01-01', endDate: '2026-01-05', location }] }]
+  async function shown(location: Record<string, string | null>, locale: 'ja' | 'de') {
+    stayItems = plan(location)
+    h2.open.value = true
+    const view = await render(1, locale)
+    await view.get('[data-testid="return-stay-member-plan-p1"]').trigger('click')
+    return view.findAll('dd')[1]!.text()
+  }
+
+  it.each([
+    ['ja', { countryCode: 'JP', prefectureCode: '13', regionName: null }, '東京都'],
+    ['de', { countryCode: 'JP', prefectureCode: '13', regionName: null }, 'Tokio'],
+    ['ja', { countryCode: 'JP', prefectureCode: 'TKY', regionName: null }, 'TKY'],
+    ['ja', { countryCode: 'US', prefectureCode: null, regionName: 'Texas' }, 'Texas'],
+    ['ja', { countryCode: 'US', prefectureCode: null, regionName: null }, 'US'],
+  ] as const)('%s: %o を %s と出す（県はコードでなく県名）', async (locale, location, expected) => {
+    expect(await shown(location, locale)).toBe(expected)
   })
 })

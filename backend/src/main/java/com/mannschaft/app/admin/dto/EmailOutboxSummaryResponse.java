@@ -11,6 +11,7 @@ public record EmailOutboxSummaryResponse(
         String sourceDomain,
         String sourceEventId,
         String locale,
+        String payloadState,
         int retryCount,
         LocalDateTime createdAt,
         LocalDateTime nextAttemptAt,

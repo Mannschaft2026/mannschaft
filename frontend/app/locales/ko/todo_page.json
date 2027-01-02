@@ -44,7 +44,6 @@
       "status_change_failed": "상태를 변경하지 못했습니다",
       "status_update_failed": "상태를 업데이트하지 못했습니다",
       "bulk_failed": "일괄 변경하지 못했습니다",
-      "delete_from_detail": "팀·조직 TODO는 상세 화면에서 삭제해 주세요",
       "created": "TODO를 만들었습니다",
       "refresh_failed": "최신 TODO 목록을 다시 불러오지 못했습니다"
     },

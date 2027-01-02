@@ -253,7 +253,7 @@ public class FixtureService {
 
         List<MatchdayResponse> result = new ArrayList<>();
 
-        // 最終戦から作成して next_match_id を設定
+        // 最終戦から作成して next_match_id を設定。round は 1 回戦=1 … 決勝=totalRounds（試合数 = totalSlots / 2^round）
         List<List<TournamentFixtureEntity>> roundMatches = new ArrayList<>();
         for (int round = totalRounds; round >= 1; round--) {
             int matchCount = totalSlots / (int) Math.pow(2, round);
@@ -267,7 +267,9 @@ public class FixtureService {
                     TournamentMatchdayEntity.builder()
                             .divisionId(divisionId)
                             .name(roundName)
-                            .matchdayNumber(totalRounds - round + 1)
+                            // 節の番号は 1 回戦=1 … 決勝=totalRounds（節を番号順に並べる画面で 1 回戦が先頭・決勝が最後）。
+                            // 以前は totalRounds - round + 1 で決勝=1 の逆順だった（CMP-261216-1827）
+                            .matchdayNumber(round)
                             .build());
 
             List<TournamentFixtureEntity> matches = new ArrayList<>();

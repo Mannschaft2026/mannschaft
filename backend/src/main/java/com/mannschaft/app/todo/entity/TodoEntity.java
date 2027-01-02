@@ -283,16 +283,6 @@ public class TodoEntity {
     }
 
     /**
-     * プロジェクト間移動時にマイルストーンをリセットする。
-     *
-     * @param newProjectId 新しいプロジェクトID（NULLで切り離し）
-     */
-    public void moveToProject(Long newProjectId) {
-        this.projectId = newProjectId;
-        this.milestoneId = null;
-    }
-
-    /**
      * 期限日を変更する。
      *
      * @param dueDate 新しい期限日（nullで期限なしに変更）

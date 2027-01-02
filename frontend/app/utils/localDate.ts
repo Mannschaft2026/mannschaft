@@ -259,7 +259,16 @@ export function formatCalendarDayRange(
   if (s.getTime() === e.getTime()) return formatCalendarDay(startYmd, locale)
   if (isJa(locale)) return `${formatCalendarDayJa(s)}〜${formatCalendarDayJa(e)}`
   const fmt = new Intl.DateTimeFormat(toIntlLocale(locale), CALENDAR_DAY_OPTS)
-  return typeof fmt.formatRange === 'function' ? fmt.formatRange(s, e) : `${fmt.format(s)} – ${fmt.format(e)}`
+  return typeof fmt.formatRange === 'function' ? normalizeIcuSpaces(fmt.formatRange(s, e)) : `${fmt.format(s)} – ${fmt.format(e)}`
+}
+
+/**
+ * ICU の版で変わる空白（細いスペース U+2009・狭いノーブレークスペース U+202F）を通常の空白にそろえる。
+ * Node（SSR）の ICU 78 は formatRange の区切り「–」の前後に U+2009 を入れ、ブラウザの ICU は通常の空白を入れるため、
+ * そのままでは SSR とクライアントで文字列が違い hydration mismatch になる（CMP-261216-1827 公開の大会詳細の期間）。
+ */
+function normalizeIcuSpaces(text: string): string {
+  return text.replace(/[\u2009\u202f]/g, ' ')
 }
 
 /** `HH:mm` / `H:mm` / `HH:mm:ss` を UTC 基準の Date（1970-01-01）にする。不正は null。 */
@@ -316,11 +325,23 @@ export function formatNumericLocalDateRange(
   return `${s}${sep}${e}`
 }
 
+/** 前後に空白を置く期間の区切り。日本語は従来の「 〜 」、他言語は「 – 」。 */
+export function spacedRangeSeparator(locale: string): string {
+  return isJa(locale) ? ' 〜 ' : ' – '
+}
+
 /** 暦日の月をロケールに応じて表示する。 */
 export function formatCalendarMonth(ymd: string | null | undefined, locale: string): string {
   const d = ymdToUtcDate(ymd)
   if (!d) return ''
   return new Intl.DateTimeFormat(toIntlLocale(locale), { year: 'numeric', month: 'long', timeZone: 'UTC' }).format(d)
+}
+
+/** 暦日の月日（年・曜日なし）を月名で表示する。空・不正は ''。 @example ja "5月22日" / en "May 22" */
+export function formatCalendarMonthDay(ymd: string | null | undefined, locale: string): string {
+  const d = ymdToUtcDate(ymd)
+  if (!d) return ''
+  return new Intl.DateTimeFormat(toIntlLocale(locale), { month: 'long', day: 'numeric', timeZone: 'UTC' }).format(d)
 }
 
 /** 暦日の曜日を表示する。 */

@@ -58,7 +58,7 @@ describe('useWebAuthnLogin', () => {
       rpId: 'localhost', timeout: 300000, userVerification: 'required',
     } })
     expect((await login)?.accessToken).toBe('access')
-    expect(mocks.begin).toHaveBeenCalledExactlyOnceWith()
+    expect(mocks.begin).toHaveBeenCalledExactlyOnceWith(undefined, { userInitiated: false })
     expect(mocks.complete).toHaveBeenCalledWith(expect.objectContaining({
       credentialId: '_wE', loginChallenge: 'AQI', userHandle: 'KgAAAAAAAAA',
     }))

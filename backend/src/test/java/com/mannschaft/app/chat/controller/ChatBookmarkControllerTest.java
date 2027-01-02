@@ -2,6 +2,7 @@ package com.mannschaft.app.chat.controller;
 
 import com.mannschaft.app.auth.service.AuthTokenService;
 import com.mannschaft.app.chat.service.ChatBookmarkService;
+import com.mannschaft.app.chat.service.ChatMessageInteractionFacade;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
@@ -38,6 +39,7 @@ class ChatBookmarkControllerTest {
     @Autowired private MockMvc mockMvc;
 
     @MockitoBean private ChatBookmarkService bookmarkService;
+    @MockitoBean private ChatMessageInteractionFacade interactionFacade;
 
     // F11.3 / F14.1 共通フィルター・コンテキストの依存補完
     @MockitoBean private AuthTokenService authTokenService;

@@ -136,6 +136,7 @@
       "deleteSuccess": "Umfrage gelöscht",
       "deleteFailed": "Umfrage konnte nicht gelöscht werden",
       "closedNoPermission": "Diese Umfrage wurde geschlossen. Die Ergebnisse sind nicht öffentlich.",
+      "concealedFromSupportAccess": "Da diese Umfrage anonym ist, werden Antworten, Ergebnisse und Befragte während der Support-Ansicht nicht angezeigt",
       "form": {
         "alreadyResponded": "Du hast diese Umfrage bereits beantwortet.",
         "requiredBadge": "Pflicht",

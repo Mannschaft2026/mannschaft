@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { ref, onMounted } from 'vue'
 import dayjs from 'dayjs'
+import { formatInstantLongDate, formatInstantTime } from '~/utils/localDate'
 import type { RecruitmentFeedItem } from '~/types/recruitment'
 
 const api = useRecruitmentApi()
 const { error } = useNotification()
 const router = useRouter()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { userTimezone } = useDatetime()
 
 const feedItems = ref<RecruitmentFeedItem[]>([])
@@ -32,7 +33,8 @@ function goToListing(id: number) {
 }
 
 function formatDate(dateStr: string): string {
-  return dayjs.tz(dateStr, userTimezone.value).format('YYYY年M月D日 HH:mm')
+  const date = dayjs.tz(dateStr, userTimezone.value).toDate()
+  return `${formatInstantLongDate(date, locale.value, userTimezone.value)} ${formatInstantTime(date, locale.value, userTimezone.value)}`
 }
 
 onMounted(() => load())

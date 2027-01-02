@@ -1,0 +1,242 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261012-2337",
+  "scope": "app",
+  "implementation": {
+    "pr": 6824,
+    "sha": "857fc99ed86522474b0f39d968d3a95ac1006efe"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-2337-01",
+      "description": "金銭系 Service の定義と登録簿（M-A の5パッケージの @Service、および登録簿22件の金銭エンティティの Repository を持つ @Service）。登録簿が空・エンティティ不在・金額の型が無い・Repository が0件・M-B が0件・M-A のパッケージが空のときは赤",
+      "tests": [
+        {
+          "name": "MoneyServiceAuthzEntryConditionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzEntryConditionTest.java"
+        },
+        {
+          "name": "MoneyServiceAuthzRegistryTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzRegistryTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2337-02",
+      "description": "網羅性: M-A の外にある金額らしいエンティティは登録簿（22件）か除外表（15件）のどちらかに載る。未分類・理由が空白・古い除外は赤",
+      "tests": [
+        {
+          "name": "MoneyServiceAuthzEntryConditionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzEntryConditionTest.java"
+        },
+        {
+          "name": "MoneyServiceAuthzRegistryTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzRegistryTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2337-03",
+      "description": "β1: Controller の Mapping メソッドが認可のない金銭メソッドを直接呼ぶなら、その EP 自身に局所の認可がある。EP に帰属できない呼び出しは違反（保証範囲 S1。対象外は Javadoc と規約に記載）",
+      "tests": [
+        {
+          "name": "MoneyServiceAuthzEntryConditionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzEntryConditionTest.java"
+        },
+        {
+          "name": "MoneyServiceAuthzRegistryTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzRegistryTest.java"
+        },
+        {
+          "name": "MoneyServiceAuthzEntryArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzEntryArchTest.java"
+        },
+        {
+          "name": "実機検証",
+          "evidence": "docs/evidence/CMP-261012-2337-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2337-04",
+      "description": "γ: 認可がなく本番に呼び出し元の無い金銭系 public メソッドを違反にする。interface の static は対象外。起動注釈の一覧と優先順を固定し、付随注釈は起動の根拠にしない",
+      "tests": [
+        {
+          "name": "MoneyServiceAuthzEntryConditionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzEntryConditionTest.java"
+        },
+        {
+          "name": "MoneyServiceAuthzRegistryTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzRegistryTest.java"
+        },
+        {
+          "name": "MoneyServiceAuthzEntryArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzEntryArchTest.java"
+        },
+        {
+          "name": "実機検証",
+          "evidence": "docs/evidence/CMP-261012-2337-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2337-05",
+      "description": "第8の凍結ストア: 凍結キーは [MONEY-ORPHAN]・[MONEY-ENTRY] の2形式（77行）。Integrity・自己試験・Python の集計が8件目を扱い、解消した行はストアから縮む",
+      "tests": [
+        {
+          "name": "ArchUnitFreezeStoreIntegrityTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ArchUnitFreezeStoreIntegrityTest.java"
+        },
+        {
+          "name": "ArchUnitFreezeStoreIntegritySelfTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ArchUnitFreezeStoreIntegritySelfTest.java"
+        },
+        {
+          "name": "test_collect_archunit_debt.py",
+          "evidence": "backend/scripts/test_collect_archunit_debt.py"
+        },
+        {
+          "name": "第8凍結ストア",
+          "evidence": "backend/src/test/resources/archunit_store/51f34aa5-95b9-401b-a9fb-a3413dafa0ac"
+        },
+        {
+          "name": "実機検証",
+          "evidence": "docs/evidence/CMP-261012-2337-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2337-06",
+      "description": "番人の自己試験が、陽性・陰性対照、境界値、EP への帰属、署名の精度、凍結の効き目、認可クラスの集合、ストアの形式を確かめる",
+      "tests": [
+        {
+          "name": "MoneyServiceAuthzEntryConditionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzEntryConditionTest.java"
+        },
+        {
+          "name": "ArchUnitFreezeStoreIntegritySelfTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ArchUnitFreezeStoreIntegritySelfTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2337-07",
+      "description": "既存の番人の判定を変えない: AuthzControllerGuardArchTest・AuthzTxFacadeRegistryArchTest・ControllerEndpoints は無変更で、Wave4 の凍結は0行のまま。締めの番人2件の凍結行0の走査は第8ストアだけを除外する（2026-12-29 マスター裁可）",
+      "tests": [
+        {
+          "name": "MoneyServiceAuthzEntryConditionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzEntryConditionTest.java"
+        },
+        {
+          "name": "AuthzControllerGuardArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AuthzControllerGuardArchTest.java"
+        },
+        {
+          "name": "AuthzTxFacadeRegistryArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AuthzTxFacadeRegistryArchTest.java"
+        },
+        {
+          "name": "MonthlyCloseCorrectionBoundaryArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MonthlyCloseCorrectionBoundaryArchTest.java"
+        },
+        {
+          "name": "ShiftBudgetClosePeriodArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ShiftBudgetClosePeriodArchTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2337-08",
+      "description": "品質ゲート: ビルドと archTest・archUnitTest・Integrity の3系統、Python の試験が通る（実装 PR の Backend CI）",
+      "tests": [
+        {
+          "name": "MoneyServiceAuthzEntryArchTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzEntryArchTest.java"
+        },
+        {
+          "name": "MoneyServiceAuthzEntryConditionTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/MoneyServiceAuthzEntryConditionTest.java"
+        },
+        {
+          "name": "ArchUnitFreezeStoreIntegrityTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ArchUnitFreezeStoreIntegrityTest.java"
+        },
+        {
+          "name": "ArchUnitFreezeStoreIntegritySelfTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/ArchUnitFreezeStoreIntegritySelfTest.java"
+        },
+        {
+          "name": "test_collect_archunit_debt.py",
+          "evidence": "backend/scripts/test_collect_archunit_debt.py"
+        }
+      ]
+    },
+    {
+      "id": "AC-2337-09",
+      "description": "文書: 保証範囲 S1 と対象外を、認可の基準・BACKEND 規約・番人の一覧・凍結の履歴・台帳の完了条件に反映する",
+      "tests": [
+        {
+          "name": "番人の一覧と保証範囲",
+          "evidence": "docs/conventions/backend/30-arch-guard-tests.md"
+        },
+        {
+          "name": "認可の基準",
+          "evidence": "docs/security/01_authorization_baseline.md"
+        },
+        {
+          "name": "凍結の履歴",
+          "evidence": "docs/architecture/archunit_freeze_history.md"
+        },
+        {
+          "name": "BACKEND 規約",
+          "evidence": "backend/BACKEND_CODING_CONVENTION.md"
+        },
+        {
+          "name": "台帳の完了条件",
+          "evidence": "docs/task-list/2026-10.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52539425282,
+      "note": "PR #6824 head 857fc99e: Backend — CI (PR Check) success（Sidebar module reachability だけ skipped）"
+    },
+    {
+      "runId": 52539425648,
+      "note": "PR #6824 head 857fc99e: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 52539425286,
+      "note": "PR #6824 head 857fc99e: Common — Finite freeze graph success"
+    },
+    {
+      "runId": 52539425185,
+      "note": "PR #6824 head 857fc99e: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 52539425249,
+      "note": "PR #6824 head 857fc99e: PR 軽量検査 success"
+    },
+    {
+      "runId": 52539425201,
+      "note": "PR #6824 head 857fc99e: Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6824"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261012-2337-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261012-2337-exploratory.md"
+    }
+  },
+  "regressions": []
+}

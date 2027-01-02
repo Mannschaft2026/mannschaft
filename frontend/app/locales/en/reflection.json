@@ -78,15 +78,17 @@
       "bulk_archive_button": "Archive this folder",
       "folder": {
         "title": "Archive folders",
-        "theme_count": "{n} themes",
+        "theme_count": "{n} theme | {n} themes",
         "no_subject": "No subject",
         "no_year": "No year",
         "no_term": "No term"
       },
       "search": {
         "placeholder": "Search by title or description",
-        "empty": "No archived themes found"
-      }
+        "empty": "No archived themes found",
+        "total": "{count} result | {count} results"
+      },
+      "bulk_archive_done": "Folder archived ✓ ({count} theme) | Folder archived ✓ ({count} themes)"
     },
     "source_type": {
       "SUBJECT": "Class",

@@ -1,0 +1,402 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261231-2005",
+  "scope": "app",
+  "implementation": {
+    "pr": 7071,
+    "sha": "e9da6122f4955061b1884dd721dd9a4e7ead0a69"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "申請が承認済みの相手は、登録・移動・表示が従来どおりできる",
+      "tests": [
+        {
+          "name": "ac1_承認済みの相手は従来どおり",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac1_削除後も登録し直せる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "招待リンクの自動承認で成立した相手も同じ。ACCEPTED が1件だけ記録され、相手が自分側だけ削除しても残った側に出る",
+      "tests": [
+        {
+          "name": "ac2_招待リンクで成立した相手も同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac2_相手が削除しても残った側に出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac2_同じ向きのPENDINGは承認済みになる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac2_承認済みがあれば記録は増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "申請の記録が無い既存の双方向の行だけでも、表示・移動できる",
+      "tests": [
+        {
+          "name": "ac3_記録の無い双方向の行でも使える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "無関係の利用者（別テナントを含む）は登録できず、不在の userId と同一の 404 DASHBOARD_016",
+      "tests": [
+        {
+          "name": "ac4_無関係の相手は登録できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac4_既存の検査が先に効く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac4_DMの登録は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "自分自身・ブロック中・申請中だけの相手も同一の応答",
+      "tests": [
+        {
+          "name": "ac5_自分自身は登録できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac5_ブロック中の相手は登録できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac5_記録が残っていてもブロックが優先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac5_申請中だけの相手は登録できない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "itemType を小文字で送っても同じ判定になる",
+      "tests": [
+        {
+          "name": "ac6_小文字でも拒否される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac6_関係があれば小文字でも登録できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "一括登録は正当な相手だけ登録し、無関係だけと不在だけの応答が同一",
+      "tests": [
+        {
+          "name": "ac7_一括は正当だけ登録される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac7_一括の応答は不在と同一",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "拒否されても、元からある自分の行は消えない",
+      "tests": [
+        {
+          "name": "ac8_拒否されても元の行は残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "DB に直接入れた無関係の行は、チャットハブ・件数・連絡先一覧・検索に出ず、不在の行と区別できない",
+      "tests": [
+        {
+          "name": "ac9_不正な行は表示されない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac9_自分自身と申請中の行も表示されない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "無関係の行は本人が解除できる",
+      "tests": [
+        {
+          "name": "ac10_不正な行は本人が消せる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "他人だけが登録しているとき、属性更新・解除の応答は誰も登録していないときと同じで、他人の行は消えない",
+      "tests": [
+        {
+          "name": "ac11_他人の登録の有無が分からない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "2人が同じ相手を登録していても、それぞれ更新・解除できる",
+      "tests": [
+        {
+          "name": "ac12_二人が同じ相手を登録していても使える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "ブロックで両向きの ACCEPTED が消え、解除後も登録できず、申請・承認で戻る",
+      "tests": [
+        {
+          "name": "ac13_ブロックすると関係は戻らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "成立→ブロック→解除→再成立→再ブロックが成功する",
+      "tests": [
+        {
+          "name": "ac14_繰り返しても失敗しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "自分側だけ削除した相手へ再申請すると自分側にだけ戻る。自分の行があれば CONTACT_005",
+      "tests": [
+        {
+          "name": "ac15_再申請で自分側だけ戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac15_相手側の行は作らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac15_自分の行があれば従来どおり",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "0件でも 200 と空を返す",
+      "tests": [
+        {
+          "name": "ac16_空でも成功する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "関係判定の SQL 数が件数に比例しない",
+      "tests": [
+        {
+          "name": "ac17_表示のSQL数は件数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac17_一括登録の判定も件数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "SYSTEM_ADMIN も素通ししない",
+      "tests": [
+        {
+          "name": "ac18_SYSTEM_ADMINも素通ししない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "再申請の応答が相手の申請事前拒否の有無で変わらない。ブロック中は PENDING、削除済みは不在と同じ",
+      "tests": [
+        {
+          "name": "ac19_事前拒否の有無で応答が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac19_ブロック中はサイレント",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac19_削除済みの相手は不在と同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "検索とメンバー一覧の isContact は、自分側の行の有無も見る",
+      "tests": [
+        {
+          "name": "ac20_isContactは自分側の行も見る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "ac20_メンバー一覧の行の照会はまとめて引く",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-21",
+      "description": "申請・招待・ハンドル検索・メンバー一覧のブロック判定が両方向に効く",
+      "tests": [
+        {
+          "name": "ac21_ブロック判定は双方向",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        },
+        {
+          "name": "実機での確認",
+          "evidence": "docs/evidence/CMP-261231-2005/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-22",
+      "description": "招待を使うと、発行者からの PENDING も承認済みになり重複しない",
+      "tests": [
+        {
+          "name": "ac22_逆向きのPENDINGも承認済みになる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53026799502
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7071"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-2005/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-2005/exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "再申請の応答の違いから、相手の申請事前拒否の有無が分かった",
+      "test": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java#ac19_事前拒否の有無で応答が変わらない",
+      "redEvidence": "docs/evidence/CMP-261231-2005/test-results.md",
+      "greenEvidence": "docs/evidence/CMP-261231-2005/test-results.md"
+    },
+    {
+      "description": "自分側だけ削除した相手が検索で追加済みと扱われ、画面から戻せなかった",
+      "test": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java#ac20_isContactは自分側の行も見る",
+      "redEvidence": "docs/evidence/CMP-261231-2005/test-results.md",
+      "greenEvidence": "docs/evidence/CMP-261231-2005/test-results.md"
+    },
+    {
+      "description": "相手からのブロックを検出できず、申請・招待・検索・メンバー一覧で効かない場合があった",
+      "test": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java#ac21_ブロック判定は双方向",
+      "redEvidence": "docs/evidence/CMP-261231-2005/test-results.md",
+      "greenEvidence": "docs/evidence/CMP-261231-2005/test-results.md"
+    }
+  ]
+}

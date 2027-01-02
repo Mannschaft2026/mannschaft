@@ -1,9 +1,29 @@
 import { createRequire } from 'node:module'
 import { fileURLToPath } from 'node:url'
+import type { Component } from 'nuxt/schema'
 import { buildGateRouteRules } from './app/constants/featureGates'
 import { removeUnusedPageMetaImports } from './scripts/remove-unused-page-meta.mjs'
 
-const wrappedRoutesTemplates = new WeakSet<object>()
+const wrappedTemplates = new WeakSet<object>()
+
+// Nuxt のグローバル登録は Lazy 名ごとに別のラッパーを要求する。
+// PrimeVue の標準形だけ生成元にまとめ、コンポーネント本体は利用時に読み込む。
+function inlinePrimeVueLoaders(source: string, components: Component[]) {
+  return source.replace(/^import \{ (\w+(?:, \w+)*) \} from '#components'$/m, (line, imports: string) => {
+    const loaders: string[] = []
+    const remaining = imports.split(', ').filter(name => {
+      if (!name.startsWith('Lazy')) return true
+      const [component, duplicate] = components.filter(c => c.pascalName === name.slice(4))
+      if (!component || duplicate || component.global !== true || component.mode !== 'all'
+        || component.export !== 'default' || !/^primevue\/[\w-]+$/.test(component.filePath)) return true
+      loaders.push(`const ${name} = defineAsyncComponent(() => import(${JSON.stringify(component.filePath)}).then(r => r.default || r))`)
+      return false
+    })
+    if (!loaders.length) return line
+    if (remaining.length) loaders.unshift(`import { ${remaining.join(', ')} } from '#components'`)
+    return ["import { defineAsyncComponent } from 'vue'", ...loaders].join('\n')
+  })
+}
 
 // ──────────────────────────────────────────────────────────────────────────
 // セキュリティヘッダー / CSP（nuxt-security）
@@ -85,7 +105,7 @@ export default defineNuxtConfig({
     },
   },
   // 本番では Nuxt DevTools を無効化（情報露出・バンドル肥大の抑止）。
-  // Nuxt DevTools の専用パネルは利用方針により全環境で無効化する（インストール時の互換パッチは維持）。
+  // Nuxt DevTools の専用パネルは利用方針により全環境で無効化する。
   devtools: { enabled: false },
 
   app: {
@@ -144,6 +164,9 @@ export default defineNuxtConfig({
     // 残り根治しなかったため、この host 変更が正しい根治策）。
     host: '::',
   },
+
+  // main.css が Tailwind の各 directive を含むため、既定 CSS の重複注入を防ぐ。
+  tailwindcss: { cssPath: false },
 
   modules: [
     '@nuxtjs/i18n',
@@ -333,6 +356,13 @@ export default defineNuxtConfig({
       // 正式画像は必要時だけ取得し、SW installで全packを先読みしない。
       globIgnores: ['**/node_modules/**/*', 'ranch/approved/**'],
       runtimeCaching: [
+        // メンテナンス状態は古い応答を返すと停止・復旧を取り違えるため、キャッシュしない（F10.1）。
+        // 汎用の /public/ ルールより前（先勝ち）に置く。
+        {
+          urlPattern: /\/api\/v1\/public\/maintenance-status(?=[?#]|$)/,
+          handler: 'NetworkOnly' as const,
+          method: 'GET',
+        },
         // 閲覧者ごとに応答が変わる公開コメント一覧（mine = 自分のコメントか。CMP-261218-1621）は
         // 端末の共有キャッシュに残さない。汎用の /public/ ルールより前（先勝ち）に置く。
         // NetworkFirst だと 3 秒超でキャッシュを返し、別ユーザーの mine を表示しうる。
@@ -625,6 +655,8 @@ export default defineNuxtConfig({
           'ja/inbox.json',
           'ja/schedule.json',
           'ja/return_stay_plan.json',
+          'ja/prefecture.json',
+          'ja/resume_page.json',
           'ja/payment.json',
           'ja/match.json',
           'ja/tournament.json',
@@ -742,6 +774,8 @@ export default defineNuxtConfig({
           'en/inbox.json',
           'en/schedule.json',
           'en/return_stay_plan.json',
+          'en/prefecture.json',
+          'en/resume_page.json',
           'en/payment.json',
           'en/match.json',
           'en/tournament.json',
@@ -859,6 +893,8 @@ export default defineNuxtConfig({
           'zh/inbox.json',
           'zh/schedule.json',
           'zh/return_stay_plan.json',
+          'zh/prefecture.json',
+          'zh/resume_page.json',
           'zh/payment.json',
           'zh/match.json',
           'zh/tournament.json',
@@ -976,6 +1012,8 @@ export default defineNuxtConfig({
           'ko/inbox.json',
           'ko/schedule.json',
           'ko/return_stay_plan.json',
+          'ko/prefecture.json',
+          'ko/resume_page.json',
           'ko/payment.json',
           'ko/match.json',
           'ko/tournament.json',
@@ -1093,6 +1131,8 @@ export default defineNuxtConfig({
           'es/inbox.json',
           'es/schedule.json',
           'es/return_stay_plan.json',
+          'es/prefecture.json',
+          'es/resume_page.json',
           'es/payment.json',
           'es/match.json',
           'es/tournament.json',
@@ -1210,6 +1250,8 @@ export default defineNuxtConfig({
           'de/inbox.json',
           'de/schedule.json',
           'de/return_stay_plan.json',
+          'de/prefecture.json',
+          'de/resume_page.json',
           'de/payment.json',
           'de/match.json',
           'de/tournament.json',
@@ -1344,10 +1386,17 @@ export default defineNuxtConfig({
       'app:templates'(app) {
         // 再生成のたびに Nuxt の出力を検査し、不要な macro だけを取り除く。
         const routes = app.templates.find(template => template.filename === 'routes.mjs')
-        if (!routes || wrappedRoutesTemplates.has(routes) || typeof routes.getContents !== 'function') return
-        const getContents = routes.getContents
-        routes.getContents = async (context) => removeUnusedPageMetaImports(await getContents(context))
-        wrappedRoutesTemplates.add(routes)
+        if (routes?.getContents && !wrappedTemplates.has(routes)) {
+          const getContents = routes.getContents
+          routes.getContents = async (context) => removeUnusedPageMetaImports(await getContents(context))
+          wrappedTemplates.add(routes)
+        }
+        const plugin = app.templates.find(template => template.filename === 'components.plugin.mjs')
+        if (plugin?.getContents && !wrappedTemplates.has(plugin)) {
+          const getContents = plugin.getContents
+          plugin.getContents = async (context) => inlinePrimeVueLoaders(await getContents(context), context.app.components)
+          wrappedTemplates.add(plugin)
+        }
       },
       'vite:extendConfig'(config, { isServer }) {
         if (!isServer) return
@@ -1392,5 +1441,8 @@ export default defineNuxtConfig({
   // 開発・本番を区別せず参照するため、影響範囲が広い）。
   $production: {
     sourcemap: { server: false, client: false },
+    // Nitro が多数の SSR チャンクを同時に読むと、各チャンクの依存解決でも
+    // ファイルが開かれる。Rollup の読み書き並列数を既定の 1000 から絞り、EMFILE を防ぐ。
+    nitro: { rollupConfig: { maxParallelFileOps: 32 } },
   },
 })

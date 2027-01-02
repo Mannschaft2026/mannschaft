@@ -1,0 +1,148 @@
+# TODO の入口と操作の台帳（CMP-261230-1248）。番人 TodoEntryPointAuthorizationGuardTest が、コードから求めた値と突き合わせる。
+# 列（タブ区切り）: 入口（Controller#メソッド）／窓口へ渡す操作（TodoAction。窓口を通らない入口は -）／理由（- のとき必須）
+# PROJECT. の付くものは、プロジェクト・マイルストーンの操作（ProjectAction。ProjectAccessGuard へ渡す。CMP-261230-1946）。
+# 誰が○かは docs/security/project_access_policy_design.md §2。プロジェクトの処理を呼ぶ入口に - は使えない（番人が不合格にする）。
+# 操作ごとに誰が○かは docs/security/todo_access_policy_design.md §2.1。入口を足したら、まず操作の名前を決めて TodoAccessGuard に渡す。
+# 対象は todo.controller の入口。他機能の入口（行動メモ・告知・クイックメモなど）は番人の FEATURE_EXEMPT・REFERENCE_CHECKED_BY が見る。
+# TODO の親・プロジェクト・マイルストーンの指定は、操作とは別に TodoAccessGuard#requireParent / requireParentFor / requireProject で照合する。
+MilestoneGateController#changePersonalCompletionMode	PROJECT.CONFIGURE_GATE	
+MilestoneGateController#changeTeamCompletionMode	PROJECT.CONFIGURE_GATE	
+MilestoneGateController#forceUnlockPersonalMilestone	PROJECT.FORCE_UNLOCK	
+MilestoneGateController#forceUnlockTeamMilestone	PROJECT.FORCE_UNLOCK	
+MilestoneGateController#getPersonalGatesSummary	PROJECT.VIEW	
+MilestoneGateController#getTeamGatesSummary	PROJECT.VIEW	
+MilestoneGateController#initializePersonalGate	PROJECT.CONFIGURE_GATE	
+MilestoneGateController#initializeTeamGate	PROJECT.CONFIGURE_GATE	
+MilestoneGateController#reorderPersonalMilestoneTodos	PROJECT.CONFIGURE_GATE	
+MilestoneGateController#reorderTeamMilestoneTodos	PROJECT.CONFIGURE_GATE	
+MyOrgProjectController#listMyOrgProjects	PROJECT.VIEW	
+MyTeamProjectController#listMyTeamProjects	PROJECT.VIEW	
+OrgProjectController#completeMilestone	PROJECT.COMPLETE_MILESTONE	
+OrgProjectController#completeProject	PROJECT.EDIT	
+OrgProjectController#createMilestone	PROJECT.EDIT_MILESTONE	
+OrgProjectController#createProject	PROJECT.CREATE	
+OrgProjectController#deleteMilestone	PROJECT.EDIT_MILESTONE	
+OrgProjectController#deleteProject	PROJECT.EDIT	
+OrgProjectController#getProject	PROJECT.VIEW	
+OrgProjectController#listMilestones	PROJECT.VIEW	
+OrgProjectController#listProjectTodos	PROJECT.VIEW,VIEW	
+OrgProjectController#listProjects	PROJECT.VIEW	
+OrgProjectController#reopenProject	PROJECT.EDIT	
+OrgProjectController#updateMilestone	PROJECT.EDIT_MILESTONE	
+OrgProjectController#updateProject	PROJECT.EDIT	
+OrgTodoController#addAssignee	ASSIGN	
+OrgTodoController#addComment	PROGRESS	
+OrgTodoController#addSharedMemo	PROGRESS	
+OrgTodoController#bulkChangeStatus	PROGRESS	
+OrgTodoController#changeStatus	PROGRESS	
+OrgTodoController#createTodo	CREATE	
+OrgTodoController#deleteComment	PROGRESS	
+OrgTodoController#deletePersonalMemo	VIEW	
+OrgTodoController#deleteSharedMemo	PROGRESS	
+OrgTodoController#deleteTodo	DELETE	
+OrgTodoController#getChildTodos	VIEW	
+OrgTodoController#getGanttTodos	VIEW	
+OrgTodoController#getPersonalMemo	VIEW	
+OrgTodoController#getTodo	VIEW	
+OrgTodoController#linkSchedule	EDIT	
+OrgTodoController#listComments	VIEW	
+OrgTodoController#listSharedMemos	VIEW	
+OrgTodoController#listTodos	VIEW	
+OrgTodoController#patchTodo	EDIT	
+OrgTodoController#removeAssignee	ASSIGN	
+OrgTodoController#restoreTodo	RESTORE	
+OrgTodoController#setProgressMode	EDIT	
+OrgTodoController#setProgressRate	PROGRESS	
+OrgTodoController#unlinkSchedule	EDIT	
+OrgTodoController#updateComment	PROGRESS	
+OrgTodoController#updateSharedMemo	PROGRESS	
+OrgTodoController#updateTodo	EDIT	
+OrgTodoController#upsertPersonalMemo	VIEW	
+OrgTodoHandoffController#handoff	ASSIGN	
+OrgTodoHandoffController#listHistory	VIEW	
+OrgTodoStatusLabelController#create	-	状態ラベルの定義の権限（TODO への操作ではない）
+OrgTodoStatusLabelController#delete	-	状態ラベルの定義の権限（TODO への操作ではない）
+OrgTodoStatusLabelController#list	-	状態ラベルの定義の権限（TODO への操作ではない）
+OrgTodoStatusLabelController#update	-	状態ラベルの定義の権限（TODO への操作ではない）
+PersonalTodoController#changeStatus	PROGRESS	
+PersonalTodoController#createPersonalTodo	CREATE	
+PersonalTodoController#deletePersonalMemo	VIEW	
+PersonalTodoController#deletePersonalTodo	DELETE	
+PersonalTodoController#getChildTodos	VIEW	
+PersonalTodoController#getGanttTodos	-	操作者本人の個人スコープだけを読む（持ち主＝本人で確定）
+PersonalTodoController#getMyCalendarTodos	VIEW	
+PersonalTodoController#getMyTodos	VIEW	
+PersonalTodoController#getPersonalMemo	VIEW	
+PersonalTodoController#getPersonalTodo	VIEW	
+PersonalTodoController#linkSchedule	EDIT	
+PersonalTodoController#patchTodo	EDIT	
+PersonalTodoController#restorePersonalTodo	RESTORE	
+PersonalTodoController#setProgressMode	EDIT	
+PersonalTodoController#setProgressRate	PROGRESS	
+PersonalTodoController#toggleTodo	PROGRESS	
+PersonalTodoController#unlinkSchedule	EDIT	
+PersonalTodoController#updatePersonalTodo	EDIT	
+PersonalTodoController#upsertPersonalMemo	VIEW	
+TeamProjectController#completeMilestone	PROJECT.COMPLETE_MILESTONE	
+TeamProjectController#completeProject	PROJECT.EDIT	
+TeamProjectController#createMilestone	PROJECT.EDIT_MILESTONE	
+TeamProjectController#createProject	PROJECT.CREATE	
+TeamProjectController#deleteMilestone	PROJECT.EDIT_MILESTONE	
+TeamProjectController#deleteProject	PROJECT.EDIT	
+TeamProjectController#getProject	PROJECT.VIEW	
+TeamProjectController#listMilestones	PROJECT.VIEW	
+TeamProjectController#listProjectTodos	PROJECT.VIEW,VIEW	
+TeamProjectController#listProjects	PROJECT.VIEW	
+TeamProjectController#reopenProject	PROJECT.EDIT	
+TeamProjectController#updateMilestone	PROJECT.EDIT_MILESTONE	
+TeamProjectController#updateProject	PROJECT.EDIT	
+TeamTodoController#addAssignee	ASSIGN	
+TeamTodoController#addComment	PROGRESS	
+TeamTodoController#addSharedMemo	PROGRESS	
+TeamTodoController#bulkChangeStatus	PROGRESS	
+TeamTodoController#changeStatus	PROGRESS	
+TeamTodoController#createTodo	CREATE	
+TeamTodoController#deleteComment	PROGRESS	
+TeamTodoController#deletePersonalMemo	VIEW	
+TeamTodoController#deleteSharedMemo	PROGRESS	
+TeamTodoController#deleteTodo	DELETE	
+TeamTodoController#getChildTodos	VIEW	
+TeamTodoController#getGanttTodos	VIEW	
+TeamTodoController#getPersonalMemo	VIEW	
+TeamTodoController#getTodo	VIEW	
+TeamTodoController#linkSchedule	EDIT	
+TeamTodoController#listComments	VIEW	
+TeamTodoController#listSharedMemos	VIEW	
+TeamTodoController#listTodos	VIEW	
+TeamTodoController#removeAssignee	ASSIGN	
+TeamTodoController#restoreTodo	RESTORE	
+TeamTodoController#setProgressMode	EDIT	
+TeamTodoController#setProgressRate	PROGRESS	
+TeamTodoController#unlinkSchedule	EDIT	
+TeamTodoController#updateComment	PROGRESS	
+TeamTodoController#updateSharedMemo	PROGRESS	
+TeamTodoController#updateTodo	EDIT	
+TeamTodoController#upsertPersonalMemo	VIEW	
+TeamTodoHandoffController#handoff	ASSIGN	
+TeamTodoHandoffController#listHistory	VIEW	
+TeamTodoStatusLabelController#create	-	状態ラベルの定義の権限（TODO への操作ではない）
+TeamTodoStatusLabelController#delete	-	状態ラベルの定義の権限（TODO への操作ではない）
+TeamTodoStatusLabelController#list	-	状態ラベルの定義の権限（TODO への操作ではない）
+TeamTodoStatusLabelController#update	-	状態ラベルの定義の権限（TODO への操作ではない）
+UserProjectController#completeMilestone	PROJECT.COMPLETE_MILESTONE	
+UserProjectController#completeProject	PROJECT.EDIT	
+UserProjectController#createMilestone	PROJECT.EDIT_MILESTONE	
+UserProjectController#createProject	PROJECT.CREATE	
+UserProjectController#deleteMilestone	PROJECT.EDIT_MILESTONE	
+UserProjectController#deleteProject	PROJECT.EDIT	
+UserProjectController#getProject	PROJECT.VIEW	
+UserProjectController#listMilestones	PROJECT.VIEW	
+UserProjectController#listProjectTodos	PROJECT.VIEW,VIEW	
+UserProjectController#listProjects	PROJECT.VIEW	
+UserProjectController#reopenProject	PROJECT.EDIT	
+UserProjectController#updateMilestone	PROJECT.EDIT_MILESTONE	
+UserProjectController#updateProject	PROJECT.EDIT	
+UserTodoStatusLabelController#create	-	状態ラベルの定義の権限（TODO への操作ではない）
+UserTodoStatusLabelController#delete	-	状態ラベルの定義の権限（TODO への操作ではない）
+UserTodoStatusLabelController#list	-	状態ラベルの定義の権限（TODO への操作ではない）
+UserTodoStatusLabelController#update	-	状態ラベルの定義の権限（TODO への操作ではない）

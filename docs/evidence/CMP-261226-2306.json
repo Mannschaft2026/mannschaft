@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-2306",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 6752,
+    "sha": "8d81cba776209b838a8ab5357045abd11debf03d",
+    "note": "番人の本体と、同じ書き方が残っていたテストの修正は PR #6476（head 90f486227745383f33cf5c73ca7828c20e17724c）でマージ済み。本 PR は検分の指摘を受け、番人そのものを確かめるテストを足した"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "MembershipTestHelper.insertMembership が、同じ (user, scope, joined_at) の 2 行目を例外で止める。何が重なったかをメッセージで示す",
+      "tests": [
+        {
+          "name": "MembershipTestHelperDuplicateJoinedAtIT 同じ人と同じスコープと同じjoined_atの2行目は止まる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/support/test/MembershipTestHelperDuplicateJoinedAtIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "止めてはならない形は通る: joined_at が違う再加入、人かスコープが違う行、user_id が NULL の行（本番の一意索引と同じ扱い）",
+      "tests": [
+        {
+          "name": "MembershipTestHelperDuplicateJoinedAtIT joined_atが違えば再加入の2行目を作れる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/support/test/MembershipTestHelperDuplicateJoinedAtIT.java"
+        },
+        {
+          "name": "MembershipTestHelperDuplicateJoinedAtIT 人かスコープが違えば同じjoined_atでも作れる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/support/test/MembershipTestHelperDuplicateJoinedAtIT.java"
+        },
+        {
+          "name": "MembershipTestHelperDuplicateJoinedAtIT user_idがNULLの行は照合しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/support/test/MembershipTestHelperDuplicateJoinedAtIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "同じ人・スコープの在籍を同じ秒に 2 行作るテストが無い（PR #6476 で、残っていた再加入のテストの 2 行目を直した。ヘルパーを通らない経路は CMP-261229-1233 で扱う）",
+      "tests": [
+        {
+          "name": "SafetyCheckLifecycleContractIT（先の在籍の joined_at を過去へずらし、joined_at < left_at を表明する）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/safetycheck/SafetyCheckLifecycleContractIT.java"
+        },
+        {
+          "name": "TeamVisibilityTransitionIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/TeamVisibilityTransitionIT.java"
+        },
+        {
+          "name": "PermissionGroupAdminOnlyMutationContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/team/affiliation/PermissionGroupAdminOnlyMutationContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52443995280
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-2306/review.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストコードとテスト用ヘルパーだけの変更で、画面・API の挙動を変えない"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "テストコードだけの変更で、導線を変えない"
+    }
+  },
+  "regressions": []
+}

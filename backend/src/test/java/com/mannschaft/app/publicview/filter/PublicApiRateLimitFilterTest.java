@@ -1094,6 +1094,31 @@ class PublicApiRateLimitFilterTest {
     }
 
     // ────────────────────────────────────────────────────────────
+    // CMP-261216-1827: 公開大会ページの新 3 経路（部門・参加チーム = TOURNAMENT_LIST、節 = TOURNAMENT_AGGREGATE）
+    // ────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("AC-15: 公開部門一覧 GET .../tournaments/{id}/divisions は TOURNAMENT_LIST zone")
+    void ac15_publicDivisions_isTournamentListZone() throws Exception {
+        assertRateLimited("/api/v1/public/organizations/77/tournaments/500/divisions",
+                "198.51.100.227", "public-api:TOURNAMENT_LIST", 60);
+    }
+
+    @Test
+    @DisplayName("AC-15: 公開参加チーム一覧 GET .../divisions/{id}/participants は TOURNAMENT_LIST zone")
+    void ac15_publicParticipants_isTournamentListZone() throws Exception {
+        assertRateLimited("/api/v1/public/organizations/77/tournaments/500/divisions/9/participants",
+                "198.51.100.228", "public-api:TOURNAMENT_LIST", 60);
+    }
+
+    @Test
+    @DisplayName("AC-15: 公開節一覧 GET .../divisions/{id}/matchdays は未ログイン 20 回で 429（TOURNAMENT_AGGREGATE zone）")
+    void ac15_publicMatchdays_isTournamentAggregateZone() throws Exception {
+        assertAggregate20PerMinute(
+                "/api/v1/public/organizations/77/tournaments/500/divisions/9/matchdays", "198.51.100.229");
+    }
+
+    // ────────────────────────────────────────────────────────────
     // 公開網漏れ是正: 低リスク静的・準静的系（MISC_LOW・未認証 30/min）
     // ────────────────────────────────────────────────────────────
 
@@ -1243,8 +1268,8 @@ class PublicApiRateLimitFilterTest {
     @CsvSource({
             "/api/v1/line/webhook/3f9a0c1d2e4b5a69788796a5b4c3d2e13f9a0c1d2e4b5a69788796a5b4c3d2e1, /api/v1/line/webhook/*",
             "/api/v1/line/webhook/af9a0c1d2e4b5a69788796a5b4c3d2e13f9a0c1d2e4b5a69788796a5b4c3d2e1, /api/v1/line/webhook/*",
-            "/incoming/7c1e5d2a-0b34-4f6e-9a7d-112233445566, /incoming/*",
-            "/incoming/ac1e5d2a-0b34-4f6e-9a7d-112233445566, /incoming/*"
+            "/api/v1/webhooks/incoming/7c1e5d2a-0b34-4f6e-9a7d-112233445566, /api/v1/webhooks/incoming/*",
+            "/api/v1/webhooks/incoming/ac1e5d2a-0b34-4f6e-9a7d-112233445566, /api/v1/webhooks/incoming/*"
     })
     @DisplayName("CMP-261224-1347: Webhook のパスの合言葉は、通過・超過どちらのメトリクスのタグにも残らない")
     void webhookSecret_isMaskedInMetricTags(String path, String expectedTag) throws Exception {

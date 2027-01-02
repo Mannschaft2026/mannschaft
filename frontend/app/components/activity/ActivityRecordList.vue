@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { ActivityRecordResponse } from '~/types/activity'
 
 const props = defineProps<{
@@ -6,7 +7,7 @@ const props = defineProps<{
   scopeId: string
   isMember: boolean
 }>()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { getActivities } = useActivityApi()
 const { resolveScopeId } = useActivityScopeId()
 const { handleApiError } = useErrorHandler()
@@ -119,7 +120,7 @@ onBeforeUnmount(() => {
               >{{ act.title }}</NuxtLink
             >
           </div>
-          <span class="text-sm text-surface-500">{{ act.activityDate }}</span>
+          <span class="text-sm text-surface-500">{{ formatNumericLocalDate(act.activityDate, locale) }}</span>
         </div>
         <p
           v-if="!act.metadataOnly && act.description"

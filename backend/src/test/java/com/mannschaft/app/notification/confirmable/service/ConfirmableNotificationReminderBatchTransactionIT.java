@@ -489,7 +489,7 @@ class ConfirmableNotificationReminderBatchTransactionIT extends AbstractMySqlInt
 
     private ConfirmableNotificationReminderRunner.SenderAlertContext senderAlertContext() {
         return new ConfirmableNotificationReminderRunner.SenderAlertContext(
-                senderId, notificationId, "AC sender alert", 0, 80,
+                senderId, notificationId, "AC sender alert", "EMERGENCY_CLOSURE", 0, 80,
                 com.mannschaft.app.notification.NotificationScopeType.ORGANIZATION, 1L, null);
     }
 

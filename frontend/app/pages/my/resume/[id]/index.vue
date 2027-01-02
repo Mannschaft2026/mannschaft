@@ -283,13 +283,18 @@ async function handleExport(type: DocumentType, format: OutputFormat) {
   }
 }
 
+// 出力ボタンの文言（例: 「PDF ダウンロード（履歴書）」）
+function labelWithType(action: 'previewPdf' | 'downloadPdf' | 'downloadExcel', type: 'rirekisho' | 'shokumukeirekisho') {
+  return t('resumePage.label_with_type', { label: t(`common.resume.${action}`), type: t(`common.resume.${type}`) })
+}
+
 // スキルレベル選択肢
-const skillLevelOptions = [
+const skillLevelOptions = computed(() => [
   { label: t('common.resume.skillLevels.BEGINNER'), value: 'BEGINNER' },
   { label: t('common.resume.skillLevels.INTERMEDIATE'), value: 'INTERMEDIATE' },
   { label: t('common.resume.skillLevels.ADVANCED'), value: 'ADVANCED' },
   { label: t('common.resume.skillLevels.EXPERT'), value: 'EXPERT' },
-]
+])
 
 onMounted(fetchResume)
 
@@ -360,7 +365,7 @@ onBeforeUnmount(() => {
         <div class="flex flex-wrap gap-2">
           <NuxtLink :to="`/my/resume/${resumeId}/preview?type=rirekisho&format=pdf`">
             <Button
-              :label="t('common.resume.previewPdf') + '（' + t('common.resume.rirekisho') + '）'"
+              :label="labelWithType('previewPdf', 'rirekisho')"
               icon="pi pi-eye"
               severity="secondary"
               size="small"
@@ -368,21 +373,21 @@ onBeforeUnmount(() => {
           </NuxtLink>
           <NuxtLink :to="`/my/resume/${resumeId}/preview?type=shokumukeirekisho&format=pdf`">
             <Button
-              :label="t('common.resume.previewPdf') + '（' + t('common.resume.shokumukeirekisho') + '）'"
+              :label="labelWithType('previewPdf', 'shokumukeirekisho')"
               icon="pi pi-eye"
               severity="secondary"
               size="small"
             />
           </NuxtLink>
           <Button
-            :label="t('common.resume.downloadPdf') + '（' + t('common.resume.rirekisho') + '）'"
+            :label="labelWithType('downloadPdf', 'rirekisho')"
             icon="pi pi-file-pdf"
             size="small"
             :loading="exportLoading"
             @click="handleExport('rirekisho', 'pdf')"
           />
           <Button
-            :label="t('common.resume.downloadPdf') + '（' + t('common.resume.shokumukeirekisho') + '）'"
+            :label="labelWithType('downloadPdf', 'shokumukeirekisho')"
             icon="pi pi-file-pdf"
             size="small"
             severity="secondary"
@@ -390,7 +395,7 @@ onBeforeUnmount(() => {
             @click="handleExport('shokumukeirekisho', 'pdf')"
           />
           <Button
-            :label="t('common.resume.downloadExcel') + '（' + t('common.resume.rirekisho') + '）'"
+            :label="labelWithType('downloadExcel', 'rirekisho')"
             icon="pi pi-file-excel"
             size="small"
             severity="secondary"
@@ -398,7 +403,7 @@ onBeforeUnmount(() => {
             @click="handleExport('rirekisho', 'excel')"
           />
           <Button
-            :label="t('common.resume.downloadExcel') + '（' + t('common.resume.shokumukeirekisho') + '）'"
+            :label="labelWithType('downloadExcel', 'shokumukeirekisho')"
             icon="pi pi-file-excel"
             size="small"
             severity="secondary"
@@ -435,7 +440,7 @@ onBeforeUnmount(() => {
       <!-- プロフィール情報（読取専用） -->
       <SectionCard>
         <h2 class="mb-2 text-lg font-semibold">
-          {{ t('common.resume.profileNote').split('は')[0] }}
+          {{ t('resumePage.profile_title') }}
         </h2>
         <p class="mb-3 text-sm text-surface-500">
           <i class="pi pi-info-circle mr-1" />
@@ -459,7 +464,7 @@ onBeforeUnmount(() => {
             <img
               v-if="form.photoUrl"
               :src="form.photoUrl"
-              alt="証明写真"
+              :alt="t('common.resume.photoUpload')"
               class="h-full w-full object-cover"
             >
             <i v-else class="pi pi-image text-3xl text-surface-300" />
@@ -554,7 +559,7 @@ onBeforeUnmount(() => {
 
       <!-- 学歴 -->
       <SectionCard>
-        <div class="mb-4 flex items-center justify-between">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-semibold">{{ t('common.resume.educations') }}</h2>
           <Button
             :label="t('common.resume.addRow')"
@@ -574,7 +579,7 @@ onBeforeUnmount(() => {
           >
             <div class="space-y-2">
               <!-- 上行: 年・月 + 操作ボタン -->
-              <div class="flex items-end gap-2">
+              <div class="flex flex-wrap items-end gap-2">
                 <div class="flex-shrink-0">
                   <label class="mb-1 block text-xs">{{ t('common.resume.entryYear') }}</label>
                   <InputNumber v-model="edu.entryYear" :min="1900" :max="2099" :use-grouping="false" class="w-24" inputClass="w-full" />
@@ -622,7 +627,7 @@ onBeforeUnmount(() => {
 
       <!-- 職歴 -->
       <SectionCard>
-        <div class="mb-4 flex items-center justify-between">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-semibold">{{ t('common.resume.careers') }}</h2>
           <Button
             :label="t('common.resume.addRow')"
@@ -754,7 +759,7 @@ onBeforeUnmount(() => {
 
       <!-- 免許・資格 -->
       <SectionCard>
-        <div class="mb-4 flex items-center justify-between">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-semibold">{{ t('common.resume.qualifications') }}</h2>
           <Button
             :label="t('common.resume.addRow')"
@@ -773,7 +778,7 @@ onBeforeUnmount(() => {
             class="space-y-2 rounded-lg border border-surface-200 p-3 dark:border-surface-600"
           >
             <!-- 上行: 取得年月 + 操作ボタン -->
-            <div class="flex items-end gap-2">
+            <div class="flex flex-wrap items-end gap-2">
               <div class="flex-shrink-0">
                 <label class="mb-1 block text-xs">{{ t('common.resume.acquiredYear') }}</label>
                 <InputNumber v-model="qual.acquiredYear" :min="1900" :max="2099" :use-grouping="false" class="w-24" inputClass="w-full" />
@@ -858,7 +863,7 @@ onBeforeUnmount(() => {
 
       <!-- スキル（職務経歴書用・任意） -->
       <SectionCard>
-        <div class="mb-4 flex items-center justify-between">
+        <div class="mb-4 flex flex-wrap items-center justify-between gap-2">
           <h2 class="text-lg font-semibold">{{ t('common.resume.skills') }}</h2>
           <Button
             :label="t('common.resume.addRow')"
@@ -913,27 +918,27 @@ onBeforeUnmount(() => {
       <SectionCard>
         <div class="flex flex-wrap gap-2">
           <Button
-            :label="t('common.resume.downloadPdf') + '（' + t('common.resume.rirekisho') + '）'"
+            :label="labelWithType('downloadPdf', 'rirekisho')"
             icon="pi pi-file-pdf"
             :loading="exportLoading"
             @click="handleExport('rirekisho', 'pdf')"
           />
           <Button
-            :label="t('common.resume.downloadPdf') + '（' + t('common.resume.shokumukeirekisho') + '）'"
+            :label="labelWithType('downloadPdf', 'shokumukeirekisho')"
             icon="pi pi-file-pdf"
             severity="secondary"
             :loading="exportLoading"
             @click="handleExport('shokumukeirekisho', 'pdf')"
           />
           <Button
-            :label="t('common.resume.downloadExcel') + '（' + t('common.resume.rirekisho') + '）'"
+            :label="labelWithType('downloadExcel', 'rirekisho')"
             icon="pi pi-file-excel"
             severity="secondary"
             :loading="exportLoading"
             @click="handleExport('rirekisho', 'excel')"
           />
           <Button
-            :label="t('common.resume.downloadExcel') + '（' + t('common.resume.shokumukeirekisho') + '）'"
+            :label="labelWithType('downloadExcel', 'shokumukeirekisho')"
             icon="pi pi-file-excel"
             severity="secondary"
             :loading="exportLoading"

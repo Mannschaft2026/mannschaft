@@ -1,7 +1,24 @@
 import type { components } from '~/types/generated'
 
 export type TournamentFormat = 'LEAGUE' | 'KNOCKOUT' | 'GROUP_KNOCKOUT'
-export type TournamentStatus = 'DRAFT' | 'OPEN' | 'IN_PROGRESS' | 'COMPLETED' | 'ARCHIVED'
+/** 大会の状態（BE `TournamentStatus` と同じ 6 値・同じ順。CANCELLED は CMP-261216-1827 で追加）。 */
+export const TOURNAMENT_STATUSES = ['DRAFT', 'OPEN', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED', 'ARCHIVED'] as const
+export type TournamentStatus = (typeof TOURNAMENT_STATUSES)[number]
+
+// ===== 公開ページ用（未ログインの閲覧。公開専用 DTO `tournament.dto.publicview` の生成型）CMP-261216-1827 =====
+
+type Schemas = components['schemas']
+export type PublicTournament = Schemas['PublicTournamentResponse']
+export type PublicTournamentPage = Schemas['PagedResponsePublicTournamentResponse']
+export type PublicDivision = Schemas['PublicDivisionResponse']
+export type PublicTeamRef = Schemas['PublicTeamRef']
+export type PublicParticipant = Schemas['PublicParticipantResponse']
+export type PublicMatchday = Schemas['PublicMatchdayResponse']
+export type PublicFixture = Schemas['PublicFixtureResponse']
+export type PublicStanding = Schemas['PublicStandingResponse']
+export type PublicMatrix = Schemas['PublicMatrixResponse']
+export type PublicMatrixCell = Schemas['PublicMatrixCell']
+export type PublicRanking = Schemas['PublicRankingResponse']
 
 /**
  * 大会の競技種別（F08.10 多競技対応・🟡-1b）。
@@ -140,11 +157,18 @@ export interface TournamentParticipant {
   teamName: string | null
 }
 
+/**
+ * 節（BE `MatchdayResponse`）。節の番号は `matchdayNumber`、日付は `scheduledDate`（生成型 `components['schemas']['MatchdayResponse']` に合わせる。
+ * 以前の手書き型は `roundNumber`・`matchDate` と書いていて BE が返さず、対戦表の節見出しが「第節」になっていた。CMP-261216-1827）。
+ */
 export interface TournamentMatchday {
   id: number
   divisionId: number
-  roundNumber: number
-  matchDate: string | null
+  matchdayNumber: number
+  /** 節の名前（BE で必須。自動生成ではリーグ「第1節」・トーナメント「1回戦」「準決勝」「決勝」。日本語で保存される）。 */
+  name: string
+  scheduledDate: string | null
+  status: string
   matches: TournamentMatch[]
 }
 

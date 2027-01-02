@@ -140,3 +140,85 @@ describe('CMP-261127-0607 下書き回覧の配布開始', () => {
     await options.accept(); expect(api.success).toHaveBeenCalledWith(dictionary.success)
   })
 })
+
+describe('CMP-261227-0758 作成途中で残った下書きを見せる', () => {
+  it.each([
+    ['COMPLETED', undefined],
+    ['DRAFT', 'DRAFT'],
+    [undefined, undefined],
+  ] as const)('絞り込み %s からは %s で取り直す', async (current, expected) => {
+    const wrapper = await setup()
+    wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', current)
+    await flushPromises()
+    api.list.mockClear()
+    await (wrapper.vm as unknown as { showDrafts: () => Promise<void> | void }).showDrafts()
+    await flushPromises()
+    expect(api.list).toHaveBeenCalledExactlyOnceWith('team', 'scope-slug', { status: expected })
+  })
+})
+
+describe('CMP-261227-0758 一覧の取得が重なったときは、最後の取得だけを反映する', () => {
+  function deferred() {
+    let resolve!: (value: { data: CirculationDocumentListItem[] }) => void
+    let reject!: (reason: unknown) => void
+    const promise = new Promise<{ data: CirculationDocumentListItem[] }>((res, rej) => { resolve = res; reject = rej })
+    return { promise, resolve, reject }
+  }
+  /** 絞り込みの取得を保留にしたまま showDrafts で下書きの見える取り直しを始める。 */
+  async function overlap() {
+    const wrapper = await setup()
+    const older = deferred()
+    const newer = deferred()
+    api.list.mockReturnValueOnce(older.promise).mockReturnValueOnce(newer.promise)
+    wrapper.findComponent({ name: 'Select' }).vm.$emit('update:modelValue', 'ACTIVE')
+    await flushPromises()
+    ;(wrapper.vm as unknown as { showDrafts: () => void }).showDrafts()
+    await flushPromises()
+    expect(api.list).toHaveBeenCalledTimes(3)
+    return { wrapper, older, newer }
+  }
+  const draftShown = (wrapper: Wrapper) => wrapper.find('[data-testid="circulation-item-1"]').exists()
+
+  it.each(['成功', '失敗'])('古い取得の%sが後から届いても、下書きのある一覧を保つ', async (result) => {
+    const { wrapper, older, newer } = await overlap()
+    newer.resolve({ data: [item(1, 'DRAFT')] })
+    await flushPromises()
+    if (result === '成功') older.resolve({ data: [item(2, 'ACTIVE')] })
+    else older.reject(new Error('x'))
+    await flushPromises()
+    expect(draftShown(wrapper)).toBe(true)
+    expect(wrapper.find('[data-testid="circulation-item-2"]').exists()).toBe(false)
+    expect(wrapper.text()).not.toContain('common.scopeShell.load_error_title')
+    expect(wrapper.find('[data-testid="circulation-activate-1"]').exists()).toBe(true)
+  })
+
+  it.each(['成功', '失敗'])('古い取得の%sが先に届いても、最新の取得を待っている表示を崩さない', async (result) => {
+    const { wrapper, older, newer } = await overlap()
+    if (result === '成功') older.resolve({ data: [item(2, 'ACTIVE')] })
+    else older.reject(new Error('x'))
+    await flushPromises()
+    expect(wrapper.findComponent({ name: 'LoadingBounce' }).exists()).toBe(true)
+    newer.resolve({ data: [item(1, 'DRAFT')] })
+    await flushPromises()
+    expect(draftShown(wrapper)).toBe(true)
+    expect(wrapper.findComponent({ name: 'LoadingBounce' }).exists()).toBe(false)
+  })
+})
+
+describe('CMP-261227-0758 F2: 配布開始の確認に添付の件数を出す', () => {
+  async function message(attachmentCount: number | null | undefined) {
+    api.list.mockResolvedValue({ data: [{ ...item(1, 'DRAFT'), attachmentCount }] })
+    const wrapper = await setup()
+    return (await open(wrapper)).message
+  }
+  const base = '「Draft title」の配布を開始しますか？'
+
+  it('件数があれば出し、0件なら添付なしと出す', async () => {
+    expect(await message(2)).toBe(`${base}（添付ファイル2件）`)
+    expect(await message(0)).toBe(`${base}（添付ファイルなし）`)
+  })
+
+  it.each([null, undefined])('件数が%sなら件数の文を出さない', async (count) => {
+    expect(await message(count)).toBe(base)
+  })
+})

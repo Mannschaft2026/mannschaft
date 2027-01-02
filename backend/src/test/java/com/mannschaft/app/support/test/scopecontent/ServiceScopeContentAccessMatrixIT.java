@@ -48,7 +48,7 @@ class ServiceScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatrix
     /** 別チームのサービス記録・テンプレート（URL のチームで引いても不在と同一応答であることの検証用）。 */
     private Long otherTeamRecordId;
     private Long otherTeamTemplateId;
-    /** 機能設定の行（getSettings が行を作らず読むだけで済むよう、試験データとして用意する）。 */
+    /** 機能設定の行（保存済みの行を読む経路を検証する。行が無いときは getSettings が保存せず初期値を返す）。 */
     private Long settingsId;
 
     @Override

@@ -197,7 +197,7 @@ onMounted(fetchResumes)
         <div>
           <label class="mb-1 block text-sm font-medium">
             {{ t('common.resume.versionTitle') }}
-            <span class="ml-1 text-xs text-surface-400">（{{ t('common.resume.profileNote').slice(0, 10) }}…省略可）</span>
+            <span class="ml-1 text-xs text-surface-400">{{ t('resumePage.optional') }}</span>
           </label>
           <InputText
             v-model="newTitle"

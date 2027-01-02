@@ -1,0 +1,152 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261227-0023",
+  "scope": "app",
+  "implementation": {
+    "pr": 7040,
+    "sha": "9ea29d9da524380a1a0e3e3ce5beaa2ae501f669"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "months=1 は 200 で、月別件数が1件",
+      "tests": [
+        {
+          "name": "AC-1: months=1 は200で月別集計が1件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordScopeContractIT.java"
+        },
+        {
+          "name": "実機: 立場9つ×months 10通り",
+          "evidence": "docs/evidence/CMP-261227-0023/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "months=24 は 200 で、月別件数が24件",
+      "tests": [
+        {
+          "name": "AC-2: months=24 は200で月別集計が24件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordScopeContractIT.java"
+        },
+        {
+          "name": "実機: 立場9つ×months 10通り",
+          "evidence": "docs/evidence/CMP-261227-0023/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "months が 0・-1・25 なら 400 COMMON_001 で、field は months",
+      "tests": [
+        {
+          "name": "AC-3: 範囲外の months は400（COMMON_001・field=months）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordScopeContractIT.java"
+        },
+        {
+          "name": "実機: 立場9つ×months 10通り",
+          "evidence": "docs/evidence/CMP-261227-0023/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "上限を大きく超える値は 400（IT は 1200、int の最大値は実機で確認）",
+      "tests": [
+        {
+          "name": "AC-4: 上限を大きく超える months=1200 は400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordScopeContractIT.java"
+        },
+        {
+          "name": "実機: 立場9つ×months 10通り",
+          "evidence": "docs/evidence/CMP-261227-0023/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "months の省略と空は 200 で、既定の6件",
+      "tests": [
+        {
+          "name": "AC-5: months 省略は既定の6件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordScopeContractIT.java"
+        },
+        {
+          "name": "AC-5: months= （空）は既定の6件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordScopeContractIT.java"
+        },
+        {
+          "name": "実機: 立場9つ×months 10通り",
+          "evidence": "docs/evidence/CMP-261227-0023/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "int に変換できない months は 400",
+      "tests": [
+        {
+          "name": "AC-6: int に変換できない months は400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordScopeContractIT.java"
+        },
+        {
+          "name": "実機: 立場9つ×months 10通り",
+          "evidence": "docs/evidence/CMP-261227-0023/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "非メンバーは範囲内なら 403、範囲外なら存在しないチームと同じ 400",
+      "tests": [
+        {
+          "name": "AC-7: 非メンバーは範囲内の months=24 でも403",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordScopeContractIT.java"
+        },
+        {
+          "name": "AC-7: 非メンバーの months=25 は存在しないチームと同じ400（チームの有無が漏れない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/service/ServiceRecordScopeContractIT.java"
+        },
+        {
+          "name": "実機: 立場9つ×months 10通り",
+          "evidence": "docs/evidence/CMP-261227-0023/real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52962480752
+    },
+    {
+      "runId": 52962480725
+    },
+    {
+      "runId": 52962480755
+    },
+    {
+      "runId": 52962480743
+    },
+    {
+      "runId": 52962480717
+    },
+    {
+      "runId": 52962480721
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0023/review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0023/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0023/exploratory.md"
+    }
+  },
+  "regressions": []
+}

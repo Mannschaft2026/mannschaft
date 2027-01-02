@@ -85,8 +85,10 @@
       },
       "search": {
         "placeholder": "제목·설명으로 검색",
-        "empty": "해당하는 보관 항목이 없습니다"
-      }
+        "empty": "해당하는 보관 항목이 없습니다",
+        "total": "{count}건"
+      },
+      "bulk_archive_done": "폴더를 일괄 보관했습니다 ✓ (테마 {count}개)"
     },
     "source_type": {
       "SUBJECT": "수업",

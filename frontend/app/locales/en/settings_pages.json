@@ -20,6 +20,11 @@
       "token_reuse": "Token Reuse Detected",
       "device_changed": "Device Change Detected",
       "new_device": "Login from a New Device",
+      "webauthn_registered": "WebAuthn Credential Registered",
+      "webauthn_removed": "WebAuthn Credential Removed",
+      "reauth_succeeded": "Identity Verification Succeeded",
+      "reauth_failed": "Identity Verification Failed",
+      "same_device_reconnected": "Reconnected from the Same Device",
       "from": "From",
       "to": "To",
       "clear": "Clear"

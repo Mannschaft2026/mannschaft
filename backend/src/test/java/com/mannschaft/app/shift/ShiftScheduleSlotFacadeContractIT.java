@@ -423,6 +423,12 @@ class ShiftScheduleSlotFacadeContractIT extends AbstractMySqlIntegrationTest {
                     .setParameter("id", scheduleAId).executeUpdate();
             em.clear();
         }
+        if (ep == Ep.L6_DELETE && expect.code() == null) {
+            // 削除の許可主体には、公開を取り消した親表を用意する。
+            scheduleRepository.findById(scheduleAId).orElseThrow().startAdjusting();
+            em.flush();
+            em.clear();
+        }
         MvcResult result = perform(actor, ep, targetId(ep));
         assertResponse(result, ep, expect, ep + " × " + actor);
     }

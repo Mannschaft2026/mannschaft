@@ -45,14 +45,17 @@ public class ChatMemberBatchQueryService {
      * @param channelIds 対象チャンネル ID 群
      * @return チャンネル ID → 未読数（参加チャンネルのみ）
      */
+    @com.mannschaft.app.config.ReadFromPrimary
     @Transactional(readOnly = true)
     public Map<Long, Integer> findUnreadCountByChannelForMember(Long userId, Collection<Long> channelIds) {
         Map<Long, Integer> result = new HashMap<>();
         if (userId == null || channelIds == null || channelIds.isEmpty()) {
             return result;
         }
-        for (ChatChannelMemberEntity m : chatChannelMemberRepository.findByUserIdAndChannelIdIn(userId, channelIds)) {
-            result.putIfAbsent(m.getChannelId(), m.getUnreadCount());
+        List<ChatChannelMemberEntity> members = chatChannelMemberRepository.findByUserIdAndChannelIdIn(userId, channelIds);
+        Map<Long, Integer> unreadCounts = chatChannelMemberRepository.effectiveUnreadCounts(members);
+        for (ChatChannelMemberEntity member : members) {
+            result.putIfAbsent(member.getChannelId(), unreadCounts.getOrDefault(member.getId(), 0));
         }
         return result;
     }
@@ -168,10 +171,23 @@ public class ChatMemberBatchQueryService {
     }
 
     /**
+     * メンバー行で判定しない種別のうち、閲覧者が閲覧できないチャンネルの ID（CMP-261230-0000。
+     * {@link ChatChannelAccessGuard} へ委譲）。他ドメインを読むため自前のトランザクションを持たない。
+     *
+     * @param userId     閲覧者
+     * @param channelIds 対象チャンネル ID 群
+     * @return 表示・集計から除くチャンネルの ID
+     */
+    public Set<Long> findUnviewableNonGatedChannelIds(Long userId, Collection<Long> channelIds) {
+        return channelAccessGuard.findUnviewableNonGatedChannelIds(userId, channelIds);
+    }
+
+    /**
      * 閲覧者が参加しているチャンネルの未読数の合計（CMP-261124-0159・AC-0159-23 の件数バッジ）。
      *
      * <p>メンバー行の取得 1 本と、親チーム上限の一括判定（チャンネル取得 1 本＋門）だけを撃つ（チャンネル数・チーム数に
-     * 比例しない）。上限を越えるチーム系チャンネルの未読は数えない。それ以外は本戦役前と同じくメンバー行の未読数を合計する。</p>
+     * 比例しない）。上限を越えるチーム系チャンネルと、閲覧できないイベント・村ロビー・大会チャット（CMP-261230-0000）の
+     * 未読は数えない。それ以外は本戦役前と同じくメンバー行の未読数を合計する。</p>
      *
      * @param userId 閲覧者
      * @return 未読数の合計
@@ -181,12 +197,13 @@ public class ChatMemberBatchQueryService {
         if (memberships.isEmpty()) {
             return 0L;
         }
-        Set<Long> excluded = channelAccessGuard.findChannelIdsBeyondTeamContentCap(userId,
-                memberships.stream().map(ChatChannelMemberEntity::getChannelId).filter(java.util.Objects::nonNull)
-                        .distinct().toList());
-        return memberships.stream()
-                .filter(member -> !excluded.contains(member.getChannelId()))
-                .mapToLong(ChatChannelMemberEntity::getUnreadCount)
-                .sum();
+        List<Long> channelIds = memberships.stream().map(ChatChannelMemberEntity::getChannelId)
+                .filter(java.util.Objects::nonNull).distinct().toList();
+        Set<Long> excluded = new HashSet<>(channelAccessGuard.findChannelIdsBeyondTeamContentCap(userId, channelIds));
+        excluded.addAll(channelAccessGuard.findUnviewableNonGatedChannelIds(userId, channelIds));
+        List<ChatChannelMemberEntity> visible = memberships.stream()
+                .filter(member -> !excluded.contains(member.getChannelId())).toList();
+        return chatChannelMemberRepository.effectiveUnreadCounts(visible).values().stream()
+                .mapToLong(Integer::longValue).sum();
     }
 }

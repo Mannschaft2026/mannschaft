@@ -1,0 +1,51 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261228-1543",
+  "scope": "app",
+  "implementation": {
+    "pr": 6785,
+    "sha": "719bc5815d23e01f18fd81cb9de89c305d80d446"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "初回表示を短縮",
+      "tests": [
+        {
+          "name": "応答と空一覧表示の区間別比較",
+          "evidence": "docs/evidence/CMP-261228-1543.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "権限と表示を維持",
+      "tests": [
+        {
+          "name": "CRUDと権限別の一覧・詳細・告知表示",
+          "evidence": "docs/evidence/CMP-261228-1543.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52529642050
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-1543.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-1543.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-1543.md"
+    }
+  },
+  "regressions": []
+}

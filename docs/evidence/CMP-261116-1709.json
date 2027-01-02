@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261116-1709",
+  "scope": "app",
+  "implementation": {
+    "pr": 6606,
+    "sha": "cb0814739a4029482368c95ca4124dc047974fb2"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開済み・アーカイブ済みの枠は409で拒否され、枠・希望・割当が変わらない。",
+      "tests": [
+        {
+          "name": "公開済みとアーカイブ済みの枠は削除されない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSlotScopeContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "許可状態で枠を削除でき、対象の枠指定希望と割当にだけ論理削除が連鎖する。",
+      "tests": [
+        {
+          "name": "許可状態だけ枠を削除できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSlotScopeContractIT.java"
+        },
+        {
+          "name": "枠単体削除は対象の子だけへ連鎖する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftSoftDeletedScheduleChildAccessContractIT.java"
+        },
+        {
+          "name": "公開取消後のADJUSTINGで枠削除を伴う予算の再公開",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shiftbudget/ShiftBudgetPublicationGenerationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "認可は状態判定より先に行い、未認証401・権限不足403・越境と不在404を保つ。",
+      "tests": [
+        {
+          "name": "実認証フィルタと委任権限の比較",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftManagePermissionMatrixContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "公開予約と公開先行の競合を既存の親行ロックで扱い、親表を追加取得しない。",
+      "tests": [
+        {
+          "name": "公開予約中の枠更新と削除の競合",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftPublicationReservationIT.java"
+        },
+        {
+          "name": "親の公開先行・親行ロック順・SQL数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleSlotFacadeRaceAndQueryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "削除ボタンは管理権限と状態に応じて表示され、確定時の状態変更も検査する。",
+      "tests": [
+        {
+          "name": "状態・非同期の途中変更・409応答時の枠保持",
+          "evidence": "frontend/tests/unit/pages/shift/slot-delete.spec.ts"
+        },
+        {
+          "name": "実ブラウザの管理者・メンバー・他チーム確認",
+          "evidence": "docs/evidence/CMP-261116-1709-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "連鎖削除の途中で例外が発生した場合は枠・希望・割当をロールバックする。",
+      "tests": [
+        {
+          "name": "論理削除の途中で失敗したら三表の変更を取り消す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/shift/ShiftScheduleSlotFacadeRaceAndQueryIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52530172948
+    },
+    {
+      "runId": 52530172801
+    },
+    {
+      "runId": 52530172788
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6606"
+    },
+    "real": {
+      "evidence": "docs/evidence/CMP-261116-1709-real.md",
+      "status": "passed"
+    },
+    "exploratory": {
+      "evidence": "docs/evidence/CMP-261116-1709-real.md",
+      "status": "passed"
+    }
+  },
+  "regressions": [
+    {
+      "description": "PUBLISHEDと公開履歴あり・なしのARCHIVEDで、削除要求が409の代わりに204になる。",
+      "test": "ShiftSlotScopeContractIT#公開済みとアーカイブ済みの枠は削除されない",
+      "redEvidence": "docs/evidence/CMP-261116-1709-real.md",
+      "greenEvidence": "docs/evidence/CMP-261116-1709-real.md"
+    }
+  ]
+}

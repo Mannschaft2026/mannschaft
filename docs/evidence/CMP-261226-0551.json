@@ -1,0 +1,645 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261226-0551",
+  "scope": "app",
+  "implementation": {
+    "pr": 6559,
+    "sha": "9e235a3cfec8d646726fa2c0fdaa786e98c2aea9"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "slug の URL で一覧・作成・公開・回答の API に番号 ID が渡る。解決に失敗したらエラー表示と再試行",
+      "tests": [
+        {
+          "name": "slug ではなく番号を API に渡し、作成ボタンを出す",
+          "evidence": "frontend/tests/unit/pages/forms-admin/templates.spec.ts"
+        },
+        {
+          "name": "番号の解決に失敗したらエラーと再試行を出し、再試行で表示する",
+          "evidence": "frontend/tests/unit/pages/forms-admin/templates.spec.ts"
+        },
+        {
+          "name": "slug でなく数値 ID で一覧を取る",
+          "evidence": "frontend/tests/unit/pages/teams/forms-index.spec.ts"
+        },
+        {
+          "name": "番号の解決に失敗したらエラーと再試行を出し、フォームの API は呼ばない",
+          "evidence": "frontend/tests/unit/pages/organizations/forms-index.spec.ts"
+        },
+        {
+          "name": "%s は数値 ID のパスへ送り、解決の往復をしない",
+          "evidence": "frontend/tests/unit/composables/useFormApi-numeric-id.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "カードを初めて押した時点で項目が表示される",
+      "tests": [
+        {
+          "name": "カードを初めて押した時点で項目が表示される",
+          "evidence": "frontend/tests/unit/pages/teams/forms-index.spec.ts"
+        },
+        {
+          "name": "カードを初めて押した時点で項目が表示される",
+          "evidence": "frontend/tests/unit/pages/organizations/forms-index.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "TEXT/TEXTAREA/NUMBER/DATE/SELECT/CHECKBOX/FILE のそれぞれで入力欄がちょうど1つ",
+      "tests": [
+        {
+          "name": "%s の入力欄はちょうど1つで、ラベルと関連付く",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "選択肢を追加・削除でき、再編集で残る。空・重複・0件は保存できない",
+      "tests": [
+        {
+          "name": "追加・削除して保存でき、開き直すと残る",
+          "evidence": "frontend/tests/unit/components/form/FormTemplateEditor.spec.ts"
+        },
+        {
+          "name": "%sは保存できず、欄の下に案内が出る",
+          "evidence": "frontend/tests/unit/components/form/FormTemplateEditor.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "選択肢のない SELECT の公開は BE が400",
+      "tests": [
+        {
+          "name": "B14: 選択肢が不正な SELECT/RADIO/MULTI_SELECT があると公開は 400 FORM_023 で、DRAFT のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormTemplateContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "CHECKBOX のオン・オフを提出でき、必須でオフなら各言語の案内が出る",
+      "tests": [
+        {
+          "name": "チェックボックスはオン・オフを \"true\" / \"false\" で送る",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts"
+        },
+        {
+          "name": "必須の %s が未入力なら提出せず、項目の下に案内を出す",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts"
+        },
+        {
+          "name": "画面の根治で増えた文言（%s）の answer.checkbox_required",
+          "evidence": "frontend/tests/unit/pages/teams/forms-locale.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "FILE 付きで提出できる。アップロード失敗時は提出済みにならず、入力が残り、再試行で下書きが増えない",
+      "tests": [
+        {
+          "name": "新規の提出は 下書き作成→アップロード→PUT→submit の順",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts"
+        },
+        {
+          "name": "%s が失敗したら提出したことにせず、入力を残し、再試行で下書きを増やさない",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts"
+        },
+        {
+          "name": "13: 添付のアップロードが途中で失敗しても、入力が残り、もう一度で提出できる",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0551-forms.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "下書き保存と提出で、通知と一覧の状態が異なる",
+      "tests": [
+        {
+          "name": "下書き保存は必須を検査せず、submitImmediately=false で保存し、提出とは違う通知を出して閉じる",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts"
+        },
+        {
+          "name": "状態ごとの操作を出す",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionList.spec.ts"
+        },
+        {
+          "name": "3: 下書き保存・一覧から提出・下書きの削除・上限1回のフォーム",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0551-forms.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "下書きと差戻しを開いて再提出できる。下書きは削除できる",
+      "tests": [
+        {
+          "name": "%s を開くと回答が入り、提出は PUT のあと submit する",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts"
+        },
+        {
+          "name": "下書きの削除は確認してから行い、キャンセルなら API を呼ばない",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionList.spec.ts"
+        },
+        {
+          "name": "5: 差戻し → 直して再提出 → 承認、別の提出は却下",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0551-forms.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "下書きは上限に数えない。提出済みが上限なら新規・PUT 即時・submit とも409で値は変わらない（FORM_007）。再提出は自分自身を数えない。0は無制限",
+      "tests": [
+        {
+          "name": "B6: 提出済みが上限に達していれば3経路とも409 FORM_007で、値・状態・提出数が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionSubmitRuleContractIT.java"
+        },
+        {
+          "name": "B6: 下書きは件数に数えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionSubmitRuleContractIT.java"
+        },
+        {
+          "name": "B6（回帰ガード）: 上限0は無制限",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionSubmitRuleContractIT.java"
+        },
+        {
+          "name": "S1（回帰ガード）: 差戻しの再提出は上限を検査しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionSubmitRuleContractIT.java"
+        },
+        {
+          "name": "S6: 同時に始めた2件の作成+即時提出は、成功1件・409が1件・提出済み1件になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionConcurrentLimitFlywayIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "提出者番号・回数・作成日・更新日、テンプレート作成日が実 API の形で表示される",
+      "tests": [
+        {
+          "name": "meta / audit の値を出し、提出の DB 番号は出さない",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionList.spec.ts"
+        },
+        {
+          "name": "作成日は audit.createdAt を表示する",
+          "evidence": "frontend/tests/unit/components/form/FormTemplateList.spec.ts"
+        },
+        {
+          "name": "承認制=%s・状態=%s の操作",
+          "evidence": "frontend/tests/unit/pages/forms-admin/submissions.spec.ts"
+        },
+        {
+          "name": "B12 回帰ガード: 提出者番号・提出回数・作成日・更新日は meta と audit に入り、提出者が null の行も落ちない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionListContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "管理者が回答を見て承認・却下・差戻しできる。確定済みの行に操作が出ない",
+      "tests": [
+        {
+          "name": "%s は確認の後に呼び、成功したら一覧と詳細を取り直す",
+          "evidence": "frontend/tests/unit/pages/forms-admin/submissions.spec.ts"
+        },
+        {
+          "name": "承認制=%s・状態=%s の操作",
+          "evidence": "frontend/tests/unit/pages/forms-admin/submissions.spec.ts"
+        },
+        {
+          "name": "B9（回帰ガード）: 承認制のフォームのSUBMITTEDなら、ADMINもDEPUTY_ADMINも承認・却下・差戻しでき、値は残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionApprovalContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "目標数・上限が0のテンプレートを編集保存できる。空で解除、負値は案内",
+      "tests": [
+        {
+          "name": "0 は空欄で表示し、そのまま保存できる（0 を送る）",
+          "evidence": "frontend/tests/unit/components/form/FormTemplateEditor.spec.ts"
+        },
+        {
+          "name": "値を空にすると 0 を送る",
+          "evidence": "frontend/tests/unit/components/form/FormTemplateEditor.spec.ts"
+        },
+        {
+          "name": "%s の負の値は案内を出して保存しない",
+          "evidence": "frontend/tests/unit/components/form/FormTemplateEditor.spec.ts"
+        },
+        {
+          "name": "B16 回帰ガード: 上限・目標数の 0 は作成・更新とも通り、更新では元の値を 0 に戻せる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormTemplateContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "締切と説明を編集で消せる",
+      "tests": [
+        {
+          "name": "締切を消すと clearDeadline=true で deadline は送らない。説明を消すと空文字",
+          "evidence": "frontend/tests/unit/components/form/FormTemplateEditor.spec.ts"
+        },
+        {
+          "name": "B15: clearDeadline=true なら締切が null になり、他の項目は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormTemplateContractIT.java"
+        },
+        {
+          "name": "B15 回帰ガード: 説明は空文字を送ると消え、省略なら据え置き",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormTemplateContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "他人の提出詳細は一般メンバーが404、本人と管理者は200",
+      "tests": [
+        {
+          "name": "B3: 同じスコープの別の一般メンバーが他人の提出の詳細を見ると404 FORM_002で、回答を返さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionAccessContractIT.java"
+        },
+        {
+          "name": "B3（回帰ガード）: 本人・ADMIN・DEPUTY_ADMIN は提出済みも下書きも詳細を200で見られる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionAccessContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "別チームのテンプレートでの提出は404で提出数も変わらない。大会の提出は従来どおり",
+      "tests": [
+        {
+          "name": "B4: 別のチーム・組織のテンプレートでの提出は、下書きも即時提出も404 FORM_001で、提出数も行数も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionAccessContractIT.java"
+        },
+        {
+          "name": "S2・S3（回帰ガード）: 大会の提出APIは、必須が未入力でも上限に達していても201で提出でき、差戻し後も同じ提出を再提出できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionTournamentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "締切後・公開終了後は PUT+submitImmediately も409で、値も変わらない",
+      "tests": [
+        {
+          "name": "B5: 公開終了後の提出は3経路とも409 FORM_006で、値・状態・提出数が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionSubmitRuleContractIT.java"
+        },
+        {
+          "name": "B5: 締切を1秒過ぎた提出は3経路とも409 FORM_012で、値・状態・提出数が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionSubmitRuleContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "一般メンバー・他チームが管理 URL を直接開いてもデータと操作が出ない",
+      "tests": [
+        {
+          "name": "8: 一般メンバー・他テナント・抜けた人は、URL を直打ちしてもデータも操作も出ない",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0551-forms.real.spec.ts"
+        },
+        {
+          "name": "一般メンバーには forbidden を出し、管理 API を呼ばない",
+          "evidence": "frontend/tests/unit/pages/forms-admin/templates.spec.ts"
+        },
+        {
+          "name": "一般メンバー・権限の取得失敗では管理 API を呼ばない",
+          "evidence": "frontend/tests/unit/pages/forms-admin/submissions.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "文言が6言語そろい、0件は空表示",
+      "tests": [
+        {
+          "name": "画面の根治で増えた文言（%s）",
+          "evidence": "frontend/tests/unit/pages/teams/forms-locale.spec.ts"
+        },
+        {
+          "name": "0件は空表示",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionList.spec.ts"
+        },
+        {
+          "name": "0件はエラー状態を出さない",
+          "evidence": "frontend/tests/unit/pages/teams/forms-index.spec.ts"
+        },
+        {
+          "name": "9b: 表示を切り替えても日本語や訳キーが残らない",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0551-forms.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "自分・管理者・テンプレートの一覧の SQL の回数は1件でも20件でも同じ",
+      "tests": [
+        {
+          "name": "B13: 提出の一覧の SQL の回数は1件でも20件でも同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionListContractIT.java"
+        },
+        {
+          "name": "B13: テンプレート一覧の SQL の回数は1件でも20件でも同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormTemplateContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-21",
+      "description": "別スコープの URL での PUT・submit・DELETE は404で変わらない。退会者も操作できない",
+      "tests": [
+        {
+          "name": "B1: 在籍する別のチーム・組織のURLで自分の提出を操作すると404 FORM_002で、何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionAccessContractIT.java"
+        },
+        {
+          "name": "B1: 番号が同じでも種別（チーム／組織）が違うURLは404 FORM_002で、何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionAccessContractIT.java"
+        },
+        {
+          "name": "B2: 退会者は自分の提出も操作できず、提出の作成と同じ拒否（403 COMMON_002）で、何も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionAccessContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-22",
+      "description": "必須が空でも下書きにできる。提出は3経路とも BE が拒否して下書きのまま（LABEL など入力の無い種別は除く）",
+      "tests": [
+        {
+          "name": "B7: 必須項目が空白だけなら3経路とも400 FORM_010で、下書きの値・状態・提出数が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionSubmitRuleContractIT.java"
+        },
+        {
+          "name": "B7（回帰ガード）: 下書きの保存では必須を検査しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionSubmitRuleContractIT.java"
+        },
+        {
+          "name": "B7（回帰ガード）: 種類ごとの入力済みの値なら必須でも提出できる（NUMBERの0は入力済み、LABELは検査しない）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionSubmitRuleContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-23",
+      "description": "文字だけの更新・再提出で添付が残る。差し替えに失敗しても元の添付と回答が残る",
+      "tests": [
+        {
+          "name": "G3: 文字だけ PUT して submit しても、fileKey と storage_acls は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionAttachmentRetentionFlywayIT.java"
+        },
+        {
+          "name": "差し替えに失敗したら元の添付を残す",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-24",
+      "description": "承認制でない提出・確定済みの提出への承認系 API は拒否し、状態は変わらない",
+      "tests": [
+        {
+          "name": "B9: 承認制でないフォームの提出への承認・却下・差戻しは409 FORM_005で、状態は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionApprovalContractIT.java"
+        },
+        {
+          "name": "B9・S7: 承認済み・却下済みの提出への承認・却下・差戻しは409 FORM_005で、状態は変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionApprovalContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-25",
+      "description": "PUT に失敗したら submit しない。submit だけ失敗したら下書きが残り、成功通知は出ない",
+      "tests": [
+        {
+          "name": "%s が失敗したら提出したことにせず、入力を残し、再試行で下書きを増やさない",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-26",
+      "description": "提出が20件を超えても自分の下書きが見つかる。複数あれば最終更新のもの。検索に失敗したら新規へ進まない",
+      "tests": [
+        {
+          "name": "B11: 20件を超えても絞り込みはページ分けの前に効き、総件数・総ページ数が絞り込み後の値になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionListContractIT.java"
+        },
+        {
+          "name": "B11: status 指定時は updatedAt 降順",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionListContractIT.java"
+        },
+        {
+          "name": "下書きの検索に失敗したら新規へ進まない",
+          "evidence": "frontend/tests/unit/pages/teams/forms-index.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-27",
+      "description": "不正な選択肢 JSON のフォームは公開できない。既存データにあっても画面が壊れない",
+      "tests": [
+        {
+          "name": "B14: 選択肢が不正な SELECT/RADIO/MULTI_SELECT があると公開は 400 FORM_023 で、DRAFT のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormTemplateContractIT.java"
+        },
+        {
+          "name": "選択肢が壊れている（%s）ときは案内を出し、画面は落ちない",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts"
+        },
+        {
+          "name": "壊れた既存データ %s でも画面が開き、入力し直すまで保存できない",
+          "evidence": "frontend/tests/unit/components/form/FormTemplateEditor.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-28",
+      "description": "名前だけの編集で autoFillKey などが消えない。途中の削除と追加でキーが重複しない",
+      "tests": [
+        {
+          "name": "autoFillKey・画面で作れない種類・sortOrder・optionsJson を保つ",
+          "evidence": "frontend/tests/unit/components/form/FormTemplateEditor.spec.ts"
+        },
+        {
+          "name": "途中の項目を消して足しても fieldKey と sortOrder が重複しない",
+          "evidence": "frontend/tests/unit/components/form/FormTemplateEditor.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-29",
+      "description": "削除済みテンプレートの提出と提出者 null も一覧に出る。取得失敗と0件は別の表示",
+      "tests": [
+        {
+          "name": "B12: 論理削除されたテンプレートの提出は、行を残したまま templateName が null",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionListContractIT.java"
+        },
+        {
+          "name": "提出者がいなくても表示できる",
+          "evidence": "frontend/tests/unit/pages/forms-admin/submissions.spec.ts"
+        },
+        {
+          "name": "取得失敗は空表示と区別し、再試行できる",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionList.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-30",
+      "description": "締切ちょうどまで提出でき、超過は409。締切に触れない更新で締切が保たれる",
+      "tests": [
+        {
+          "name": "B5（回帰ガード）: 締切ちょうどは過ぎていない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormTemplateDeadlineBoundaryTest.java"
+        },
+        {
+          "name": "B5: 締切を1秒過ぎた提出は3経路とも409 FORM_012で、値・状態・提出数が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormSubmissionSubmitRuleContractIT.java"
+        },
+        {
+          "name": "B15 回帰ガード: clearDeadline が省略・false・null で deadline も無ければ締切は据え置き",
+          "evidence": "backend/src/test/java/com/mannschaft/app/forms/FormTemplateContractIT.java"
+        },
+        {
+          "name": "締切に触れない保存は締切を保つ",
+          "evidence": "frontend/tests/unit/components/form/FormTemplateEditor.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-31",
+      "description": "10MB ちょうどは添付でき、超過と不許可の MIME は案内",
+      "tests": [
+        {
+          "name": "%s バイト・%s の判定",
+          "evidence": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts"
+        },
+        {
+          "name": "4: 必須が空の提出と不正なファイルは送らずに案内する",
+          "evidence": "frontend/tests/e2e/real/cmp-261226-0551-forms.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-32",
+      "description": "公開・終了の確認をキャンセルすると API を呼ばない。一般メンバーに管理への導線が出ない",
+      "tests": [
+        {
+          "name": "%s の「%s」は確認し、取消なら API を呼ばず、承諾で呼んで一覧を取り直す",
+          "evidence": "frontend/tests/unit/components/form/FormTemplateList.spec.ts"
+        },
+        {
+          "name": "一般メンバーには管理への導線を出さない",
+          "evidence": "frontend/tests/unit/pages/teams/forms-index.spec.ts"
+        },
+        {
+          "name": "一般メンバーには管理への導線を出さない",
+          "evidence": "frontend/tests/unit/pages/organizations/forms-index.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52120186484
+    },
+    {
+      "runId": 52120186503
+    },
+    {
+      "runId": 52120186407
+    },
+    {
+      "runId": 52120186425
+    },
+    {
+      "runId": 52120186499
+    },
+    {
+      "runId": 52120186582
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6559"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0551-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261226-0551-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "slug をそのまま API に渡して一覧・作成が400になった",
+      "test": "frontend/tests/unit/pages/forms-admin/templates.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261226-0551-real.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0551-real.md"
+    },
+    {
+      "description": "カードを最初に押すと回答ダイアログの中身が空だった",
+      "test": "frontend/tests/unit/pages/teams/forms-index.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261226-0551-real.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0551-real.md"
+    },
+    {
+      "description": "入力欄が二重に出た",
+      "test": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261226-0551-real.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0551-real.md"
+    },
+    {
+      "description": "SELECT の選択肢を編集する欄が無かった",
+      "test": "frontend/tests/unit/components/form/FormTemplateEditor.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261226-0551-real.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0551-real.md"
+    },
+    {
+      "description": "CHECKBOX の値が配列になり提出できなかった",
+      "test": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261226-0551-real.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0551-real.md"
+    },
+    {
+      "description": "下書き保存でも「提出しました」と出て、下書きを開く・提出・削除する手段が無かった",
+      "test": "frontend/tests/unit/components/form/FormSubmissionForm.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261226-0551-real.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0551-real.md"
+    },
+    {
+      "description": "提出者・提出回数・日付を API の実際の形（meta・audit）から読んでいなかった",
+      "test": "frontend/tests/unit/components/form/FormSubmissionList.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261226-0551-real.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0551-real.md"
+    },
+    {
+      "description": "承認・却下・差戻しとテンプレート編集を開く画面が無かった",
+      "test": "frontend/tests/unit/pages/forms-admin/templates.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261226-0551-real.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0551-real.md"
+    },
+    {
+      "description": "目標数・上限の0が編集の保存を止め、案内も出なかった",
+      "test": "frontend/tests/unit/components/form/FormTemplateEditor.spec.ts",
+      "redEvidence": "docs/evidence/CMP-261226-0551-real.md",
+      "greenEvidence": "docs/evidence/CMP-261226-0551-real.md"
+    }
+  ]
+}

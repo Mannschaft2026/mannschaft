@@ -902,7 +902,7 @@ public class GlobalExceptionHandler {
             Map.entry("TODO_052", HttpStatus.CONFLICT),                      // SHARED_MEMO_LIMIT_EXCEEDED（件数上限 → 409）
             Map.entry("TODO_053", HttpStatus.CONFLICT),                      // SHARED_MEMO_EDIT_EXPIRED（編集可能期間経過という状態競合 → 409）
             Map.entry("TODO_090", HttpStatus.CONFLICT),                      // SHIFT_TODO_CANCELLED（取り消し済みシフトToDoの状態変更・復元という状態競合 → 409）
-            // TODO_004/011/013/018/021/030/031/040/074/075/080/081 は入力値・組み合わせのバリデーション
+            // TODO_004/011/013/018/021/030/031/040/074/075/080/081/082 は入力値・組み合わせのバリデーション
             // 違反であり Severity.WARN 既定の 400 が妥当と判定、変更なし（ロットA調査で確認済み）。
             // F14.2 メンバー情報収集
             Map.entry("MEMBER_INFO_002", HttpStatus.FORBIDDEN),              // FIELD_BELONGS_TO_OTHER_TEAM
@@ -2026,8 +2026,7 @@ public class GlobalExceptionHandler {
             Map.entry("ERANK_004", HttpStatus.NOT_FOUND),                // 除外設定不在 → 404
             Map.entry("ERANK_005", HttpStatus.CONFLICT),                 // 集計バッチの二重起動 → 409
             Map.entry("ERANK_006", HttpStatus.CONFLICT),                 // 除外設定の重複 → 409
-            // F09.13 物件履歴台帳 §4 エラー表: 403/409/413/422/429 を契約として明示している。
-            Map.entry("PROPERTY_002", HttpStatus.FORBIDDEN),             // 閲覧権限なし → 403
+            // F09.13 物件履歴台帳 §4 エラー表: 409/413/422/429 を契約として明示している。
             Map.entry("PROPERTY_003", HttpStatus.CONFLICT),              // バージョン競合（楽観ロック）→ 409
             Map.entry("PROPERTY_006", HttpStatus.CONFLICT),              // 業者名重複 → 409
             Map.entry("PROPERTY_007", HttpStatus.UNPROCESSABLE_ENTITY),  // BudgetTransaction 連携エラー → 422
@@ -2049,9 +2048,9 @@ public class GlobalExceptionHandler {
             Map.entry("RECRUITMENT_313", HttpStatus.NOT_FOUND),          // TEMPLATE_NOT_FOUND
             Map.entry("RECRUITMENT_309", HttpStatus.NOT_FOUND),          // NO_SHOW_RECORD_NOT_FOUND
             Map.entry("RECRUITMENT_310", HttpStatus.NOT_FOUND),          // PENALTY_NOT_FOUND
-            // RecruitmentListingService.getListing(): DRAFT 募集は作成者/スコープ ADMIN のみ閲覧可。
-            // 対象は findOrThrow 済み（存在は前提）で、権限不足のみを理由に拒否するため 403（F00 の
-            // 「NOT_FOUND→404, deny→403」規約と同型）。
+            // DRAFT_VIEW_DENIED: CMP-261217-1435 以降 throw 元なし。下書きを見られない人には存在を知らせないため、
+            // 詳細・申込・試算・書き込み系とも不在と同じ RECRUITMENT_001（404）に統一した（判定は RecruitmentListingFacade）。
+            // 番号の再利用を避け、古いクライアントの訳（FE ロケール）と対応を保つため、定数と宣言は残す。
             Map.entry("RECRUITMENT_020", HttpStatus.FORBIDDEN),          // DRAFT_VIEW_DENIED
             // 状態遷移違反（不正な状態遷移・DRAFT申込不可・完了済み編集不可・重複申込/キャンセル/異議）→ 409。
             // throw 元（RecruitmentListingService/RecruitmentParticipantService/RecruitmentNoShowService/
@@ -2102,6 +2101,11 @@ public class GlobalExceptionHandler {
             Map.entry("CIRCULATION_021", HttpStatus.CONFLICT),           // EXPORT_NOT_AVAILABLE_NON_COMPLETED
             Map.entry("CIRCULATION_022", HttpStatus.CONFLICT),           // EXPORT_NOT_REQUESTED
             Map.entry("CIRCULATION_023", HttpStatus.BAD_REQUEST),        // INVALID_SEAL（他人・不在・削除済みを畳む。A4-5 T9）
+            Map.entry("CIRCULATION_024", HttpStatus.BAD_REQUEST),        // ATTACHMENT_LIMIT_EXCEEDED（CMP-261227-0758）
+            Map.entry("CIRCULATION_025", HttpStatus.PAYLOAD_TOO_LARGE),  // ATTACHMENT_SIZE_EXCEEDED
+            Map.entry("CIRCULATION_026", HttpStatus.PAYLOAD_TOO_LARGE),  // ATTACHMENT_TOTAL_SIZE_EXCEEDED
+            Map.entry("CIRCULATION_027", HttpStatus.BAD_REQUEST),        // ATTACHMENT_INVALID_CONTENT_TYPE
+            Map.entry("CIRCULATION_028", HttpStatus.BAD_REQUEST),        // ATTACHMENT_OBJECT_MISMATCH
 
             // ─────────────────────────────────────────────────────────────
             // 認可監査 Wave6 ロットB（ErrorCode HTTP ステータス写像是正）
@@ -2248,6 +2252,7 @@ public class GlobalExceptionHandler {
             Map.entry("WEBHOOK_005", HttpStatus.UNAUTHORIZED),              // Incomingトークン認証失敗
             Map.entry("WEBHOOK_007", HttpStatus.UNAUTHORIZED),              // APIキー認証失敗（形式不正含む）
             Map.entry("WEBHOOK_011", HttpStatus.UNAUTHORIZED),              // APIキー有効期限切れ（認証失敗）
+            Map.entry("WEBHOOK_012", HttpStatus.TOO_MANY_REQUESTS),         // テスト送信の回数超過（宛先ごとに1分5回）
             Map.entry("WEBHOOK_013", HttpStatus.NOT_FOUND),                 // Incomingトークン不在（管理系CRUD）
             Map.entry("WEBHOOK_014", HttpStatus.NOT_FOUND),                 // APIキー不在（管理系CRUD）
             Map.entry("WEBHOOK_017", HttpStatus.CONFLICT),                  // 失敗以外の配信の再送
@@ -2764,6 +2769,8 @@ public class GlobalExceptionHandler {
             // CMP-261113-1507: 早期拒否フィルタの ErrorCode 化（フィルタが書くステータスと一致させる）。
             Map.entry("ADMIN_010", HttpStatus.SERVICE_UNAVAILABLE), // SERVICE_READ_ONLY（閲覧のみのメンテナンス中）
             Map.entry("ADMIN_011", HttpStatus.SERVICE_UNAVAILABLE), // SERVICE_UNDER_MAINTENANCE（全面停止中）
+            Map.entry("ADMIN_012", HttpStatus.CONFLICT),        // MAINTENANCE_PERIOD_OVERLAP（予定の期間の重なり）
+            Map.entry("ADMIN_013", HttpStatus.CONFLICT),        // MAINTENANCE_ALREADY_IN_EFFECT（実施中・即時切替中の開始）
             Map.entry("PROXY_INPUT_005", HttpStatus.UNAUTHORIZED),
             Map.entry("PROXY_INPUT_006", HttpStatus.FORBIDDEN),
             Map.entry("PROXY_INPUT_007", HttpStatus.FORBIDDEN),

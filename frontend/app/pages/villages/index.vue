@@ -119,7 +119,7 @@ const showGuide = ref(false)
 
 function avatarLabel(v: VillageResponse): string {
   // アイコン URL 未解決時の頭文字フォールバック
-  return v.name.charAt(0) || '村'
+  return v.name.charAt(0) || t('village.title').charAt(0)
 }
 </script>
 

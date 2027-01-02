@@ -184,6 +184,7 @@
     "feed": {
       "unavailable": "このお知らせ一覧は表示できません。存在しないか、閲覧する権限がありません。",
       "load_failed": "お知らせの取得に失敗しました"
-    }
+    },
+    "template_default_name": "{name}（デフォルト）"
   }
 }

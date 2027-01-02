@@ -3,6 +3,8 @@ package com.mannschaft.app.gallery;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
+import com.mannschaft.app.common.visibility.DenyReason;
+import com.mannschaft.app.common.visibility.VisibilityDecision;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.gallery.dto.AlbumResponse;
 import com.mannschaft.app.gallery.dto.CreateAlbumRequest;
@@ -36,7 +38,6 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 
@@ -63,6 +64,9 @@ class PhotoAlbumServiceTest {
     /** CMP-028 Phase B: 可視レベル解決に用いる F00 メンバーシップ照会サービスのモック。 */
     @Mock
     private com.mannschaft.app.common.visibility.MembershipBatchQueryService membershipBatchQueryService;
+
+    @Mock
+    private com.mannschaft.app.gallery.repository.PhotoRepository photoRepository;
 
     @InjectMocks
     private PhotoAlbumService service;
@@ -98,8 +102,8 @@ class PhotoAlbumServiceTest {
         void 取得_正常_可視性チェック通過() {
             try (MockedStatic<SecurityUtils> mock = Mockito.mockStatic(SecurityUtils.class)) {
                 mock.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(USER_ID);
-                doNothing().when(contentVisibilityChecker).assertCanView(
-                        eq(ReferenceType.PHOTO_ALBUM), eq(ALBUM_ID), eq(USER_ID));
+                given(contentVisibilityChecker.decide(ReferenceType.PHOTO_ALBUM, ALBUM_ID, USER_ID))
+                        .willReturn(VisibilityDecision.allow(ReferenceType.PHOTO_ALBUM, ALBUM_ID));
                 PhotoAlbumEntity entity = PhotoAlbumEntity.builder()
                         .teamId(TEAM_ID).title("テストアルバム").build();
                 given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(entity));
@@ -112,7 +116,7 @@ class PhotoAlbumServiceTest {
 
                 assertThat(result).isNotNull();
                 assertThat(result.getTitle()).isEqualTo("テストアルバム");
-                verify(contentVisibilityChecker).assertCanView(
+                verify(contentVisibilityChecker).decide(
                         ReferenceType.PHOTO_ALBUM, ALBUM_ID, USER_ID);
             }
         }
@@ -122,13 +126,15 @@ class PhotoAlbumServiceTest {
         void 取得_可視性拒否_例外() {
             try (MockedStatic<SecurityUtils> mock = Mockito.mockStatic(SecurityUtils.class)) {
                 mock.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(null);
-                doThrow(new BusinessException(
-                        com.mannschaft.app.common.visibility.VisibilityErrorCode.VISIBILITY_001))
-                        .when(contentVisibilityChecker).assertCanView(
-                                eq(ReferenceType.PHOTO_ALBUM), eq(ALBUM_ID), eq((Long) null));
+                given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(
+                        PhotoAlbumEntity.builder().teamId(TEAM_ID).title("テストアルバム").build()));
+                given(contentVisibilityChecker.decide(ReferenceType.PHOTO_ALBUM, ALBUM_ID, null))
+                        .willReturn(VisibilityDecision.deny(ReferenceType.PHOTO_ALBUM, ALBUM_ID, DenyReason.NOT_A_MEMBER));
 
                 assertThatThrownBy(() -> service.getAlbum(ALBUM_ID))
-                        .isInstanceOf(BusinessException.class);
+                        .isInstanceOf(BusinessException.class)
+                        .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
+                                .isEqualTo("GALLERY_001"));
             }
         }
 
@@ -137,8 +143,6 @@ class PhotoAlbumServiceTest {
         void 取得_不在_例外() {
             try (MockedStatic<SecurityUtils> mock = Mockito.mockStatic(SecurityUtils.class)) {
                 mock.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(USER_ID);
-                doNothing().when(contentVisibilityChecker).assertCanView(
-                        eq(ReferenceType.PHOTO_ALBUM), eq(ALBUM_ID), eq(USER_ID));
                 given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.empty());
 
                 assertThatThrownBy(() -> service.getAlbum(ALBUM_ID))
@@ -260,7 +264,8 @@ class PhotoAlbumServiceTest {
         @DisplayName("正常系: アルバムが論理削除される")
         void 削除_正常_論理削除() {
             PhotoAlbumEntity entity = PhotoAlbumEntity.builder().teamId(TEAM_ID).title("削除用").build();
-            given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(entity));
+            given(albumRepository.findByIdForUpdate(ALBUM_ID)).willReturn(Optional.of(entity));
+            given(contentVisibilityChecker.decide(ReferenceType.PHOTO_ALBUM, ALBUM_ID, USER_ID)).willReturn(VisibilityDecision.allow(ReferenceType.PHOTO_ALBUM, ALBUM_ID));
             service.deleteAlbum(ALBUM_ID, USER_ID);
             verify(albumRepository).save(entity);
         }
@@ -269,7 +274,8 @@ class PhotoAlbumServiceTest {
         @DisplayName("異常系: ADMIN権限なしはBusinessException（認可根治戦役 Wave3-B5）")
         void 削除_非ADMIN_例外() {
             PhotoAlbumEntity entity = PhotoAlbumEntity.builder().teamId(TEAM_ID).title("削除用").build();
-            given(albumRepository.findById(ALBUM_ID)).willReturn(Optional.of(entity));
+            given(albumRepository.findByIdForUpdate(ALBUM_ID)).willReturn(Optional.of(entity));
+            given(contentVisibilityChecker.decide(ReferenceType.PHOTO_ALBUM, ALBUM_ID, USER_ID)).willReturn(VisibilityDecision.allow(ReferenceType.PHOTO_ALBUM, ALBUM_ID));
             doThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
                     .when(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
 

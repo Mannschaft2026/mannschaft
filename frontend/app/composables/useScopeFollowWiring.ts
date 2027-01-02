@@ -12,6 +12,8 @@ import type { FollowStatusApi, PermissionReloadResult } from './useFollowSelfSta
  */
 export interface ScopeFollowRoleAccess {
   roleName: Ref<string | null>
+  /** 直近の権限の取得が失敗したか（`useRoleAccess().roleLoadFailed`）。 */
+  roleLoadFailed?: Readonly<Ref<boolean>>
   loadPermissions: () => Promise<PermissionReloadResult>
 }
 
@@ -54,6 +56,11 @@ export function useScopeFollowWiring(options: {
     fetchedSlug = null
     core.resetForScope(next)
   }, { flush: 'sync' })
+
+  // ほかの経路（「つながり」タブの再試行など）で権限の取得が成功したら、残っている同期失敗の表示を消す。
+  watch(() => roleAccess.roleLoadFailed?.value, (failed) => {
+    if (failed === false) core.followPermissionSyncError.value = false
+  })
 
   watch(extendedScopeOpen, (open) => {
     if (!open) {
@@ -103,9 +110,10 @@ export function useScopeFollowWiring(options: {
     }
   }
 
+  /** サポーター登録。成功後は権限（loadPermissions）を取り直し、再読み込みなしでメニューを出す（CMP-261226-0029 A-13）。 */
   async function applySupporter() {
     if (!extendedScopeOpen.value) return
-    const succeeded = await core.applySupporter(scopeSlug.value)
+    const succeeded = await core.applySupporter(scopeSlug.value, roleAccess.loadPermissions)
     if (succeeded) await refreshDetailSafely()
   }
 
@@ -138,6 +146,7 @@ export function useScopeFollowWiring(options: {
     followStatus: core.followStatus,
     followLoading: core.followLoading,
     followPermissionSyncError: core.followPermissionSyncError,
+    followPermissionReloading: core.followPermissionReloading,
     showCancelSupporterConfirm,
     fetchFollowStatus,
     applySupporter,

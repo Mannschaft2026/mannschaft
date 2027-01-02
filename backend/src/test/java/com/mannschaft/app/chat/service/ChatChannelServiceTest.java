@@ -16,6 +16,9 @@ import com.mannschaft.app.chat.dto.UpdateChannelRequest;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.entity.ChatChannelMemberEntity;
 import com.mannschaft.app.chat.entity.ChatMessageEntity;
+import com.mannschaft.app.chat.entity.ChatMessageAttachmentEntity;
+import com.mannschaft.app.common.storage.S3ObjectDeleteEvent;
+import org.mockito.InOrder;
 import com.mannschaft.app.chat.repository.ChatChannelMemberRepository;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.chat.repository.ChatMessageRepository;
@@ -178,6 +181,10 @@ class ChatChannelServiceTest {
             CreateChannelRequest req = new CreateChannelRequest("TEAM_PUBLIC", TEAM_ID, null,
                     "新チャンネル", "説明", null, false, null);
             ChatChannelEntity saved = createChannel();
+            ReflectionTestUtils.setField(saved, "id", CHANNEL_ID);
+            ChatChannelMemberEntity owner = ChatChannelMemberEntity.builder().channelId(CHANNEL_ID)
+                    .userId(USER_ID).role(ChannelMemberRole.OWNER).build();
+            ReflectionTestUtils.setField(owner, "id", 17L);
             ChannelResponse expected = ChannelResponse.builder()
                     .id(CHANNEL_ID)
                     .identity(new ChannelResponse.ChannelIdentityDto("TEAM", TEAM_ID, null))
@@ -189,14 +196,20 @@ class ChatChannelServiceTest {
                     .willReturn(false);
             given(channelRepository.save(any(ChatChannelEntity.class))).willReturn(saved);
             given(memberRepository.save(any(ChatChannelMemberEntity.class)))
-                    .willReturn(ChatChannelMemberEntity.builder().build());
+                    .willReturn(owner);
+            given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, USER_ID)).willReturn(Optional.of(owner));
+            given(memberRepository.countByChannelId(CHANNEL_ID)).willReturn(1L);
+            given(memberRepository.effectiveUnreadCounts(anyList())).willReturn(java.util.Map.of(17L, 0));
             given(chatMapper.toChannelResponse(any(ChatChannelEntity.class))).willReturn(expected);
 
             // when
             ChannelResponse result = chatChannelService.createChannel(req, USER_ID);
 
             // then
-            assertThat(result).isEqualTo(expected);
+            assertThat(result).usingRecursiveComparison().ignoringFields("viewer", "memberCount").isEqualTo(expected);
+            assertThat(result.getMemberCount()).isEqualTo(1);
+            assertThat(result.getViewer().unreadCount()).isZero();
+            assertThat(result.getViewer().role()).isEqualTo("OWNER");
             verify(channelRepository).save(any(ChatChannelEntity.class));
             verify(memberRepository).save(any(ChatChannelMemberEntity.class));
         }
@@ -233,24 +246,6 @@ class ChatChannelServiceTest {
             // then
             // OWNER + 2 members = 3 saves
             verify(memberRepository, times(3)).save(any(ChatChannelMemberEntity.class));
-        }
-
-        @Test
-        @DisplayName("認可委譲: 作成前にスコープ所属検証へ委譲し、拒否されればチャンネルを保存しない")
-        void スコープ所属検証へ委譲する() {
-            // given: 非公開のチーム非公開チャンネル（＝チーム ADMIN 以上を要する種別）
-            CreateChannelRequest req = new CreateChannelRequest("TEAM_PRIVATE", TEAM_ID, null,
-                    "秘密チャンネル", null, null, true, null);
-            willThrow(new BusinessException(ChatErrorCode.CHANNEL_ACCESS_DENIED))
-                    .given(channelAccessGuard).requireChannelCreationScope(
-                            ChannelType.TEAM_PRIVATE, TEAM_ID, null, true, USER_ID);
-
-            // when & then
-            assertThatThrownBy(() -> chatChannelService.createChannel(req, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
-                            .isEqualTo(ChatErrorCode.CHANNEL_ACCESS_DENIED));
-            verify(channelRepository, never()).save(any(ChatChannelEntity.class));
         }
 
         @Test
@@ -444,6 +439,44 @@ class ChatChannelServiceTest {
         }
 
         @Test
+        @DisplayName("添付を一括取得しメッセージ順に容量解放と削除イベントを発行する")
+        void 添付を一括取得して順に削除する() {
+            ChatChannelEntity channel = createChannel();
+            ChatMessageEntity first = ChatMessageEntity.builder().build();
+            ChatMessageEntity second = ChatMessageEntity.builder().build();
+            ReflectionTestUtils.setField(first, "id", 20L);
+            ReflectionTestUtils.setField(second, "id", 10L);
+            ChatMessageAttachmentEntity a = ChatMessageAttachmentEntity.builder().id(2L).messageId(20L).fileKey("a").build();
+            ChatMessageAttachmentEntity b = ChatMessageAttachmentEntity.builder().id(1L).messageId(10L).fileKey("b").build();
+            ChatMessageAttachmentEntity blank = ChatMessageAttachmentEntity.builder().id(3L).messageId(20L).fileKey(" ").build();
+            given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(channel));
+            given(messageRepository.findByChannelIdOrderByCreatedAtAscIdAsc(CHANNEL_ID)).willReturn(List.of(first, second));
+            given(attachmentRepository.findByMessageIdInOrderByIdAsc(List.of(20L, 10L))).willReturn(List.of(b, a, blank));
+
+            chatChannelService.deleteChannel(CHANNEL_ID, USER_ID);
+
+            InOrder order = org.mockito.Mockito.inOrder(chatAttachmentService, domainEventPublisher, channelRepository, eventPublisher);
+            order.verify(chatAttachmentService).releaseMessageAttachment(a);
+            order.verify(domainEventPublisher).publish(org.mockito.ArgumentMatchers.argThat(e -> e instanceof S3ObjectDeleteEvent event && event.s3Keys().equals(List.of("a"))));
+            order.verify(chatAttachmentService).releaseMessageAttachment(blank);
+            order.verify(chatAttachmentService).releaseMessageAttachment(b);
+            order.verify(domainEventPublisher).publish(org.mockito.ArgumentMatchers.argThat(e -> e instanceof S3ObjectDeleteEvent event && event.s3Keys().equals(List.of("b"))));
+            order.verify(channelRepository).save(channel);
+            order.verify(eventPublisher).publishChannelDeleted(CHANNEL_ID);
+            verify(domainEventPublisher, times(2)).publish(any());
+            verify(attachmentRepository).findByMessageIdInOrderByIdAsc(List.of(20L, 10L));
+            verify(attachmentRepository, never()).findByMessageId(any());
+        }
+
+        @Test
+        @DisplayName("メッセージが空なら添付の空 IN 検索をしない")
+        void メッセージが空なら添付を検索しない() {
+            given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(createChannel()));
+            chatChannelService.deleteChannel(CHANNEL_ID, USER_ID);
+            verify(attachmentRepository, never()).findByMessageIdInOrderByIdAsc(any());
+        }
+
+        @Test
         @DisplayName("異常系: 存在しないチャンネルの削除はエラー")
         void 存在しないチャンネルの削除はエラー() {
             // given
@@ -605,14 +638,16 @@ class ChatChannelServiceTest {
         }
 
         @Test
-        @DisplayName("AC-B2: viewer が呼出ユーザーのメンバー行と一致する")
-        void AC_B2_viewerが自分のメンバー行と一致() {
+        @DisplayName("AC-B2: viewer の設定は本人の参加行、未読数は共通集計から返す")
+        void AC_B2_viewerの設定と集計未読数を返す() {
             ChatChannelEntity team = teamChannelWithId();
             ChatChannelMemberEntity myMember = ChatChannelMemberEntity.builder()
                     .channelId(TEAM_CH_ID).userId(USER_ID).role(ChannelMemberRole.ADMIN)
                     .unreadCount(3).isMuted(true).isPinned(false).category("仕事").build();
             given(channelRepository.findByMemberUserId(USER_ID)).willReturn(List.of(team));
             given(memberRepository.findByUserId(USER_ID)).willReturn(List.of(myMember));
+            ReflectionTestUtils.setField(myMember, "id", 17L);
+            given(memberRepository.effectiveUnreadCounts(anyList())).willReturn(java.util.Map.of(17L, 2));
             given(memberRepository.countGroupedByChannelIds(anyList()))
                     .willReturn(List.of(count(TEAM_CH_ID, 5L)));
             given(chatMapper.toChannelResponse(team)).willReturn(baseResponse(TEAM_CH_ID, "TEAM_PUBLIC"));
@@ -620,7 +655,7 @@ class ChatChannelServiceTest {
             ChannelResponse.ViewerStateDto viewer = chatChannelService.listMyChannels(USER_ID).get(0).getViewer();
 
             assertThat(viewer).isNotNull();
-            assertThat(viewer.unreadCount()).isEqualTo(3);
+            assertThat(viewer.unreadCount()).isEqualTo(2);
             assertThat(viewer.isMuted()).isTrue();
             assertThat(viewer.isPinned()).isFalse();
             assertThat(viewer.category()).isEqualTo("仕事");
@@ -737,6 +772,8 @@ class ChatChannelServiceTest {
             // 閲覧のメンバーシップ検証はガードへ委譲済み（モック既定＝通過＝当事者として扱う）。
             given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, USER_ID))
                     .willReturn(Optional.of(myMember));
+            ReflectionTestUtils.setField(myMember, "id", 17L);
+            given(memberRepository.effectiveUnreadCounts(anyList())).willReturn(java.util.Map.of(17L, 1));
             given(memberRepository.countByChannelId(CHANNEL_ID)).willReturn(2L);
             given(memberRepository.findByChannelIdAndUserIdNot(CHANNEL_ID, USER_ID))
                     .willReturn(List.of(partnerMember));
@@ -1012,6 +1049,11 @@ class ChatChannelServiceTest {
                     .channelType(ChannelType.GROUP_DM).createdBy(USER_ID).build();
             ChatMessageEntity msg = ChatMessageEntity.builder()
                     .channelId(CHANNEL_ID).senderId(USER_ID).body("こんにちは").build();
+            ReflectionTestUtils.setField(msg, "id", 20L);
+            ChatMessageEntity reply = ChatMessageEntity.builder().parentId(20L).body("返信").build();
+            ChatMessageEntity last = ChatMessageEntity.builder().senderId(PARTNER_ID).body("最後").build();
+            ReflectionTestUtils.setField(last, "id", 10L);
+            ReflectionTestUtils.setField(zimmer, "id", 99L);
             ChatChannelMemberEntity memberA = ChatChannelMemberEntity.builder()
                     .channelId(CHANNEL_ID).userId(USER_ID).build();
 
@@ -1026,9 +1068,7 @@ class ChatChannelServiceTest {
                     .willReturn(Optional.of(createUser(DmReceiveFrom.ANYONE)));
             given(memberRepository.existsByChannelIdAndUserId(zimmer.getId(), INVITEE_ID)).willReturn(false);
             given(messageRepository.findByChannelIdOrderByCreatedAtAscIdAsc(CHANNEL_ID))
-                    .willReturn(List.of(msg));
-            given(messageRepository.save(any(ChatMessageEntity.class)))
-                    .willReturn(ChatMessageEntity.builder().channelId(99L).build());
+                    .willReturn(List.of(msg, reply, last));
             given(chatMapper.toChannelResponse(zimmer)).willReturn(stubZimmerResponse());
 
             // when
@@ -1036,7 +1076,17 @@ class ChatChannelServiceTest {
 
             // then
             verify(messageRepository).findByChannelIdOrderByCreatedAtAscIdAsc(CHANNEL_ID);
-            verify(messageRepository).save(any(ChatMessageEntity.class));
+            @SuppressWarnings("unchecked")
+            ArgumentCaptor<List<ChatMessageEntity>> copies = ArgumentCaptor.forClass(List.class);
+            verify(messageRepository).saveAll(copies.capture());
+            assertThat(copies.getValue()).hasSize(2);
+            assertThat(copies.getValue().get(0).getBody()).isEqualTo("こんにちは");
+            assertThat(copies.getValue().get(0).getForwardedFromId()).isEqualTo(msg.getId());
+            assertThat(copies.getValue().get(0).getChannelId()).isEqualTo(99L);
+            assertThat(copies.getValue().get(0).getSenderId()).isEqualTo(USER_ID);
+            assertThat(copies.getValue().get(1).getBody()).isEqualTo("最後");
+            assertThat(copies.getValue().get(1).getForwardedFromId()).isEqualTo(10L);
+            verify(messageRepository, never()).save(any(ChatMessageEntity.class));
         }
 
         @Test

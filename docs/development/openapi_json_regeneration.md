@@ -11,10 +11,36 @@ queue では event base の `docs/openapi.json` と checkout 済み head を HTT
 対象は現行生成物の `paths` 直下にある HTTP 操作。枝番が重なる変更も検査し、旧ルートの削除と
 新ルートの追加で同じ識別子を引き継ぐ場合は許容する。
 
-試合記録・試合統計・エントリーテンプレートの正準スコープ型パス変数は、数値IDとslugの
-両方を受け付けるため `string`（`format` なし）として生成する（CMP-260826-1921）。
-3 Controllerの21メソッド中38変数が対象で、試合記録のURL別名を含む生成物では48変数になる。
-テンプレート適用の `Long orgId` など数値専用の変数は従来の `integer/int64` を維持する。
+正準スコープ型（`OrgScopeId` / `TeamScopeId`）のパス変数は、数値IDとslugの両方を受け付けるため、
+`OpenApiConfig` で型を上書きせず、すべて `string`（`format` なし）として生成する（CMP-261020-1559）。
+現行は入口106・正準型を持つ入口105・引数123・URL展開後の変数133（試合記録のURL別名を含む）。
+テンプレート適用の `Long orgId`・`membershipId` など正準型でない数値専用の変数は `integer/int64` を維持する。
+番人は `config/ScopeIdGeneratedOpenApiContractIT`（起動中のアプリが生成する `/v3/api-docs` を
+Controller の反射と突き合わせる。コミット済みの `docs/openapi.json` は読まない）。
+
+## OpenAPI 3.1 生成の注意（springdoc 2.8.17 / swagger-core 2.2.47）
+
+生成物は OAS 3.1（JSON Schema の `type` 配列）で出る。OAS 3.0 の `nullable` は使わない。CMP-261225-2113 で
+次の扱いに揃え、それぞれ `docs/openapi.json` を直接読む番人テストで守っている。
+
+| 事象 | 扱い | 番人 |
+|---|---|---|
+| `@Schema(nullable = true)` は元の型の `type` に `"null"` を足す（例 `["integer", "null"]`）。参照では `{"$ref": X, "type": "null"}`（「X かつ null」でどの値も通らない）になる | 全体 customizer `config/ReferenceNullTypeOpenApiCustomizer` が、参照に並ぶ null 型を外して `anyOf: [{$ref: X}, {type: "null"}]` に包む（anyOf / oneOf の要素なら null 分岐を並びへ足す）。冪等で、個別 customizer との前後は問わない | `ReferenceNullTypeOpenApiContractTest`（`$ref` と `type` が並ぶ箇所 0 件） |
+| 個別 customizer（牧場・チームポイント・告知プレビュー・点呼開始候補）が `anyOf` の null 分岐を作るとき、元の分岐に `"null"` が残ると FE の生成型が `(number \| null) \| null` になる | 元の分岐からは `"null"` を外す（各 customizer の `withoutNullType`）。null は第2分岐 `{type: "null"}` だけが表す | 同上の「null 分岐を持つ anyOf の他の分岐は null 型を持たない」 |
+| `Object` 型のプロパティへ `@Schema(type = "object", nullable = true)` と書くと `["string", "null"]` に崩れる（3.0 用の `type` が効かない） | 3.1 用の `types = {"object", "null"}` で書く。型を書かない `Object` は `{}`（任意の値。FE では `unknown`）になる | `FreeFormObjectOpenApiContractTest`（更新前に `type: object` だった schema の一覧 `backend/src/test/resources/openapi_contract/free-form-object-baseline.txt` が別の型に化けていない） |
+| `@Deprecated` のプロパティと、型と名前が同じ非推奨でないプロパティが同じ schema を共有し、`deprecated: true` が落ちたり非推奨でない側へ漏れたりする（swagger-core 2.2.47 の `AnnotatedType` の等価判定が `java.*` の注釈を無視するため） | `config/DeprecatedPropertyModelConverter` がモデルの解決後にプロパティごとの `@Deprecated` と突き合わせ、食い違えば複製して直す | `DeprecatedPropertyOpenApiContractTest`（ソースの `@Deprecated` と生成物の `deprecated` の全体照合） |
+
+番人は `docs/openapi.json` をタスク入力として宣言しているので（`backend/build.gradle.kts` の `tasks.named<Test>("test")`）、
+再生成すれば前回結果は再利用されない。
+
+### Swagger UI の版（swagger-ui webjar を上げるとき）
+
+swagger-ui の webjar は build-logic（`backend/build-logic/src/main/kotlin/mannschaft.backend-conventions.gradle.kts` の constraints）で
+springdoc の既定より新しい版に上げている。springdoc 2.8.17 は同梱の `springdoc.config.properties` の
+`springdoc.swagger-ui.version` で webjar の場所を探すため、webjar だけを上げると開発環境の `/swagger-ui/index.html` が 404 になる。
+`config/SwaggerUiWebjarVersionEnvironmentPostProcessor` が起動時にクラスパス上の webjar の版をこの設定に入れるので、
+webjar を上げ下げするときは build-logic の版だけを変えればよい（`application.yml` に版を書かない）。
+番人は `SwaggerUiWebjarVersionTest`。本番は `application-prod.yml` で swagger-ui を無効にしている。
 
 ## 手順
 
@@ -633,11 +659,12 @@ TCP は待ち受けるが応答しないため、プラグインの GET がそ�
 対して 2026-09-16、マシンが空いている状態では**起動 214 秒・全体 9 分 13 秒**で完走した。
 窓が足りないのではなく、負荷が窓を食い潰していた。
 
-起動を押し上げていた主犯は `BatchEndpointRegistry` だった。これは
-`SmartInitializingSingleton` として**全 Bean 定義に `getBean()` を掛ける**ため、
+当時、起動を押し上げていた主犯は `BatchEndpointRegistry` だった。これは
+`SmartInitializingSingleton` として**全 Bean 定義に `getBean()` を掛けていた**ため、
 `openapi-gen` プロファイルが指定している `spring.main.lazy-initialization: true` を
-事実上打ち消して、コンテキスト全体を生成してしまう（実測で起動 30 分のうち約 22 分）。
-現在は `mannschaft.batch.registry.scan-enabled: false` で `openapi-gen` のときだけ走査を止めてある。
+事実上打ち消して、コンテキスト全体を生成していた（実測で起動 30 分のうち約 22 分）。
+現在の走査は未生成の Bean を作らず型だけを調べるので、遅延初期化を打ち消さない（CMP-261004-2047）。
+生成中はバッチを実行しないため、`mannschaft.batch.registry.scan-enabled: false` で `openapi-gen` のときだけ走査自体も止めてある。
 
 **マシンが空いているときに実行すること。** 他セッションが Gradle を回している最中は
 CPU 競合で通常の 10〜20 倍に伸びる。`./gradlew --status` でビジーなデーモン数を確認してから始めるとよい。

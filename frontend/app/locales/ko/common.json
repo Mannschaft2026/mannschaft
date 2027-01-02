@@ -492,7 +492,9 @@
     "ROLE_011": "이미 유효한 위임 제안이 있습니다",
     "ROLE_012": "위임 제안은 이미 처리되었거나 유효하지 않습니다",
     "ROLE_013": "대상을 찾을 수 없습니다",
-    "ROLE_014": "자기 자신에게는 위임할 수 없습니다"
+    "ROLE_014": "자기 자신에게는 위임할 수 없습니다",
+    "ADMIN_010": "현재는 열람만 가능합니다. 저장이나 변경은 점검이 끝난 뒤에 다시 시도해 주세요.",
+    "ADMIN_011": "현재 점검 중입니다. 잠시 후 다시 시도해 주세요."
   },
   "annual_plan": {
     "title": "연간 행사 계획",
@@ -910,6 +912,9 @@
     "uploadVideo": "동영상 업로드"
   },
   "blog": {
+    "leaveGuard": {
+      "pendingConfirm": "전송 중인 작업이 있습니다. 이 페이지를 벗어나면 작업이 완료되지 않거나 결과를 받지 못할 수 있습니다. 계속하시겠습니까?"
+    },
     "media": {
       "uploadImage": "이미지 삽입",
       "uploadVideo": "동영상 삽입",
@@ -952,6 +957,7 @@
       "loadFailed": "게시글을 불러올 수 없습니다",
       "notFound": "게시물을 찾을 수 없거나 표시할 수 없습니다",
       "scheduledPublishUnavailable": "예약 발행은 현재 사용할 수 없습니다. 발행하면 게시물이 즉시 공개됩니다.",
+      "sessionEnded": "로그인이 해제되어 저장할 수 없습니다. 입력한 내용을 옮겨 적은 뒤 다시 로그인해 주세요.",
       "versionConflict": "다른 곳에서 글이 수정되어 변경 내용을 저장하지 못했습니다. 입력 중인 내용은 이 화면에 남아 있습니다. 자동 저장을 중지했습니다.",
       "saveFailed": "저장하지 못했습니다. 입력 중인 내용은 이 화면에 남아 있습니다. 잠시 후 다시 \"저장\"해 주세요.",
       "saveInvalid": "저장할 수 없는 입력 내용이 있어 저장하지 못했습니다(제목은 200자, 본문은 50,000자까지). 입력 중인 내용은 이 화면에 남아 있습니다.",
@@ -1222,6 +1228,7 @@
       "description_placeholder": "세부 내용이나 보충 설명",
       "scope_label": "공유 대상",
       "scope_personal": "개인",
+      "scope_reselect": "이 공유 대상에는 TODO를 만들 수 없습니다. 공유 대상을 다시 선택해 주세요",
       "priority_label": "우선순위",
       "start_date_label": "시작일（선택사항）",
       "due_date_label": "마감일（선택사항）",
@@ -1229,6 +1236,8 @@
       "cancel_button": "취소",
       "draft_restored": "임시 저장 내용을 복원했습니다",
       "create_success": "TODO를 만들었습니다",
+      "create_success_in": "“{name}”에 TODO를 만들었습니다",
+      "open_scope_list": "TODO 목록 열기",
       "create_failed": "만들기에 실패했습니다"
     }
   },
@@ -1324,8 +1333,9 @@
         "body": "지금 바로 처리할 수 없는 알림은 시계 아이콘으로 나중으로 미룰 수 있습니다. 지정한 시각에 다시 표시됩니다.",
         "steps": {
           "step1": "알림 오른쪽의 시계 아이콘을 누릅니다",
-          "step2": "‘3시간 후/오늘 밤/내일 아침/다음 주’ 중에서 다시 표시할 시점을 선택합니다",
-          "step3": "선택한 시각이 되면 해당 알림이 다시 목록에 표시됩니다"
+          "step2": "‘3시간 후’, ‘오늘 밤（21:00）’, ‘내일 아침（09:00）’, ‘다음 주 월요일（09:00）’ 중에서 다시 표시할 시점을 선택합니다",
+          "step3": "선택한 시각이 되면 해당 알림이 다시 목록에 표시됩니다",
+          "step4": "미룬 알림은 ‘받은 편지함’의 ‘스누즈 중’에서 확인할 수 있으며, ‘스누즈 해제’를 누르면 바로 목록으로 돌아옵니다"
         }
       },
       "confirm": {
@@ -1368,6 +1378,8 @@
     "related_todo_open": "TODO 상세 열기",
     "milestones": "마일스톤",
     "no_milestones": "마일스톤이 없습니다",
+    "milestone_complete_aria": "'{title}' 완료",
+    "milestone_complete_notice": "마일스톤을 완료로 표시할 수 있는 사람은 관리자와 부관리자입니다.",
     "due_date": "기한",
     "gate_progress": "게이트 진행 상황",
     "next_gate": "다음 관문",
@@ -1472,7 +1484,7 @@
         "personal_title": "개인 프로젝트",
         "personal_desc": "본인만 조회 및 관리할 수 있습니다. '마이 페이지' → '프로젝트'에서 접근하세요.",
         "team_title": "팀 프로젝트",
-        "team_desc": "팀원과 공유하고 함께 관리합니다. 팀 페이지의 '프로젝트' 탭에서 접근하세요."
+        "team_desc": "팀 멤버 모두가 볼 수 있습니다. 프로젝트와 마일스톤의 생성·변경·삭제·완료는 팀의 관리자와 부관리자가 합니다. 팀 페이지의 '프로젝트' 탭에서 접근하세요."
       },
       "back_to_projects": "프로젝트 목록으로 돌아가기"
     },
@@ -1638,6 +1650,20 @@
     "readOnlyNotice": "이 설정은 관리자와 \"근무 시프트 관리\" 권한을 가진 부관리자가 변경할 수 있습니다. 시급 열람 허용은 관리자만 변경할 수 있습니다."
   },
   "corkboard": {
+    "openCreated": "만든 보드 열기",
+    "listTitle": "코르크 보드",
+    "boardName": "보드 이름",
+    "createBoard": "보드 만들기",
+    "nameTooLong": "보드 이름은 100자 이하여야 합니다",
+    "createError": "보드를 만들지 못했습니다",
+    "personalBoards": "개인 보드",
+    "sharedTeams": "팀 공유 보드",
+    "emptyBoards": "보드가 없습니다",
+    "retryList": "다시 시도",
+    "previousPage": "이전",
+    "nextPage": "다음",
+    "refreshList": "처음부터 새로고침",
+
     "pin": "고정하기",
     "unpin": "고정 해제",
     "pinned": "고정됨",
@@ -2006,6 +2032,7 @@
       "milestoneLocked": "마일스톤이 잠긴 할 일은 넘길 수 없습니다",
       "validation": "입력 내용에 문제가 있습니다",
       "notFound": "할 일을 찾을 수 없습니다（삭제되었거나 권한이 없을 수 있습니다）",
+      "forbidden": "할 일을 넘길 수 없습니다（권한이 없거나 소속이 변경되었을 수 있습니다）",
       "generic": "할 일 넘기기에 실패했습니다"
     },
     "timeline": {
@@ -2160,7 +2187,7 @@
       "join_request_applied": "가입 신청을 보냈습니다",
       "follow_fetch_error": "팔로우 상태를 가져올 수 없습니다",
       "follow_permission_sync_error_title": "권한 정보 갱신에 실패했습니다",
-      "follow_permission_sync_error_body": "팔로우 해제는 완료되었지만 권한 정보 재취득에 실패했습니다. 다시 시도해 주세요."
+      "follow_permission_sync_error_body": "변경은 완료되었지만 권한 정보를 갱신하지 못했습니다. 다시 시도해 주세요."
     },
     "unsavedChanges": {
       "title": "저장되지 않은 변경 사항",
@@ -2168,6 +2195,8 @@
     },
     "moreActions": "더 많은 작업",
     "openNavigation": "탐색 열기",
+    "noAvailableMenu": "이용할 수 있는 메뉴가 없습니다",
+    "menuLoadFailed": "메뉴를 불러오지 못했습니다",
     "supporterEntry": {
       "title": "서포터 모집 중",
       "description": "서포터가 되면 이 페이지를 볼 수 있습니다. 신청에는 관리자의 승인이 필요합니다.",
@@ -2746,6 +2775,7 @@
     "regionCode": {
       "label": "소재지(도도부현・시구정촌)",
       "help": "도도부현과 시구정촌을 선택하면 지역 검색과 모집 게시의 초기값으로 사용됩니다.",
+      "help_closed": "도도부현과 시구정촌을 선택하면 지역 검색에 사용됩니다.",
       "prefecture": "도도부현",
       "city": "시구정촌",
       "prefecturePlaceholder": "도도부현 선택",
@@ -4114,7 +4144,8 @@
       },
       "limits": {
         "title": "운영팀이 할 수 있는 일·할 수 없는 일",
-        "body": "허가 후 24시간 동안 운영팀은 회원님의 화면을 보기만 할 수 있습니다. 변경·게시·삭제·전송, 비밀번호·결제 조작, 데이터 내보내기는 할 수 없습니다. 미성년자·후견 하의 이용자는 보호자의 허가도 필요합니다."
+        "body": "허가 후 24시간 동안 운영팀은 회원님의 화면을 보기만 할 수 있습니다. 변경·게시·삭제·전송, 비밀번호·결제 조작, 데이터 내보내기는 할 수 없습니다. 미성년자·후견 하의 이용자는 보호자의 허가도 필요합니다.",
+        "body_closed": "허가 후 24시간 동안 운영팀은 회원님의 화면을 보기만 할 수 있습니다. 변경·게시·삭제·전송, 비밀번호 조작, 데이터 내보내기는 할 수 없습니다. 미성년자·후견 하의 이용자는 보호자의 허가도 필요합니다."
       },
       "revoke": {
         "title": "취소하는 방법",
@@ -4212,9 +4243,156 @@
       "autoApproveRestricted": "제한 공개에서는 항상 승인이 필요합니다"
     }
   },
+  "campaigns": {
+    "title": "할인 캠페인",
+    "viewConditions": "조건 보기",
+    "draftOnly": "초안만 작성하고 수정할 수 있습니다. 게시는 준비 중입니다.",
+    "create": "새로 만들기",
+    "loadFailed": "목록을 불러오지 못했습니다",
+    "retry": "다시 시도",
+    "empty": "캠페인이 없습니다",
+    "name": "이름",
+    "status": "상태",
+    "campaignStatus": {
+      "DRAFT": "초안",
+      "PUBLISHED": "게시됨",
+      "STOPPED": "중지됨"
+    },
+    "bps": "할인율 (bps)",
+    "actions": "작업",
+    "edit": "수정",
+    "more": "더 보기",
+    "draft": "초안",
+    "productKind": "상품 유형",
+    "productKey": "상품 키",
+    "scope": "범위",
+    "startsAt": "시작 (일본 시간)",
+    "endsAt": "종료 (일본 시간)",
+    "duration": "적용 기간",
+    "firstInvoice": "첫 청구서",
+    "months": "개월",
+    "limit": "사용 한도 (빈칸은 무제한)",
+    "cancel": "취소",
+    "save": "저장",
+    "invalid": "입력을 확인하세요",
+    "saved": "저장했습니다",
+    "saveFailed": "저장 결과를 확인할 수 없습니다. 다시 불러와 확인하세요.",
+    "addProduct": "상품 추가",
+    "remove": "삭제",
+    "retryHelp": "저장 결과를 알 수 없습니다. 같은 작업을 다시 시도하세요.",
+    "retrySame": "같은 작업 재시도",
+    "refreshExact": "이 캠페인 새로고침",
+    "latest": "확인된 상태",
+    "lifecycleNotice": "게시 요건을 충족하는 캠페인을 관리합니다.",
+    "lifecycleFailed": "결과를 확인할 수 없습니다. 같은 작업을 다시 시도하세요.",
+    "publishConfirm": "게시하시겠습니까?",
+    "stopConfirm": "신규 접수를 중지하시겠습니까?",
+    "codeOnce": "코드는 한 번만 표시됩니다. 안전하게 보관하세요.",
+    "codeUnavailable": "코드를 확인할 수 없습니다. 중지 후 새 버전을 게시하세요.",
+    "close": "닫기",
+    "publish": "게시",
+    "stop": "중지",
+    "usages": "사용 현황",
+    "emptyUsages": "사용 내역 없음",
+    "scopeId": "범위 ID",
+    "amount": "금액",
+    "currency": "통화",
+    "createdAt": "생성일"
+  },
+  "campaignPurchase": {
+    "useCode": "할인 코드 사용",
+    "code": "할인 코드",
+    "quote": "견적 받기",
+    "failed": "요청을 처리하지 못했습니다. 다시 시도하세요.",
+    "initial": "첫 결제액",
+    "next": "다음 결제액",
+    "expires": "만료",
+    "setup": "결제 수단 등록",
+    "title": "할인 구매",
+    "state": "상태",
+    "applied": "구매가 적용되었습니다",
+    "confirm": "금액 확인 및 동의",
+    "continue": "결제 계속",
+    "refresh": "상태 새로고침",
+    "discount": "할인액 (첫 결제 / 다음 결제)",
+    "regular": "정상 금액",
+    "discountLabel": "할인액",
+    "tax": "세금",
+    "total": "합계",
+    "belowMinimum": "할인 후 첫 결제 금액이 50엔 미만이어서 결제할 수 없습니다. 쿠폰을 제거하고 다시 견적을 받으세요.",
+    "ineligible": "이 할인 코드는 이 신청에 사용할 수 없습니다. 이용 조건을 확인하거나 코드를 제거하고 다시 견적을 받으세요.",
+    "states": {
+      "SETUP_REQUIRED": "결제 수단 등록 필요",
+      "CONSENT_REQUIRED": "확인 필요",
+      "PAYMENT_REQUIRED": "결제 필요",
+      "APPLIED": "적용 완료",
+      "EXPIRED": "만료",
+      "REVIEW": "검토 필요",
+      "PENDING": "처리 중"
+    }
+  },
   "extended_scope": {
     "reloaded": "제공 중인 기능이 변경되어 화면을 다시 불러왔습니다. 내용을 확인한 후 다시 시도해 주세요.",
     "resynced_retry": "최신 내용을 다시 불러왔습니다. 다시 한 번 조작해 주세요.",
     "resync_failed": "최신 내용을 다시 불러오지 못해 전송하지 않았습니다. 잠시 후 다시 시도해 주세요."
+  },
+  "maintenance_mode": {
+    "screen": {
+      "title": "점검 중입니다",
+      "description": "불편을 드려 죄송합니다. 점검이 끝나면 이 화면은 자동으로 원래대로 돌아갑니다.",
+      "ends_at": "종료 예정: {time}",
+      "admin_link": "가동 모드 관리 화면 열기",
+      "operator_login": "운영자 로그인"
+    },
+    "banner": {
+      "read_only": "현재는 열람만 가능합니다. 저장이나 변경은 할 수 없습니다.",
+      "upcoming": "점검 예고",
+      "period": "{start} ~ {end}",
+      "stopped": "운영 작업을 제외하고 현재 서비스를 이용할 수 없습니다."
+    },
+    "mode": {
+      "read_only": "열람만 가능",
+      "maintenance": "전체 유지보수"
+    },
+    "toast": {
+      "read_only": "저장하지 못했습니다"
+    }
+  },
+  "moduleEvents": {
+    "title": "격리 이벤트 관리",
+    "description": "자동 재처리가 중지된 이벤트를 확인하고 사유를 기록하여 한 건씩 재개합니다.",
+    "safety": "재개 전에 원인이 수정되었으며 업무를 다시 실행해도 안전한지 확인하세요. 경고를 없애기 위해서만 재개하지 마세요.",
+    "privateReason": "수정 확인의 요점을 기록하세요. 개인정보, 비밀정보, 이벤트 페이로드 또는 예외 전문을 입력하지 마세요.",
+    "reason": "재개 사유",
+    "reasonHint": "앞뒤 공백을 제외한 1~500자.",
+    "reasonRequired": "재개 사유를 입력하세요.",
+    "reasonMax": "재개 사유는 500자 이내로 입력하세요.",
+    "resumeTitle": "이 이벤트 재개",
+    "resume": "사유 기록 후 재개",
+    "cancel": "취소",
+    "recheck": "목록 다시 확인",
+    "noLongerListed": "이 이벤트는 현재 격리 목록에 없습니다. 업무 상태를 확인하고 대화상자를 닫으세요.",
+    "accepted": "재개 요청이 접수되었습니다.",
+    "acceptedHint": "업무 복구 완료를 의미하지 않습니다. 정상 재처리 후 모니터링, 알림 및 실제 업무 반영을 확인하세요.",
+    "reload": "목록 새로고침",
+    "empty": "격리된 이벤트가 없습니다.",
+    "total": "격리 이벤트: {count}건",
+    "unavailable": "기록 없음",
+    "publicationId": "발행 ID",
+    "eventType": "이벤트 유형",
+    "listenerId": "리스너 ID",
+    "failureCode": "실패 코드",
+    "publicationDate": "발행 시간",
+    "lastAttemptAt": "마지막 시도 시간",
+    "quarantinedAt": "격리 시간",
+    "retryCount": "재시도 횟수",
+    "failures": {
+      "400": "재개 사유 등의 입력을 확인하세요. 다시 제출하기 전에 목록을 확인하세요.",
+      "401": "인증을 확인하지 못했습니다. 로그인 상태와 목록을 확인한 후 다시 시도하세요.",
+      "403": "재개 권한이 없습니다. 권한과 목록을 확인하세요.",
+      "404": "이벤트를 찾을 수 없습니다. 목록과 업무 상태를 다시 확인하세요.",
+      "409": "이벤트 상태가 변경되었거나 작업이 충돌했습니다. 목록과 업무 상태를 다시 확인하세요.",
+      "unknown": "재개 접수를 확인하지 못했습니다. 반복 제출하지 말고 목록과 업무 상태를 확인한 후 다시 시도하세요."
+    }
   }
 }

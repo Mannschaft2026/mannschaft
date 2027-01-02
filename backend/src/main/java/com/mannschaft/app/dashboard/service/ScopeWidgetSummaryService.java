@@ -4,6 +4,9 @@ import com.mannschaft.app.bulletin.service.BulletinUnreadQueryService;
 import com.mannschaft.app.chat.entity.ChatChannelEntity;
 import com.mannschaft.app.chat.repository.ChatChannelRepository;
 import com.mannschaft.app.chat.service.ChatMemberBatchQueryService;
+import com.mannschaft.app.dashboard.dto.ChatHubResponse;
+import com.mannschaft.app.dashboard.dto.ChatHubSummaryDto;
+import com.mannschaft.app.dashboard.dto.TeamChannelItemDto;
 import com.mannschaft.app.cms.PostStatus;
 import com.mannschaft.app.cms.entity.BlogPostEntity;
 import com.mannschaft.app.cms.repository.BlogPostRepository;
@@ -132,8 +135,7 @@ public class ScopeWidgetSummaryService {
         for (ChatChannelEntity ch : channels) {
             channelIds.add(ch.getId());
         }
-        Map<Long, Integer> unreadByChannel =
-                chatMemberBatchQueryService.findUnreadCountByChannelForMember(userId, channelIds);
+        Map<Long, Integer> unreadByChannel = findViewableUnreadByChannel(userId, channelIds);
 
         long totalUnread = 0;
         List<Map<String, Object>> channelItems = new ArrayList<>();
@@ -319,8 +321,7 @@ public class ScopeWidgetSummaryService {
             channelIds.add(ch.getId());
         }
         long unreadChat = 0;
-        for (Integer unread : chatMemberBatchQueryService
-                .findUnreadCountByChannelForMember(userId, channelIds).values()) {
+        for (Integer unread : findViewableUnreadByChannel(userId, channelIds).values()) {
             unreadChat += unread;
         }
 
@@ -402,6 +403,18 @@ public class ScopeWidgetSummaryService {
                 : chatChannelRepository.findByTeamIdAndIsArchivedFalseOrderByLastMessageAtDesc(scopeId);
     }
 
+    /**
+     * 閲覧者が参加し、かつ閲覧できるチャンネルの未読数（CMP-261230-0000。メンバー行で判定しない種別は
+     * 行があっても閲覧できなければ含めない）。
+     */
+    private Map<Long, Integer> findViewableUnreadByChannel(Long userId, List<Long> channelIds) {
+        Map<Long, Integer> unread = new HashMap<>(
+                chatMemberBatchQueryService.findUnreadCountByChannelForMember(userId, channelIds));
+        chatMemberBatchQueryService.findUnviewableNonGatedChannelIds(userId, unread.keySet().stream().toList())
+                .forEach(unread::remove);
+        return unread;
+    }
+
     private List<ScheduleEntity> scopeEvents(boolean org, Long scopeId, LocalDateTime from, LocalDateTime to) {
         return org
                 ? scheduleRepository.findByOrganizationIdAndStartAtBetweenOrderByStartAtAsc(scopeId, from, to)
@@ -429,6 +442,34 @@ public class ScopeWidgetSummaryService {
         map.put("content", entity.getContent());
         map.put("created_at", entity.getCreatedAt());
         return map;
+    }
+
+    /**
+     * チャットハブから、参加行はあるが閲覧できないイベント・村ロビー・大会チャットを除き、その未読を件数からも引く
+     * （CMP-261230-0000）。これらの種別は DM ではないため、対象はチャンネル欄だけである。
+     *
+     * @param userId 閲覧者
+     * @param hub    ハブの取得結果
+     * @return 除いた後のハブ
+     */
+    public ChatHubResponse hideUnviewableChatChannels(Long userId, ChatHubResponse hub) {
+        Set<Long> unviewable = chatMemberBatchQueryService.findUnviewableNonGatedChannelIds(userId,
+                hub.teamChannels().stream().map(TeamChannelItemDto::channelId).toList());
+        if (unviewable.isEmpty()) {
+            return hub;
+        }
+        List<TeamChannelItemDto> visible = new ArrayList<>();
+        int hiddenUnread = 0;
+        for (TeamChannelItemDto channel : hub.teamChannels()) {
+            if (unviewable.contains(channel.channelId())) {
+                hiddenUnread += channel.unreadCount();
+            } else {
+                visible.add(channel);
+            }
+        }
+        ChatHubSummaryDto summary = hub.summary();
+        return new ChatHubResponse(visible, hub.directMessages(), hub.contacts(), new ChatHubSummaryDto(
+                summary.totalUnread() - hiddenUnread, summary.totalDmCount(), summary.totalContactCount()));
     }
 
     /**

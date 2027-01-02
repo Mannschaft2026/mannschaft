@@ -1,0 +1,121 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261228-0814",
+  "scope": "app",
+  "implementation": {
+    "pr": 6596,
+    "sha": "b827effebac1f38255e452a619d775183b02a150"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "下書きのまま削除したアンケートの専用スレッドは、作成者・管理者を含む全員の一覧・検索・件数・ダッシュボードに出ない",
+      "tests": [
+        {
+          "name": "AC-1/AC-3/AC-5/AC-7: 一覧は、下書きのまま削除したものを作成者・管理者を含む全員から除き、公開後に削除したものは残す。総数も一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/bulletin/BulletinDeletedSurveyThreadVisibilityIT.java"
+        },
+        {
+          "name": "AC-1/AC-3/AC-7: 保管庫の一覧・フォルダ別件数・未分類件数にも、作成者・管理者を含む全員に出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/bulletin/BulletinDeletedSurveyThreadVisibilityIT.java"
+        },
+        {
+          "name": "AC-1/AC-3: ダッシュボードの直近スレッド・未読数と一括既読の件数に、作成者・管理者を含む全員に出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/bulletin/BulletinDeletedSurveyThreadVisibilityIT.java"
+        },
+        {
+          "name": "全体検索での削除済みアンケートの専用スレッドの可視性",
+          "evidence": "backend/src/test/java/com/mannschaft/app/search/GlobalSearchThreadVisibilityIT.java"
+        },
+        {
+          "name": "ロールごとの掲示板・検索・ダッシュボード・URL 直打ち（チーム・組織）",
+          "evidence": "frontend/tests/e2e/real/cmp-261228-0814-deleted-survey-thread.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "下書きのまま削除したアンケートの専用スレッドは、詳細・返信などの単件の入口で不在と同一の応答になる",
+      "tests": [
+        {
+          "name": "AC-2/AC-3: 詳細・返信・既読・リアクション・添付・/surveys/{id}/thread は、作成者・管理者・SYSTEM_ADMIN を含む全員に不在と同一の応答",
+          "evidence": "backend/src/test/java/com/mannschaft/app/bulletin/BulletinDeletedSurveyThreadVisibilityIT.java"
+        },
+        {
+          "name": "AC-1/AC-2: 下書きの削除より後に専用スレッドが作られても、全員から隠れる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/bulletin/BulletinDeletedSurveyThreadVisibilityIT.java"
+        },
+        {
+          "name": "スレッドを元にしたお知らせの公開判定",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinSurveyThreadSourcePublicationIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "公開後に削除したアンケートの専用スレッドと返信は残り、メンバーが読める（2026-12-28 マスター裁可）",
+      "tests": [
+        {
+          "name": "AC-5: 公開後に削除したアンケートの専用スレッドは、メンバーに詳細・返信・/surveys/{id}/thread とも見えたまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/bulletin/BulletinDeletedSurveyThreadVisibilityIT.java"
+        },
+        {
+          "name": "ロールごとの掲示板・検索・ダッシュボード・URL 直打ち（チーム・組織）",
+          "evidence": "frontend/tests/e2e/real/cmp-261228-0814-deleted-survey-thread.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "部外者・SYSTEM_ADMIN・未ログインは URL を直打ちしても見られない",
+      "tests": [
+        {
+          "name": "部外者・SYSTEM_ADMIN・未ログインは URL を直打ちしても見られない",
+          "evidence": "frontend/tests/e2e/real/cmp-261228-0814-deleted-survey-thread.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52473625217
+    },
+    {
+      "runId": 52473625264
+    },
+    {
+      "runId": 52473625249
+    },
+    {
+      "runId": 52473625267
+    },
+    {
+      "runId": 52473625237
+    },
+    {
+      "runId": 52473625448
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6596"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0814-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-0814-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "下書きのまま削除したアンケートの専用掲示板スレッドがメンバーに見え、未公開の題名が分かった",
+      "test": "backend/src/test/java/com/mannschaft/app/bulletin/BulletinDeletedSurveyThreadVisibilityIT.java",
+      "redEvidence": "docs/evidence/CMP-261228-0814-real.md",
+      "greenEvidence": "docs/evidence/CMP-261228-0814-real.md"
+    }
+  ]
+}

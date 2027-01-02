@@ -596,7 +596,21 @@
         "menu_features": "　FUNKTIONEN",
         "save_dialog": "Dieses Abenteuer speichern?",
         "yes": "JA",
-        "no": "NEIN"
+        "no": "NEIN",
+        "menu_label": "Hauptmenü",
+        "features_label": "Funktionsübersicht",
+        "register_label": "Registrierung"
+      },
+      "y2000": {
+        "browser_frame_label": "Browserrahmen (dekorativ)",
+        "sidebar_label": "Navigation in der Seitenleiste",
+        "sidebar_title": "Serviceübersicht",
+        "features_heading": "Funktionsübersicht",
+        "hero_window_title": "Mannschaft — Die Plattform, die die Stärke Ihres Teams maximiert",
+        "cta_window_title": "Jetzt kostenlos starten"
+      },
+      "y2005": {
+        "beta_label": "Beta-Version"
       },
       "y1998": {
         "under_construction": "🚧 Im Aufbau 🚧",

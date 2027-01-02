@@ -398,6 +398,7 @@ function adaptMyResponse(rows: SurveyResponseRowWire[]): MyResponseFe {
 
 export function useSurveyApi() {
   const api = useApi()
+  const supportAccess = useSupportAccessStore()
   const { resolveScopeNumericId } = useScopeNumericId()
 
   /** Convert 'TEAM'/'ORGANIZATION' or 'teams'/'organizations' to path segment */
@@ -437,6 +438,10 @@ export function useSurveyApi() {
     const raw = await api<SurveyDetailWire>(
       `/api/v1/${toPathSegment(scopeType)}/${scopeId}/surveys/${surveyId}`,
     )
+    // サポート閲覧中の匿名アンケートは、自分の回答を BE が必ず 403 で拒む（F10.9 §7.2.1）ため取りに行かない。
+    if (supportAccess.isActive && raw.data.policy?.isAnonymous) {
+      return { data: adaptDetail(raw.data, false) }
+    }
     // 実 BE は hasResponded を返さないため、自分の回答（行配列）の有無から導出する。
     let responded = false
     try {

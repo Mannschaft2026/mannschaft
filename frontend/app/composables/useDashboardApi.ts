@@ -1,3 +1,4 @@
+import { AUTOMATIC_WRITE } from '~/utils/maintenance'
 import type { TeamDashboardResponse, OrgDashboardResponse } from '~/types/dashboard-scope'
 import type { ActivityFeedDetail } from '~/types/dashboard'
 import type { components } from '~/types/generated'
@@ -152,7 +153,7 @@ export function useDashboardApi() {
   }
 
   async function markNoticeRead(noticeId: number) {
-    return api(`/api/v1/notifications/${noticeId}/read`, { method: 'POST' })
+    return api(`/api/v1/notifications/${noticeId}/read`, { method: 'POST', ...AUTOMATIC_WRITE })
   }
 
   async function markAllNoticesRead() {

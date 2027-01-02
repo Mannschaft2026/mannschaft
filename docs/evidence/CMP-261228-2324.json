@@ -1,0 +1,377 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261228-2324",
+  "scope": "app",
+  "implementation": {
+    "pr": 7020,
+    "sha": "f57dd26dc41b8193f0886e3377e6a34ec1342287"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "3つの入口のどれから開いても、本文が改行を保って出る。チーム・組織の両方",
+      "tests": [
+        {
+          "name": "AC-1: %s の回覧は対応する経路から本体を取り、本文を改行を保って出す",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-1: %s の回覧は scopeType・slug の scopeId・item を確認モーダルへ渡す",
+          "evidence": "frontend/app/components/dashboard/ScopeActionRequiredWidget.spec.ts"
+        },
+        {
+          "name": "AC2-8: 回覧板の行は従来どおりモーダルで開き、ページ遷移しない",
+          "evidence": "frontend/tests/unit/components/widgets/WidgetCommandCenter.confirmable.spec.ts"
+        },
+        {
+          "name": "実機 台本1",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "添付があれば件数と一覧が出て、押すと元のファイル名で保存でき、中身が一致する。0件なら欄を出さない",
+      "tests": [
+        {
+          "name": "AC-2: 件数と一覧を出し、押すと署名付き URL で同じタブの保存を始める",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-2: 添付が 0 件なら件数も添付欄も失敗表示も出さない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-2: 文書と添付の ID で URL を取り、保存を1回始める",
+          "evidence": "frontend/tests/unit/composables/useCirculationAttachmentDownload.spec.ts"
+        },
+        {
+          "name": "実機 台本1・9",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "本文・添付・あて先がそろうまで押印・スキップは押せず、送信中は閉じられない。成功後の動きは今までどおり",
+      "tests": [
+        {
+          "name": "AC-3: 本体の取得中は押印・スキップできず、件数や添付名を出さず、添付とあて先をまだ取らない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-3: %s の取得中は押印・スキップできず、届いたら押せる",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-3: 本文と添付を表示してから押印し、今までどおり confirmed と閉じるを通知する",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-3: 押印中は ×・Esc・キャンセルで閉じられない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "実機 台本1・2・4",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "本体の取得失敗は理由と再試行を出し、再試行で復帰する。その間は操作できない",
+      "tests": [
+        {
+          "name": "AC-4: 本体の取得に失敗したら理由と再試行を出して押せず、再試行で復帰する",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "実機 台本2",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "添付一覧だけの失敗は、本文を出したまま失敗と再試行を出し、操作できない。0件とは区別する",
+      "tests": [
+        {
+          "name": "AC-5: 添付一覧だけの失敗は本文を出したまま失敗と再試行を出し、押せない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "実機 台本2",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "404 は「見つからないか、閲覧できません」とし、本文・添付・押印・スキップを出さない",
+      "tests": [
+        {
+          "name": "AC-6: %s が 404 なら見つからないと出し、本文・添付・押印・スキップを出さない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-6: 表示中から読めない回覧へ切り替えたら、前の本文と添付を残さない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "回覧日・締切・添付件数を出さず、題名は残す",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.review.spec.ts"
+        },
+        {
+          "name": "実機 台本5・6",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "回覧中でない・自分が対応済み・あて先でないときは、状態を示して押印・スキップを出さない",
+      "tests": [
+        {
+          "name": "AC-7: あて先一覧の取得に失敗したら理由と再試行を出して押せず、再試行で復帰する",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-7: 本人があて先でなければ押印・スキップを出さない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "COMPLETED で本人が %s なら対応済みと示す",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.review.spec.ts"
+        },
+        {
+          "name": "%sなら「閉じる」で閉じられる",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.review.spec.ts"
+        },
+        {
+          "name": "実機 台本3・11",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "別の回覧へ切り替えた・閉じて開き直した後に届いた前の応答は反映せず、閉じた後に保存を始めない",
+      "tests": [
+        {
+          "name": "AC-8: 別の回覧へ切り替えた後に届いた前の本体は反映しない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-8: 閉じて開き直した後に届いた前の添付とあて先で上書きしない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-8: %s に届いた保存用 URL では保存を始めず、通知も出さない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-8: invalidate の後に届いた応答では保存を始めず、処理中も残さない",
+          "evidence": "frontend/tests/unit/composables/useCirculationAttachmentDownload.spec.ts"
+        },
+        {
+          "name": "前の回覧の印鑑取得が後から失敗しても、今の回覧の押印に影響しない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.review.spec.ts"
+        },
+        {
+          "name": "実機 台本5",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "保存用 URL の取得は二重に呼ばず、失敗は1回だけ知らせる。詳細画面の保存も今までどおり",
+      "tests": [
+        {
+          "name": "AC-9: 同じ添付を続けて押しても URL は1回だけ取り、失敗は1回だけ知らせる",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-9: 取得中の二重押しは呼ばず、別の添付は止めない",
+          "evidence": "frontend/tests/unit/composables/useCirculationAttachmentDownload.spec.ts"
+        },
+        {
+          "name": "AC-9: %s は useApi が知らせるので重ねない",
+          "evidence": "frontend/tests/unit/composables/useCirculationAttachmentDownload.spec.ts"
+        },
+        {
+          "name": "AC-9: %s の失敗は1回だけ知らせ、もう一度押せる",
+          "evidence": "frontend/tests/unit/composables/useCirculationAttachmentDownload.spec.ts"
+        },
+        {
+          "name": "実機 台本9",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "印鑑が無い・取得に失敗したときも、本文と添付は読め、スキップできる",
+      "tests": [
+        {
+          "name": "AC-10: 印鑑が %s でも本文と添付は読め、スキップできる",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-3k-2 一覧の取得に失敗したら、印鑑なしと区別して失敗を出し、押印は不可・スキップは可",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.seal.spec.ts"
+        },
+        {
+          "name": "実機 台本10",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "375px 幅・長い題名・長い URL や添付名でも横にはみ出さず、ボタンが見える。ダークモードで読める",
+      "tests": [
+        {
+          "name": "実機 台本7",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "文言が6言語にそろい、キーボードだけで操作でき、フォーカスを失わない",
+      "tests": [
+        {
+          "name": "AC-12: 添付の保存・再試行・押印は button 要素でフォーカスできる",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-12: 読み込みが終わっても、操作中のボタンからフォーカスが外れない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-12: 再試行が成功して再試行ボタンが消えても、フォーカスがモーダル内に残る",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "%sの拒否を画面が通知しても、フォーカスはモーダル内に残る",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.review.spec.ts"
+        },
+        {
+          "name": "実機 台本8",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "押印・スキップが断られたら件数を減らさず、理由を出して取り直し、今の状態に合わせる。順番待ちは押印だけ不可",
+      "tests": [
+        {
+          "name": "AC-13: 取り消されていて押印が拒否されたら、取り直して状態を示し、押印・スキップを出さない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-13: 対応済みでスキップが拒否されたら、取り直して操作を出さない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-13: 順番待ちで押印が拒否されたら、理由を出して押印だけ不可にし、スキップは残す",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-13: 読めなくなって押印が拒否されたら、見つからない表示にする",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "実機 台本3（除名の別件を除く）",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "1回の表示で取得は1回ずつ。保存用 URL は押したときだけ取り、再試行の連打で重複しない",
+      "tests": [
+        {
+          "name": "AC-14: 1回の表示で印鑑・本体・添付・あて先を1回ずつ取り、保存用 URL は押すまで取らない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-14: %s の再試行を連打しても重複して取らない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "お知らせの要対応から開いても回覧日と締切が出る。値が無ければラベルごと出さない",
+      "tests": [
+        {
+          "name": "AC-15: 入口が回覧日を渡さなくても、本体の回覧日と締切を出す",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-15: 読み込み前は item の値を使い、読み込み後は本体の値を優先する",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "AC-15: 値がどちらにも無ければラベルごと出さない",
+          "evidence": "frontend/tests/unit/components/dashboard/CirculationConfirmModal.content.spec.ts"
+        },
+        {
+          "name": "実機 台本1",
+          "evidence": "docs/evidence/CMP-261228-2324-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52944175046
+    },
+    {
+      "runId": 52944175007
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7020"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-2324-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261228-2324-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "ホームの「今やること」などから回覧を開くと、本文も添付も見えないまま押印・スキップできた。受け入れテストを先に作り、失敗を確かめてから実装した。",
+      "test": "CirculationConfirmModal.content.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/bd6f0d1b7fcd266b69f2145e31d319dee625df91",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52944175046"
+    },
+    {
+      "description": "検分で見つかった、404 後に再試行が残る・前の回覧の印鑑で押印できる・フォーカスの喪失など。",
+      "test": "CirculationConfirmModal.review.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/947a781ce33c89c10f62a73d50f2ad359b80e88b",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52944175046"
+    },
+    {
+      "description": "実機で見つかった、押印・スキップが断られるとフォーカスがモーダルの外の通知へ移る不具合。",
+      "test": "CirculationConfirmModal.review.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/197f8ff0fa5e9735c272fb41bc164c11144cb680",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52944175046"
+    },
+    {
+      "description": "アリシゼーションで見つかった、自分が済ませた回覧でも「完了」としか出ない・残るボタンが「キャンセル」の2件。",
+      "test": "CirculationConfirmModal.review.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/commit/79e35684c3ab773927b6f49debeb4ce714e666e9",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/52944175046"
+    }
+  ]
+}

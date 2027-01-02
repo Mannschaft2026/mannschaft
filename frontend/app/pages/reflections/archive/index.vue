@@ -171,7 +171,7 @@ async function doBulkArchive(folder: ArchiveFolderResponse) {
       subjectName: folder.subjectName,
     })
     const count = res.data?.archivedCount ?? 0
-    notification.success(`${t('reflection.archive.bulk_archive_button')} ✓ (${count}件)`)
+    notification.success(t('reflection.archive.bulk_archive_done', { count }, count))
     await Promise.all([loadFolders(), doSearch(currentPage.value)])
   }
   catch {
@@ -237,7 +237,7 @@ const hasFilter = computed(() =>
             <i class="pi pi-folder text-surface-400" />
             <span>{{ folderLabel(folder) }}</span>
             <span class="rounded bg-surface-100 px-1.5 py-0.5 text-xs text-surface-500 dark:bg-surface-700">
-              {{ t('reflection.archive.folder.theme_count', { n: folder.themeCount }) }}
+              {{ t('reflection.archive.folder.theme_count', { n: folder.themeCount }, folder.themeCount) }}
             </span>
           </div>
           <Button
@@ -327,7 +327,7 @@ const hasFilter = computed(() =>
     </SectionCard>
 
     <div v-else class="space-y-2">
-      <p class="text-xs text-surface-500">{{ totalElements }} 件</p>
+      <p class="text-xs text-surface-500">{{ t('reflection.archive.search.total', { count: totalElements }, totalElements) }}</p>
       <div
         v-for="theme in themes"
         :key="theme.id"

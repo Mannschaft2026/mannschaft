@@ -174,7 +174,9 @@
       "weekly_back_to_list": "一覧に戻る",
       "weekly_no_slots": "この週はコマがありません",
       "weekly_period_label": "{label}（{start} 〜 {end}）",
-      "private_notice": "個人メモ・添付・チームリンクは共有されません"
-    }
+      "private_notice": "個人メモ・添付・チームリンクは共有されません",
+      "weekly_credits": "{count} 単位"
+    },
+    "periods_default_label": "{n}限"
   }
 }

@@ -32,7 +32,7 @@ interface StompRoute {
   snapshot?: AuthSessionSnapshot
 }
 
-/** 購読キー（`msg:{channelId}` / `evt:{channelId}` / `raw:{連番}`）→ 購読定義。 */
+/** 購読キー（`msg:{channelId}` / `evt:{channelId}` / `raw:{連番}` / `unread`）→ 購読定義。 */
 const _routes = new Map<string, StompRoute>()
 /** 購読キー → 現在の接続上の STOMP Subscription（接続が切れたら無効になる）。 */
 const _activeSubscriptions = new Map<string, StompSubscription>()
@@ -54,14 +54,29 @@ const _sendReceiptToDestination = new Map<string, string>()
 const _sendReceiptByDestination = new Map<string, string>()
 let _receiptSeq = 0
 let _rawSeq = 0
+let _unreadSeq = 0
+const _unreadListeners = new Map<number, { snapshot: AuthSessionSnapshot; handler: () => void }>()
+
+/** 未読通知には内容を載せず、現在の認可済み REST の再照会だけを促す。 */
+function _notifyUnreadChanged(): void {
+  for (const { snapshot, handler } of _unreadListeners.values()) {
+    if (_authSession?.current(snapshot)) handler()
+  }
+}
 
 const _subscriptionCounts = new Map<number, number>()
 const _eventSubscriptionCounts = new Map<number, number>()
 let _stompClient: Client | null = null
 /** 各チャンネルで最後に受信した MESSAGE_CREATED の messageId（キャッチアップ用） */
 const _lastMessageIdByChannel = new Map<number, number>()
-/** 指数バックオフの試行回数 */
+/** 指数バックオフの試行回数（接続できないまま閉じた回数。接続できたら 0） */
 let _reconnectAttempts = 0
+/** 切断後の最初の再接続までの間隔（stompjs の reconnectDelay）。 */
+const RECONNECT_DELAY_MS = 1000
+/** 接続に失敗し続けるときの再接続間隔の上限。 */
+const RECONNECT_MAX_DELAY_MS = 30_000
+/** バックオフの待ちを途中で切り上げる（待っていなければ null）。 */
+let _wakeBackoff: (() => void) | null = null
 /** 5回以上連続で再接続失敗した場合に true になるフラグ */
 const _wsConnectionFailed = ref(false)
 /** 初回接続かどうか（再接続後のキャッチアップ判定用） */
@@ -257,6 +272,7 @@ function _resetIdentity(): void {
   const previous = _stompClient
   _stompClient = null
   _routes.clear()
+  _unreadListeners.clear()
   _forgetAllActive()
   _subscriptionCounts.clear()
   _eventSubscriptionCounts.clear()
@@ -268,12 +284,34 @@ function _resetIdentity(): void {
   _authRecovery = _createRecovery?.() ?? null
   _isFirstConnect = true
   _reconnectAttempts = 0
+  _wakeBackoff?.()
   _wsConnectionFailed.value = false
   _wsAuthState.value = 'OK'
   if (previous)
     void previous.deactivate().catch((error: unknown) => {
       console.error('[useChatWebSocket] 旧セッションの切断に失敗しました:', error)
     })
+}
+
+/**
+ * 接続に失敗し続けるときに、`reconnectDelay` へ足して待つ。1→2→4→8→16→30秒と延ばし、全利用者の再試行が
+ * 揃わないよう半分〜全体の幅でゆらす。最初の再接続（通常の切断からの復帰）は足さない。
+ * stompjs は `reconnectDelay` の途中変更を次の接続成功まで使わないため、`beforeConnect` で待つ。
+ */
+function _waitForReconnectBackoff(): Promise<void> {
+  if (_reconnectAttempts < 2) return Promise.resolve()
+  const target = Math.min(RECONNECT_DELAY_MS * 2 ** (_reconnectAttempts - 1), RECONNECT_MAX_DELAY_MS)
+  const wait = target * (0.5 + Math.random() * 0.5) - RECONNECT_DELAY_MS
+  if (wait <= 0) return Promise.resolve()
+  return new Promise((resolve) => {
+    const done = () => {
+      clearTimeout(timer)
+      _wakeBackoff = null
+      resolve()
+    }
+    const timer = setTimeout(done, wait)
+    _wakeBackoff = done
+  })
 }
 
 /** 共有 STOMP クライアントを生成・活性化する（既に活性なら何もしない）。 */
@@ -300,6 +338,7 @@ function _ensureClientActive(): void {
       }
       // UNAUTHENTICATED の回復（トークン更新）中なら完了を待つ。回復不能なら deactivate 済みで再接続しない。
       if (_pendingAuthRecovery !== null) await _pendingAuthRecovery
+      if (isCurrentClient()) await _waitForReconnectBackoff()
       if (!isCurrentClient()) {
         await client.deactivate()
         return
@@ -309,7 +348,7 @@ function _ensureClientActive(): void {
         client.connectHeaders = buildStompConnectHeaders(_authStore?.accessToken)
       }
     },
-    reconnectDelay: 1000,
+    reconnectDelay: RECONNECT_DELAY_MS,
     onConnect: () => {
       if (!isCurrentClient()) return
       _wsAuthState.value = 'OK'
@@ -317,6 +356,8 @@ function _ensureClientActive(): void {
       for (const key of _routes.keys()) {
         _subscribeRoute(key)
       }
+      // simple broker の SUBSCRIBE receipt は成功保証ではないため、初回も再照会する。
+      _notifyUnreadChanged()
       if (!_isFirstConnect) {
         // 切断中に届いたメッセージをキャッチアップ
         for (const [channelId, lastId] of _lastMessageIdByChannel) {
@@ -334,15 +375,8 @@ function _ensureClientActive(): void {
       if (!isCurrentClient()) return
       // 接続が切れたら現在の購読と receipt はすべて無効。再接続時に onConnect が _routes から張り直す。
       _forgetAllActive()
-    },
-    onDisconnect: () => {
-      if (!isCurrentClient()) return
-      // 指数バックオフ: 1s → 2s → 4s → 8s → 16s → 最大30s
-      const delays = [1000, 2000, 4000, 8000, 16000, 30000]
-      _reconnectAttempts = Math.min(_reconnectAttempts + 1, delays.length - 1)
-      if (_stompClient !== null) {
-        _stompClient.reconnectDelay = delays[_reconnectAttempts] ?? 30000
-      }
+      // 接続に失敗した場合もここを通る（onDisconnect は正常切断のときしか呼ばれない）
+      _reconnectAttempts++
       if (_reconnectAttempts >= 5) {
         _wsConnectionFailed.value = true
       }
@@ -475,6 +509,7 @@ async function _catchupMessages(channelId: number, lastMessageId: number): Promi
  * 提供する関数:
  * - sendTyping:                   タイピングインジケーター送信
  * - subscribeChannel:             メッセージトピック購読（参照カウント方式）
+ * - subscribeUnreadUpdates:       パネルと独立したユーザー宛未読更新通知（画面間で共有）
  * - unsubscribeChannel:           メッセージトピック購読解除
  * - subscribeChannelEvents:       イベントトピック購読
  * - unsubscribeChannelEvents:     イベントトピック購読解除
@@ -679,6 +714,24 @@ export function useChatWebSocket() {
     }
   }
 
+  /** パネルとは独立したユーザー宛未読通知。利用中の画面間で1購読を共有する。 */
+  function subscribeUnreadUpdates(handler: () => void): () => void {
+    const session = _authSession
+    if (!session || session.disposed || session.accountId === null) return () => {}
+    const key = ++_unreadSeq
+    _unreadListeners.set(key, { snapshot: session.capture(), handler })
+    if (_unreadListeners.size === 1) {
+      _registerRoute('unread', {
+        destination: '/user/queue/chat-unread',
+        onFrame: () => _notifyUnreadChanged(),
+      })
+    }
+    return () => {
+      _unreadListeners.delete(key)
+      if (_unreadListeners.size === 0) _unregisterRoute('unread')
+    }
+  }
+
   /**
    * 任意の STOMP トピックを購読する（在席・ユーザー宛通知等チャット以外の用途向け）。
    * 再接続時は自動で張り直す。
@@ -748,6 +801,7 @@ export function useChatWebSocket() {
     isChannelDenied,
     isChannelClosed,
     subscribeRaw,
+    subscribeUnreadUpdates,
     publishRaw,
   }
 }
@@ -764,8 +818,15 @@ if (import.meta.client) {
       // バックグラウンドタブ: 再接続間隔を延長
       _stompClient.reconnectDelay = 60_000
     } else {
+      _notifyUnreadChanged()
       // フォアグラウンド復帰: 即再接続
-      _stompClient.reconnectDelay = 1000
+      _stompClient.reconnectDelay = RECONNECT_DELAY_MS
+      // バックオフ中なら待ちを切り上げる（activate し直すと接続の試行が二重になる）
+      if (_wakeBackoff !== null) {
+        _reconnectAttempts = 0
+        _wakeBackoff()
+        return
+      }
       // 未認証で止めた接続は、ここでは再開しない（再接続しても解消しないため）。
       if (!_stompClient.connected && _wsAuthState.value !== 'UNAUTHENTICATED') {
         _stompClient.activate()

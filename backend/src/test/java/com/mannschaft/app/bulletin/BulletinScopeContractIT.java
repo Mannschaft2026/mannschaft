@@ -12,8 +12,10 @@ import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -25,7 +27,11 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -204,17 +210,49 @@ class BulletinScopeContractIT extends AbstractMySqlIntegrationTest {
     /** 認可拒否の共通エラーコード（入口ゲート・本人性ゲートの判定に使う）。 */
     private static final String FORBIDDEN_CODE = "COMMON_002";
 
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    private void createCommittedParents() {
+        // 書込み前の PRIMARY 照会でも親を参照できるよう、チーム・組織だけ先に確定する。
+        var transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        transaction.executeWithoutResult(status -> {
+            teamAId = insertTeam("BULAUTHZ チームA");
+            teamBId = insertTeam("BULAUTHZ チームB");
+            orgCId = insertOrganization("BULAUTHZ 組織C");
+            orgDId = insertOrganization("BULAUTHZ 組織D");
+        });
+    }
+
+    @AfterEach
+    void deleteCommittedParents() {
+        if (TestTransaction.isActive()) {
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+        }
+        SecurityContextHolder.clearContext();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            deleteCommittedParent("TEAM", "teams", teamAId);
+            deleteCommittedParent("TEAM", "teams", teamBId);
+            deleteCommittedParent("ORGANIZATION", "organizations", orgCId);
+            deleteCommittedParent("ORGANIZATION", "organizations", orgDId);
+        });
+    }
+
+    private void deleteCommittedParent(String kind, String table, Long id) {
+        if (id != null) {
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, kind, id);
+            em.createNativeQuery("DELETE FROM " + table + " WHERE id = :id").setParameter("id", id).executeUpdate();
+        }
+    }
+
     @BeforeEach
     void setUp() {
+        createCommittedParents();
         // roles は Flyway 無効（test プロファイルは Entity 由来 schema）で空のため、
         // priority を含めて明示 seed する。priority が無いと hasRoleOrAbove が常に false になり
         // 正当系（スレッド作成 201）が 403 に化けて「遮断できている」と誤読される。
         seedRoles();
-
-        teamAId = insertTeam("BULAUTHZ チームA");
-        teamBId = insertTeam("BULAUTHZ チームB");
-        orgCId = insertOrganization("BULAUTHZ 組織C");
-        orgDId = insertOrganization("BULAUTHZ 組織D");
 
         adminAId = insertUser("bulauthz-admin-a@example.com");
         memberAId = insertUser("bulauthz-member-a@example.com");

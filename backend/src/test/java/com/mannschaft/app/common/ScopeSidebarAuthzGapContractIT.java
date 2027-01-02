@@ -15,6 +15,7 @@ import com.mannschaft.app.support.test.scopecontent.ScopeContentFixture.Actor;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.assertj.core.api.SoftAssertions;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -26,6 +27,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -92,17 +94,25 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private StatusClaimResolver statusClaimResolver;
 
+    @Autowired private PlatformTransactionManager transactionManager;
     @PersistenceContext
     private EntityManager em;
 
     private ScopeContentFixture fixture;
+    private TeamOrgFixtureHelper.CommittedScope committedTeam;
+    private TeamOrgFixtureHelper.CommittedScope committedOrganization;
     private final Map<Who, Long> team = new EnumMap<>(Who.class);
     private final Map<Who, Long> org = new EnumMap<>(Who.class);
     private Long orgId;
 
     @BeforeEach
     void setUp() {
-        fixture = ScopeContentFixture.create(em);
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        committedTeam = TeamOrgFixtureHelper.commitScope(transactionManager, em, ScopeType.TEAM,
+                "上限試練チーム" + suffix, "c59t-" + suffix);
+        committedOrganization = TeamOrgFixtureHelper.commitScope(transactionManager, em, ScopeType.ORGANIZATION,
+                "認可契約組織" + suffix, "sg-" + suffix);
+        fixture = ScopeContentFixture.createWithTeam(em, committedTeam.id(), committedTeam.slug());
         team.put(Who.A, fixture.user(Actor.ADMIN));
         team.put(Who.D_NONE, fixture.user(Actor.DEPUTY_ADMIN));
         team.put(Who.M, fixture.user(Actor.MEMBER));
@@ -113,8 +123,7 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
         team.put(Who.SA, fixture.user(Actor.SYSTEM_ADMIN));
         addDelegates(team, fixture.teamId, null);
 
-        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
-        orgId = TeamOrgFixtureHelper.insertOrganization(em, "認可契約組織" + suffix, "sg-" + suffix);
+        orgId = committedOrganization.id();
         for (Who who : List.of(Who.A, Who.D_NONE, Who.M, Who.S, Who.G)) {
             org.put(who, newUser());
         }
@@ -131,6 +140,16 @@ class ScopeSidebarAuthzGapContractIT extends AbstractMySqlIntegrationTest {
         addDelegates(org, null, orgId);
         em.flush();
         em.clear();
+    }
+
+    @AfterEach
+    void removeCommittedParents() {
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(transactionManager, em);
+        }
+        if (committedOrganization != null) {
+            committedOrganization.rollbackAndDelete(transactionManager, em);
+        }
     }
 
     // ═════════════════════════════════════════════════════════════

@@ -31,6 +31,13 @@ export const serviceRecordWire = {
   createdAt: '2026-04-10T10:00:00',
 } satisfies Wire<Schemas['ServiceRecordResponse']>
 
+/** サービス履歴の機能設定。BE の初期値（本人への共有は無効）。 */
+export const serviceRecordSettingsWire = {
+  teamId: 42,
+  isDashboardEnabled: false,
+  isReactionEnabled: false,
+} satisfies Wire<Schemas['SettingsResponse']>
+
 export const metricWire = {
   metricId: 1,
   name: '走行距離',

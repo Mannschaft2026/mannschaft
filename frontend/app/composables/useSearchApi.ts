@@ -1,4 +1,5 @@
 import type { SearchResponse, Suggestion, SavedSearch, RecentSearch, ContentType } from '~/types/search'
+import { fetchWithView, type Viewed } from '~/composables/useExtendedScopeView'
 
 export interface GlobalSearchParams {
   q: string
@@ -35,6 +36,14 @@ export function useSearchApi() {
 
   async function search(params: GlobalSearchParams) {
     return await api<SearchResponse>(`/api/v1/search?${buildSearchQuery(params)}`)
+  }
+
+  /**
+   * {@link search} に表示版（`X-Extended-Scope-View`。BE が絞り込みに使った開閉）を添えて返す（陣 A4-7 T14）。
+   * 閉鎖中の BE は範囲外の種別（ファイル）を結果・件数・種別一覧から外すので、画面は表示版を `syncClosure` に渡して照合する。
+   */
+  async function searchWithView(params: GlobalSearchParams): Promise<Viewed<SearchResponse>> {
+    return await fetchWithView<SearchResponse>(api, `/api/v1/search?${buildSearchQuery(params)}`)
   }
 
   async function suggestions(q: string, limit?: number) {
@@ -76,5 +85,5 @@ export function useSearchApi() {
     await api(`/api/v1/search/saved/${id}`, { method: 'DELETE' })
   }
 
-  return { search, suggestions, listRecent, clearRecent, deleteRecent, listSaved, saveSearch, deleteSaved }
+  return { search, searchWithView, suggestions, listRecent, clearRecent, deleteRecent, listSaved, saveSearch, deleteSaved }
 }

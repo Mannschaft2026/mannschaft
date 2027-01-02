@@ -237,6 +237,29 @@ describe('公開中の記事の自動保存（CMP-261206-0729）', () => {
     expect(autoSaveCalls()).toHaveLength(1)
   })
 
+  it('CMP-261230-1201: CMS_030 で止めた後の「最新の内容を読み込み直す」は、プレビュー用リンクの発行の通信中は押せず、終われば押せる', async () => {
+    const wrapper = await mountEdit()
+    serverStatus = 'PUBLISHED'
+    await tick()
+    const reload = () => wrapper.find('[data-testid="blog-autosave-reload"]')
+    expect(reload().attributes('disabled')).toBeUndefined()
+    let release!: () => void
+    const gate = new Promise<void>((resolve) => { release = resolve })
+    const base = external.api.getMockImplementation()!
+    external.api.mockImplementation(async (path: string, opts?: { method?: string }) => {
+      if (path.endsWith('/preview-token')) await gate
+      return base(path, opts)
+    })
+
+    await wrapper.find('[data-testid="blog-preview-issue"]').trigger('click')
+    await flushPromises()
+    expect(reload().attributes('disabled')).toBeDefined()
+
+    release()
+    await flushPromises()
+    expect(reload().attributes('disabled')).toBeUndefined()
+  })
+
   it('5: CMS_030 で止めた後、画面上の状態が公開中以外に変わると（下書きに戻す）自動保存を再開する', async () => {
     // セルフレビュー（「下書きに戻す」ボタン）は個人ブログだけの機能（チーム・組織の記事は BE が 409 CMS_008。
     // CMP-261207-0832）なので、作者本人の個人記事で確かめる

@@ -85,8 +85,10 @@
       },
       "search": {
         "placeholder": "タイトル・説明で検索",
-        "empty": "該当するアーカイブはありません"
-      }
+        "empty": "該当するアーカイブはありません",
+        "total": "{count} 件"
+      },
+      "bulk_archive_done": "このフォルダを一括アーカイブ ✓ ({count}件)"
     },
     "source_type": {
       "SUBJECT": "授業",

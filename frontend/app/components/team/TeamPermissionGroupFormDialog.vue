@@ -802,7 +802,11 @@ function submitByClick(event?: Event) {
           </Message>
 
           <Message v-if="memberGroupNotice" severity="info" data-testid="pf-member-group-notice">
-            {{ t('teamAffiliations.group_form.member_group_notice') }}
+            <!-- 既定の権限の例は範囲外（ファイル共有）に触れるので、開放が確認できたときだけ従来の文言を出す（陣 A4-7 T13）。
+                 閉鎖・未取得・取得失敗・表示版との食い違いは閉鎖用の文言（fail-closed）。 -->
+            {{ extendedScopeConfirmedOpen
+              ? t('teamAffiliations.group_form.member_group_notice')
+              : t('teamAffiliations.group_form.member_group_notice_closed') }}
           </Message>
 
           <Message v-if="staffDeputyNotice" severity="info" data-testid="pf-staff-deputy-notice">

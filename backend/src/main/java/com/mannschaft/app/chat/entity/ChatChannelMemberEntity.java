@@ -19,6 +19,7 @@ import java.time.LocalDateTime;
  * チャンネルメンバーエンティティ。チャンネルへの参加状態・設定を管理する。
  */
 @Entity
+@org.hibernate.annotations.DynamicUpdate
 @Table(name = "chat_channel_members")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PROTECTED)
@@ -41,6 +42,10 @@ public class ChatChannelMemberEntity extends BaseEntity {
     private Integer unreadCount = 0;
 
     private LocalDateTime lastReadAt;
+
+    /** NULLは旧分の暫定集計が残ることを表す。更新は現在値を確認する限定SQLのみ。 */
+    @Column(updatable = false)
+    private Long lastReadSequence;
 
     @Column(nullable = false)
     @Builder.Default

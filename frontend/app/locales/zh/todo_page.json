@@ -44,7 +44,6 @@
       "status_change_failed": "更改状态失败",
       "status_update_failed": "更新状态失败",
       "bulk_failed": "批量更改失败",
-      "delete_from_detail": "请在待办详情页删除团队或组织的待办",
       "created": "已创建待办",
       "refresh_failed": "重新获取最新待办列表失败"
     },

@@ -66,7 +66,7 @@ const general = messages('ja', 'feedback') as unknown as {
   inbox: {
     title: string
     anonymous: string
-    viewAsUser: string
+    requestSupportAccess: string
     respond: { title: string; publicResponse: string; submit: string; success: string }
     statusChange: { success: string }
   }
@@ -354,7 +354,7 @@ test('運営宛て: 投稿モーダルからの匿名の意見は「匿名」と
     expectSubmitter(listed.find((f) => f.id === id), isAnonymous)
     const target = rowOf(page, title)
     await expect(target.locator('td').nth(2)).toHaveText(isAnonymous ? general.inbox.anonymous : `User #${userIds.submitter}`)
-    await expect(target.getByRole('button', { name: general.inbox.viewAsUser, exact: true })).toHaveCount(isAnonymous ? 0 : 1)
+    await expect(target.getByRole('button', { name: general.inbox.requestSupportAccess, exact: true })).toHaveCount(isAnonymous ? 0 : 1)
   }
   await shot(page, info, 'general-list')
 

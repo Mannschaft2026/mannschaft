@@ -38,6 +38,7 @@ public class ChatMessageFacade {
     /** 編集・削除後に、一覧プレビューの招待カード文言を（トランザクションの外で）確定する。 */
     private final ChatInviteCardPreviewRefresher inviteCardPreviewRefresher;
     private final ChatChannelLifecycleAccess channelLifecycleAccess;
+    private final ChatChannelWriteTransaction channelWriteTransaction;
 
     /** チャンネルのメッセージ一覧を取得する（閲覧認可）。 */
     public CursorPagedResponse<MessageResponse> listMessages(
@@ -64,34 +65,45 @@ public class ChatMessageFacade {
      * 通常チャンネルはチャンネルメンバーであることを要求する。REST と WebSocket の両経路がここを通る。
      */
     public MessageResponse sendMessage(Long channelId, SendMessageRequest request, Long senderId) {
-        channelAccessGuard.checkChannelPostAccess(
-                channelService.findChannelOrThrow(channelId), senderId, ChatErrorCode.CHANNEL_NOT_FOUND);
-        return messageService.sendMessage(channelId, request, senderId);
+        ChatChannelEntity channel = channelService.findChannelOrThrow(channelId);
+        ChatChannelMutationScope.Snapshot snapshot = channelLifecycleAccess.capture(channel);
+        channelAccessGuard.checkChannelPostAccess(channel, senderId, ChatErrorCode.CHANNEL_NOT_FOUND);
+        channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND);
+        return channelWriteTransaction.executeUnread(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND,
+                () -> messageService.sendMessage(channelId, request, senderId));
     }
 
     /** メッセージを編集する（送信者本人のみ）。 */
     public MessageResponse editMessage(Long messageId, EditMessageRequest request, Long userId) {
         ChatMessageEntity message = messageService.findMessageOrThrow(messageId);
         ChatChannelEntity channel = channelAccessGuard.channelOfMessage(message);
+        ChatChannelMutationScope.Snapshot snapshot = channelLifecycleAccess.capture(channel);
         // 先行リリース（A3-5）: 閉鎖中の範囲外チャンネルは、見える人・送信者本人に 403（所有者判定より先）
         channelAccessGuard.requireScopeOpenForMessageActor(channel, message, userId);
         channelAccessGuard.requireMessageOwner(channel, message, userId);
-        MessageResponse response = messageService.editMessage(messageId, request, userId);
-        inviteCardPreviewRefresher.refresh(channel.getId());
+        channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.MESSAGE_NOT_FOUND);
+        MessageResponse response = channelWriteTransaction.executeUnread(snapshot, ChatErrorCode.MESSAGE_NOT_FOUND,
+                () -> messageService.editMessage(messageId, request, userId));
+        inviteCardPreviewRefresher.refresh(snapshot);
         return response;
     }
 
     /**
      * メッセージを削除する（F04.2 §5: 投稿者本人 / チャンネル OWNER・ADMIN /
-     * スコープ ADMIN / SYSTEM_ADMIN。DEPUTY_ADMIN は MANAGE_CHAT 登録後の CMP-261107-2134 で広げる）。
+     * スコープ ADMIN、または MANAGE_CHAT を明示付与された DEPUTY_ADMIN。所属の無い SYSTEM_ADMIN は部外者と同一の 404）。
      */
     public void deleteMessage(Long messageId, Long userId) {
         ChatMessageEntity message = messageService.findMessageOrThrow(messageId);
         ChatChannelEntity channel = channelAccessGuard.channelOfMessage(message);
+        ChatChannelMutationScope.Snapshot snapshot = channelLifecycleAccess.capture(channel);
         channelAccessGuard.requireScopeOpenForMessageActor(channel, message, userId);
         boolean moderation = channelAccessGuard.requireMessageDeletable(channel, message, userId);
-        messageService.deleteMessage(messageId, userId);
-        inviteCardPreviewRefresher.refresh(channel.getId());
+        channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.MESSAGE_NOT_FOUND);
+        channelWriteTransaction.executeUnread(snapshot, ChatErrorCode.MESSAGE_NOT_FOUND, () -> {
+            messageService.deleteMessage(messageId, userId);
+            return null;
+        });
+        inviteCardPreviewRefresher.refresh(snapshot);
         if (moderation) {
             // F04.2 §6 監査: CHAT_MESSAGE_DELETED_BY_ADMIN（投稿者本人以外による削除）
             log.info("CHAT_MESSAGE_DELETED_BY_ADMIN: messageId={}, channelId={}, operatorUserId={}, senderId={}",
@@ -111,9 +123,12 @@ public class ChatMessageFacade {
      */
     public MessageResponse togglePin(Long messageId, boolean pinned, Long userId) {
         ChatMessageEntity message = messageService.findMessageOrThrow(messageId);
-        channelAccessGuard.checkChannelPostAccess(
-                channelAccessGuard.channelOfMessage(message), userId, ChatErrorCode.MESSAGE_NOT_FOUND);
-        return messageService.togglePin(messageId, pinned, userId);
+        ChatChannelEntity channel = channelAccessGuard.channelOfMessage(message);
+        ChatChannelMutationScope.Snapshot snapshot = channelLifecycleAccess.capture(channel);
+        channelAccessGuard.checkChannelPostAccess(channel, userId, ChatErrorCode.MESSAGE_NOT_FOUND);
+        channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.MESSAGE_NOT_FOUND);
+        return channelWriteTransaction.execute(snapshot, ChatErrorCode.MESSAGE_NOT_FOUND,
+                () -> messageService.togglePin(messageId, pinned, userId));
     }
 
     /**

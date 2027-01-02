@@ -184,6 +184,7 @@
     "feed": {
       "unavailable": "Diese Ankündigungen können nicht angezeigt werden. Sie existieren möglicherweise nicht oder du hast keine Berechtigung, sie anzusehen.",
       "load_failed": "Ankündigungen konnten nicht geladen werden"
-    }
+    },
+    "template_default_name": "{name} (Standard)"
   }
 }

@@ -134,11 +134,15 @@ public class ConfirmableNotificationReminderBatchService {
         Locale locale = Locale.forLanguageTag(userLocaleCache.getLocale(ctx.senderId()));
         String title = messageSource.getMessage(
                 "notification.confirmable.senderAlert.title", null, "確認通知のアラート", locale);
+        // 募集確定の固定件名だけを送信者の言語で組み立てる。同じ文面でも自由入力は訳さない。
+        String notificationTitle = "MARKET_FINALIZE".equals(ctx.sourceType())
+                ? messageSource.getMessage("notification.confirmable.senderAlert.marketFinalizeTitle",
+                        null, ctx.notificationTitle(), locale)
+                : ctx.notificationTitle();
         String body = messageSource.getMessage(
                 "notification.confirmable.senderAlert.body",
-                new Object[]{ctx.confirmRate(), ctx.alertThreshold(), ctx.notificationTitle()},
-                "確認率が " + ctx.confirmRate() + "% です（閾値: " + ctx.alertThreshold() + "%）: "
-                        + ctx.notificationTitle(),
+                new Object[]{ctx.confirmRate(), ctx.alertThreshold(), notificationTitle},
+                "確認率が " + ctx.confirmRate() + "% です（閾値: " + ctx.alertThreshold() + "%）: " + notificationTitle,
                 locale);
         var commit = reminderRunner.commitSenderAlert(ctx, title, body);
         if (commit.isEmpty()) {

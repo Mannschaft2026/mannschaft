@@ -8,10 +8,12 @@ import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.todo.ProjectStatus;
+import com.mannschaft.app.todo.ProjectVisibility;
 import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.CreateProjectRequest;
 import com.mannschaft.app.todo.dto.ProjectResponse;
+import com.mannschaft.app.todo.policy.ProjectAction;
 import com.mannschaft.app.todo.security.ProjectAccessGuard;
 import com.mannschaft.app.todo.service.ProjectService;
 import com.mannschaft.app.todo.service.TodoService;
@@ -36,6 +38,7 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -56,7 +59,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * {@link UserProjectController} の単体テスト（F02.3 個人プロジェクト API 試練）。
  *
  * <p>受け入れ条件 AC-2〜AC-9 を MockMvc で検証する。AC-5〜AC-7（IDOR / 他スコープ）は、
- * {@link ProjectAccessGuard#validatePersonalProjectAccess(Long, Long)} が
+ * {@link ProjectAccessGuard#authorize} が
  * 他人 / 他スコープのプロジェクトに対して TODO_001（404）を投げる前提でアサートする。
  * 試練フェーズでは UserProjectController が guard を呼び出していないため、これらは red になる
  * （出陣で各 EP に guard を配線して green 化する）。</p>
@@ -81,6 +84,9 @@ class UserProjectControllerTest {
     @Mock
     private MessageSource messageSource;
 
+    @Mock
+    private com.mannschaft.app.todo.security.TodoAccessGuard todoAccessGuard;
+
     @InjectMocks
     private UserProjectController controller;
 
@@ -90,6 +96,8 @@ class UserProjectControllerTest {
     private static final Long USER_ID = 1L;
     private static final Long OTHER_USER_ID = 999L;
     private static final Long PROJECT_ID = 100L;
+    /** 窓口が返す「見られる公開範囲」。一覧はこれをそのまま検索条件へ渡す。 */
+    private static final Set<ProjectVisibility> VISIBILITIES = Set.of(ProjectVisibility.PUBLIC);
     private static final Long MILESTONE_ID = 1000L;
 
     @BeforeEach
@@ -98,6 +106,8 @@ class UserProjectControllerTest {
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler(messageSource))
                 .build();
+        given(projectAccessGuard.authorizeScope(ProjectAction.VIEW, TodoScopeType.PERSONAL, USER_ID, USER_ID))
+                .willReturn(VISIBILITIES);
     }
 
     /** テスト用の最小 ProjectResponse を生成する。 */
@@ -114,7 +124,8 @@ class UserProjectControllerTest {
     /** IDOR 用: guard が TODO_001（404）を投げるようスタブする。 */
     private void stubGuardThrowsNotFound() {
         doThrow(new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND))
-                .when(projectAccessGuard).validatePersonalProjectAccess(eq(USER_ID), eq(PROJECT_ID));
+                .when(projectAccessGuard).authorize(
+                        any(ProjectAction.class), eq(PROJECT_ID), eq(TodoScopeType.PERSONAL), eq(USER_ID), eq(USER_ID));
     }
 
     // ============================================================
@@ -135,7 +146,7 @@ class UserProjectControllerTest {
                         List.of(sampleProject()),
                         new PagedResponse.PageMeta(1L, 0, 20, 1));
                 given(projectService.listProjects(
-                        eq(TodoScopeType.PERSONAL), eq(USER_ID), eq(ProjectStatus.ACTIVE), anyInt(), anyInt()))
+                        eq(TodoScopeType.PERSONAL), eq(USER_ID), eq(ProjectStatus.ACTIVE), eq(VISIBILITIES), anyInt(), anyInt()))
                         .willReturn(paged);
 
                 mockMvc.perform(get("/api/v1/users/me/projects"))
@@ -146,7 +157,7 @@ class UserProjectControllerTest {
 
                 // PERSONAL スコープ + 現在ユーザー ID で問い合わせていることを検証
                 verify(projectService).listProjects(
-                        eq(TodoScopeType.PERSONAL), eq(USER_ID), eq(ProjectStatus.ACTIVE), anyInt(), anyInt());
+                        eq(TodoScopeType.PERSONAL), eq(USER_ID), eq(ProjectStatus.ACTIVE), eq(VISIBILITIES), anyInt(), anyInt());
             }
         }
     }
@@ -168,7 +179,7 @@ class UserProjectControllerTest {
                 PagedResponse<ProjectResponse> paged = PagedResponse.of(
                         List.of(), new PagedResponse.PageMeta(0L, 0, 20, 0));
                 given(projectService.listProjects(
-                        eq(TodoScopeType.PERSONAL), eq(USER_ID), eq(ProjectStatus.ACTIVE), eq(0), eq(20)))
+                        eq(TodoScopeType.PERSONAL), eq(USER_ID), eq(ProjectStatus.ACTIVE), eq(VISIBILITIES), eq(0), eq(20)))
                         .willReturn(paged);
 
                 mockMvc.perform(get("/api/v1/users/me/projects"))
@@ -176,7 +187,7 @@ class UserProjectControllerTest {
 
                 // @RequestParam defaultValue が効いて status=ACTIVE, page=0, size=20 で呼ばれること
                 verify(projectService).listProjects(
-                        eq(TodoScopeType.PERSONAL), eq(USER_ID), eq(ProjectStatus.ACTIVE), eq(0), eq(20));
+                        eq(TodoScopeType.PERSONAL), eq(USER_ID), eq(ProjectStatus.ACTIVE), eq(VISIBILITIES), eq(0), eq(20));
             }
         }
     }

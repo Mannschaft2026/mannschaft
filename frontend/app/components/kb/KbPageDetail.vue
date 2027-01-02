@@ -325,7 +325,7 @@ defineExpose({
       <!-- eslint-disable vue/no-v-html -->
       <div
         v-if="page.body"
-        class="article-body break-words text-sm leading-relaxed"
+        class="article-body user-html break-words text-sm leading-relaxed"
         v-html="sanitizeHtml(page.body)"
       />
       <!-- eslint-enable vue/no-v-html -->

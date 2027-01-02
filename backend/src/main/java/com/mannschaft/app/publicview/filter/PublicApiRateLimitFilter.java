@@ -235,17 +235,25 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final Pattern TOURNAMENT_LIST_PATH =
             Pattern.compile("^/api/v1/public/organizations/([^/]+)/tournaments(/[^/]+)?$");
 
+    /**
+     * CMP-261216-1827: 公開大会ページの部門一覧（{@code .../tournaments/{id}/divisions}）と参加チーム一覧
+     * （{@code .../divisions/{id}/participants}）。1 部門ぶんの軽い一覧なので TOURNAMENT_LIST zone を共有する。
+     */
+    private static final Pattern TOURNAMENT_DIVISION_LIST_PATH = Pattern.compile(
+            "^/api/v1/public/organizations/([^/]+)/tournaments/([^/]+)/divisions(/([^/]+)/participants)?$");
+
     private static final Pattern TOURNAMENT_FOLDERS_PATH =
             Pattern.compile("^/api/v1/tournaments/([^/]+)/(divisions/([^/]+)/)?folders$");
 
     /**
-     * 公開大会の重い集計エンドポイント（順位表 / マトリクス / ランキング / 組み合わせ表）。
+     * 公開大会の重い集計エンドポイント（順位表 / マトリクス / 節ごとの結果 / ランキング / 組み合わせ表）。
+     * 節ごとの結果（CMP-261216-1827）は部門の全試合をまとめて返すため本 zone に入れる。
      * 未認証で連打されると DB 負荷が大きいため、PUBLIC_API より厳しい独立 zone
      * （TOURNAMENT_AGGREGATE・20/min/IP・80/min/user）で守る。
      */
     private static final Pattern TOURNAMENT_AGGREGATE_PATH = Pattern.compile(
             "^/api/v1/public/organizations/([^/]+)/tournaments/([^/]+)/"
-                    + "(divisions/([^/]+)/(standings|matrix)|rankings/([^/]+)|bracket)$");
+                    + "(divisions/([^/]+)/(standings|matrix|matchdays)|rankings/([^/]+)|bracket)$");
 
     /** 埋め込みウィジェット版の重い集計エンドポイント。TOURNAMENT_AGGREGATE zone を共有する。 */
     private static final Pattern EMBED_AGGREGATE_PATH = Pattern.compile(
@@ -294,14 +302,14 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
     private static final Pattern LINE_WEBHOOK_PATH =
             Pattern.compile("^/api/v1/line/webhook/([^/]+)$");
     /**
-     * Incoming Webhook 受信口（{@code POST /incoming/{token}}）。
+     * Incoming Webhook 受信口（{@code POST /api/v1/webhooks/incoming/{token}}）。
      *
      * <p>ハンドラは {@code IncomingWebhookController#processIncoming} に実在する
      * （{@code @AuthorizedInService} 付与・認可根治戦役 Wave5 監査済）。パスに含まれる
      * トークンのみで認証するため、<b>トークン総当りの抑止が要る</b>のでレート制限対象に含める。</p>
      */
     private static final Pattern INCOMING_WEBHOOK_PATH =
-            Pattern.compile("^/incoming/([^/]+)$");
+            Pattern.compile("^/api/v1/webhooks/incoming/([^/]+)$");
 
     /** レート制限の種別。zone 名前空間の隔離と監査ログ種別の分岐に用いる。 */
     private enum Target {
@@ -429,6 +437,7 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
             return Target.PUBLIC_API;
         }
         if (TOURNAMENT_LIST_PATH.matcher(path).matches()
+                || TOURNAMENT_DIVISION_LIST_PATH.matcher(path).matches()
                 || TOURNAMENT_FOLDERS_PATH.matcher(path).matches()) {
             return Target.TOURNAMENT_LIST;
         }
@@ -548,7 +557,7 @@ public class PublicApiRateLimitFilter extends AbstractRateLimitFilter {
                 "/api/v1/public/blog-posts/preview/[^/]+",
                 "/api/v1/public/blog-posts/preview/*");
         // CMP-261224-1347: Webhook の URL の合言葉（LINE・Incoming）も同じ理由で載せない。
-        normalized = normalized.replaceAll("^(/api/v1/line/webhook|/incoming)/[^/]+", "$1/*");
+        normalized = normalized.replaceAll("^(/api/v1/line/webhook|/api/v1/webhooks/incoming)/[^/]+", "$1/*");
         // 数値（Long range）を * に置換
         return normalized.replaceAll("/[0-9]+", "/*");
     }

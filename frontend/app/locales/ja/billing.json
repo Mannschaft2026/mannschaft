@@ -501,6 +501,38 @@
       "generic": "処理に失敗しました。時間をおいて再度お試しください"
     },
     "priceRevisions": {
+      "labels": {
+        "productKind": {
+          "PLAN": "プラン",
+          "ADDON": "アドオン"
+        },
+        "productKey": {
+          "FREE": "フリー",
+          "BASIC": "ベーシック",
+          "FULL": "フル"
+        },
+        "scopeKind": {
+          "USER": "個人",
+          "TEAM": "チーム",
+          "ORG": "組織"
+        },
+        "taxBehavior": {
+          "EXCLUSIVE": "税抜",
+          "INCLUSIVE": "税込"
+        },
+        "status": {
+          "DRAFT": "下書き",
+          "PROVISIONING": "価格準備中",
+          "PROVISION_FAILED": "価格準備失敗",
+          "READY": "準備完了",
+          "SCHEDULED": "適用予約済み",
+          "ACTIVE": "適用中",
+          "RETIRED": "終了済み",
+          "CANCELLED": "取り消し済み"
+        }
+      },
+      "taxBehaviorHelp": "税抜は税を含まない金額、税込は税を含む金額を入力します。",
+      "productKeyFallback": "商品キー: {key}",
       "todoPriceNotFound": "Stripeで該当する価格が見つかりませんでした。商品と価格を確認し、この画面の再試行から準備してください。",
       "todoAttributeMismatch": "Stripeの価格情報が一致しません。金額・通貨・税・請求周期を確認し、正しい価格を用意してから再試行してください。",
       "createTitle": "価格改定を作成",
@@ -526,12 +558,12 @@
       "retryProvisionAction": "Provision再試行",
       "reconcileProvisionAction": "Provision回収",
       "activateAction": "Activate実行",
-      "createSuccess": "価格改定を作成しました（DRAFT）",
+      "createSuccess": "価格改定の下書きを作成しました",
       "provisionSuccess": "Provisionを実行しました",
       "retryProvisionSuccess": "Provisionを再試行しました",
       "reconcileProvisionSuccess": "Provisionを回収しました",
       "activateSuccess": "価格改定を適用しました",
-      "confirmActivate": "この価格改定を適用しますか？（全バンドがREADYの場合のみ実行できます）",
+      "confirmActivate": "この価格改定を適用しますか？（全バンドの準備が完了した場合のみ実行できます）",
       "cancelAction": "取り消す",
       "confirmCancel": "この価格改定を取り消しますか？取り消すと元に戻せません（Stripe 側で作成済みの価格はそのまま残ります）。",
       "cancelSuccess": "価格改定を取り消しました",
@@ -556,7 +588,7 @@
       "attemptCount": "試行回数",
       "provisionErrorLabel": "エラー内容",
       "backToList": "一覧に戻る",
-      "activateDisabledReason": "全バンドがREADYになるまでActivateは実行できません",
+      "activateDisabledReason": "全バンドの準備が完了するまで適用できません",
       "notice": {
         "nextCycle": "既存契約は次の請求周期まで現在の価格のままです（即時には変わりません）",
         "noSaleOnPartialFailure": "一部バンドのProvisionに失敗している間は、その価格帯での新規販売・プラン変更はできません"

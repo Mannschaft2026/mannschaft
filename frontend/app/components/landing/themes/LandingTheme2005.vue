@@ -24,7 +24,7 @@ const steps = [
       <div class="header-inner">
         <div class="brand-area">
           <span class="logo-text">Mannschaft</span>
-          <span class="beta-badge" aria-label="ベータ版">BETA</span>
+          <span class="beta-badge" :aria-label="t('landing.era_themes.y2005.beta_label')">BETA</span>
         </div>
         <nav class="header-nav" :aria-label="t('landing.layout.nav_label')">
           <NuxtLink to="/login" class="nav-link">{{ t('landing.layout.login') }}</NuxtLink>
@@ -54,7 +54,7 @@ const steps = [
     <!-- 機能カードグリッド -->
     <section class="features-section" aria-labelledby="features2005-heading">
       <div class="section-inner">
-        <h2 id="features2005-heading" class="section-heading">{{ t('landing.features.heading') }}</h2>
+        <h2 id="features2005-heading" class="section-heading">{{ t('landing.features.heading_main') }}{{ t('landing.features.heading_kamo') }}</h2>
         <div class="features-grid">
           <div
             v-for="f in features"

@@ -37,4 +37,11 @@ public interface TodoAssigneeRepository extends JpaRepository<TodoAssigneeEntity
      * TODO内の担当者数を取得する。
      */
     long countByTodoId(Long todoId);
+
+    /** 指定した TODO のうち、利用者が担当しているものの ID（呼び出し側で空コレクションを渡さないこと）。 */
+    @org.springframework.data.jpa.repository.Query(
+            "SELECT ta.todoId FROM TodoAssigneeEntity ta WHERE ta.userId = :userId AND ta.todoId IN :todoIds")
+    List<Long> findTodoIdsAssignedTo(@org.springframework.data.repository.query.Param("userId") Long userId,
+                                     @org.springframework.data.repository.query.Param("todoIds")
+                                     java.util.Collection<Long> todoIds);
 }

@@ -18,7 +18,10 @@
       "year_to": "Año de fin",
       "no_data": "No hay datos de plan de reparación",
       "total": "Total",
-      "cpi_note": "IPC: 2024=100, directriz R5 del Ministerio 1,5%/año"
+      "cpi_note": "IPC: 2024=100, directriz R5 del Ministerio 1,5%/año",
+      "layer_toggle_label": "Visualización del coste de reparación:",
+      "amount_axis": "Coste de reparación (JPY)",
+      "coming_soon": "(próximamente)"
     },
     "category": {
       "EXTERIOR": "Exterior / Pintura",

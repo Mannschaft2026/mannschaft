@@ -50,11 +50,21 @@ public class StandingsQueryService {
 
     /**
      * 順位表を取得する。
+     *
+     * <p>CMP-261216-1827: 参加チームは部門単位で 1 回だけ引く（旧実装は順位の行ごとに findById しており、
+     * 参加チーム数に比例して SQL が増えていた）。表示名の規則は従来どおり。</p>
      */
     public List<StandingResponse> getStandings(Long divisionId) {
         List<TournamentStandingEntity> standings = standingRepository.findByDivisionIdOrderByRankAsc(divisionId);
+        if (standings.isEmpty()) {
+            return List.of();
+        }
+        Map<Long, TournamentParticipantEntity> participants = new HashMap<>();
+        for (TournamentParticipantEntity p : participantRepository.findByDivisionIdOrderBySeedAsc(divisionId)) {
+            participants.put(p.getId(), p);
+        }
         return standings.stream().map(s -> {
-            TournamentParticipantEntity participant = participantRepository.findById(s.getParticipantId()).orElse(null);
+            TournamentParticipantEntity participant = participants.get(s.getParticipantId());
             Long teamId = participant != null ? participant.getTeamId() : null;
             String teamName = participant != null && participant.getDisplayName() != null
                     ? participant.getDisplayName() : "Team " + teamId;

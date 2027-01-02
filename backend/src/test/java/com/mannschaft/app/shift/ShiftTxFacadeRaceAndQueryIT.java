@@ -110,8 +110,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *       待たずに 404。許可された管理者は認可の後に {@code FOR UPDATE} へ進む（要求スレッドが {@code findByIdForUpdate} の中で塞がれている状態が
  *       現れるまで条件待ちして確認する。固定 sleep は使わない）。</li>
  *   <li>K7（CMP-260903-0701 Codex P2）: 未公開の秘匿判定が SUPPORTER（NON_VIEWER）と判定した直後に MEMBER への昇格が
- *       commit されても、交代申請の承諾・作成、変更依頼の作成は所属の再判定で通らず、判定時点の 403 COMMON_002 で止まり
- *       DB は不変であること。</li>
+ *       commit されても、交代申請の承諾・作成、変更依頼の作成は所属の再判定で通らず、判定時点の拒否（作成は 403 COMMON_002、
+ *       承諾は CMP-261224-1608 Q3 是により不在と同一の 404 SHIFT_005）で止まり DB は不変であること。</li>
  *   <li>AC-18: 許可経路で、認可のクエリ（Gate）・scope 解決・tx 本体を分けて数え、合計が一致し、
  *       自ドメインの読み直しがちょうど 1 巡（scope と同数）増えていること。</li>
  *   <li>AC-18b（CMP-260905-1630）: 未公開の秘匿を足した参照系 4 GET と変更依頼の一覧・作成の SQL 本数を固定し、
@@ -703,8 +703,15 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
     private void installHookAfterAuthorization(Hook hook) {
         Runnable mutate = this::softDeleteSchedule;
         switch (hook) {
-            case GATE_MEMBER -> Mockito.doAnswer(afterDecision("requireMemberOrConceal(除外)", r -> true, mutate))
-                    .when(manageGate).requireMemberOrConceal(any(), any(), any(), anyBoolean());
+            case GATE_MEMBER -> {
+                // 作成（swap・change）は在籍の判定点（SUPPORTER 除外版）の直後。
+                Mockito.doAnswer(afterDecision("requireMemberOrConceal(除外)", r -> true, mutate))
+                        .when(manageGate).requireMemberOrConceal(any(), any(), any(), anyBoolean());
+                // CMP-261224-1608: 交代の承諾（申請者以外）は、閲覧できない人を不在へ畳む在籍の判定点の直後
+                // （公開側では prior 付き版がこの公開版へ委ねる）。
+                Mockito.doAnswer(afterDecision("requireMemberOrConcealFromNonViewer", r -> true, mutate))
+                        .when(manageGate).requireMemberOrConcealFromNonViewer(any(), any(), any());
+            }
             case GATE_ADMIN -> {
             // CMP-260905-1630: 未公開では秘匿ゲート（concealHiddenFromNonViewer）が権限の判定を終え、後段（package-private の
             // prior 付き版）はその結果を使うだけなので、秘匿ゲートが判定したとき（UNCHECKED 以外）だけその直後に削除する。
@@ -715,6 +722,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                 Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
                                 ShiftTxFacadeRaceAndQueryIT::concealDecided, mutate))
                         .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+                // CMP-261224-1608: 交代の承認/却下・取消（申請者以外）は秘匿ゲートを通らず、閲覧できない人を不在へ畳む
+                // 管理の判定点（公開状態に依らず 1 回で判定を終える）だけを通るので、その直後。
+                Mockito.doAnswer(afterDecision("requireManageOrConcealFromNonViewer", r -> true, mutate))
+                        .when(manageGate).requireManageOrConcealFromNonViewer(any(), any(), any());
             }
             case GATE_OWNER_OR_ADMIN -> Mockito.doAnswer(afterDecision("requireOwnerOrManageOrConceal", r -> true, mutate))
                     .when(manageGate).requireOwnerOrManageOrConceal(any(), any(), any(), any());
@@ -887,7 +898,7 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
 
     @ParameterizedTest(name = "K7: {0}")
     @EnumSource(PromotedAfterConcealOp.class)
-    @DisplayName("K7: 未公開で秘匿判定が SUPPORTER（NON_VIEWER）と判定した直後に MEMBER へ昇格しても、判定時点の 403 で止まり DB は変わらない")
+    @DisplayName("K7: 未公開で秘匿判定が SUPPORTER（NON_VIEWER）と判定した直後に MEMBER へ昇格しても、判定時点の拒否（作成は 403・交代の承諾は不在と同じ 404）で止まり DB は変わらない")
     void 秘匿判定の後に昇格しても業務処理へ進まない(PromotedAfterConcealOp op) throws Exception {
         // setUp のシフト表は DRAFT（未公開）。SUPPORTER は秘匿ゲートで NON_VIEWER（後段の 403 に任せる）になる。
         tx.executeWithoutResult(s -> {
@@ -899,16 +910,25 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         Mockito.doAnswer(afterDecision("concealHiddenFromNonViewer",
                         r -> r == ShiftManageAccessGate.ViewAccess.NON_VIEWER, this::promoteSupporterToMember))
                 .when(manageGate).concealHiddenFromNonViewer(any(), any(), any());
+        // CMP-261224-1608: 交代の承諾（申請者以外）は、閲覧できない人を不在へ畳む秘匿ゲートで判定する。
+        Mockito.doAnswer(afterDecision("concealHiddenAsAbsentFromNonViewer",
+                        r -> r == ShiftManageAccessGate.ViewAccess.NON_VIEWER, this::promoteSupporterToMember))
+                .when(manageGate).concealHiddenAsAbsentFromNonViewer(any(), any());
 
         setAuth(supporterId);
         MvcResult result = mockMvc.perform(request).andReturn();
 
-        // フックが実際に走った（判定の直後に昇格が commit された）ことを先に確かめる。走っていなければ 403 の根拠が崩れる。
+        // フックが実際に走った（判定の直後に昇格が commit された）ことを先に確かめる。走っていなければ拒否の根拠が崩れる。
         assertMutatedOnlyAfterDecision();
         assertThat(activeRoleKind(supporterId)).as("フックで MEMBER へ昇格していること").isEqualTo(RoleKind.MEMBER.name());
         String content = result.getResponse().getContentAsString();
-        assertThat(result.getResponse().getStatus()).as(content).isEqualTo(403);
-        assertThat((String) JsonPath.read(content, "$.error.code")).isEqualTo(CommonErrorCode.COMMON_002.getCode());
+        // CMP-261224-1608（マスター裁定 2026-12-29 Q3 是）: 交代の承諾は、閲覧できない SUPPORTER を不在の依頼と同じ
+        // 404 SHIFT_005 で拒否する（承諾の成功条件は変えない）。作成・変更依頼の作成は従来どおり判定時点の 403。
+        // どちらも、判定の後の昇格で再判定を通って業務処理へ進まないことは同じ。
+        boolean concealedAsAbsent = op == PromotedAfterConcealOp.SWAP_ACCEPT;
+        assertThat(result.getResponse().getStatus()).as(content).isEqualTo(concealedAsAbsent ? 404 : 403);
+        assertThat((String) JsonPath.read(content, "$.error.code")).isEqualTo(concealedAsAbsent
+                ? ShiftErrorCode.SWAP_REQUEST_NOT_FOUND.getCode() : CommonErrorCode.COMMON_002.getCode());
         assertThat(snapshot()).as("拒否後も swap / change / 枠の行は version・更新時刻まで不変").isEqualTo(before);
     }
 
@@ -928,6 +948,54 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                     .setParameter("uid", supporterId).setParameter("tid", teamId).executeUpdate();
             MembershipTestHelper.insertMembership(em, supporterId, ScopeType.TEAM, teamId, RoleKind.MEMBER);
         });
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // K8（CMP-261224-1608 Codex P1）: 公開済みの依頼の承諾で、在籍の無い人の在籍判定の途中に SUPPORTER の加入が
+    // commit されても、判定時点の事実（在籍なし → 不在と同一の 404）で止まり、承諾（業務処理）へ進まない
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("K8: 公開済みの依頼を在籍の無い人が承諾する途中で SUPPORTER として加入しても、在籍と SUPPORTER の判定は同じ読み取りで行い、不在と同じ 404 SHIFT_005 で止まり DB は変わらない")
+    void 承諾の在籍判定の途中でSUPPORTERとして加入しても承諾できない() throws Exception {
+        updateScheduleStatus(ShiftScheduleStatus.COLLECTING);
+        Long swapId = newSwap();
+        String before = snapshot();
+        // 判定点の最初の在籍の読み取り（是正前は SUPPORTER の判定、是正後は在籍の種別の一括読み取り）の直後に、
+        // 在籍の無い outsider を SUPPORTER として加入させる（別 tx で commit）。1 回だけ。
+        java.util.concurrent.atomic.AtomicBoolean joined = new java.util.concurrent.atomic.AtomicBoolean();
+        Answer<Object> joinAfterFirstRead = inv -> {
+            Object result = inv.callRealMethod();
+            if (outsiderId.equals(inv.getArgument(0)) && joined.compareAndSet(false, true)) {
+                hookTrail.add(inv.getMethod().getName());
+                joinOutsiderAsSupporter();
+                hookTrail.add(MUTATED);
+            }
+            return result;
+        };
+        Mockito.doAnswer(joinAfterFirstRead).when(accessControlService).isSupporter(any(), any(), any());
+        Mockito.doAnswer(joinAfterFirstRead).when(accessControlService)
+                .findActiveMembershipRoleKinds(any(), any(), any());
+
+        setAuth(outsiderId);
+        MvcResult result = mockMvc.perform(post("/api/v1/shifts/swap-requests/{id}/accept", swapId)).andReturn();
+
+        assertMutatedOnlyAfterDecision();
+        assertThat(activeRoleKind(outsiderId)).as("フックで SUPPORTER として加入していること")
+                .isEqualTo(RoleKind.SUPPORTER.name());
+        String content = result.getResponse().getContentAsString();
+        assertThat(result.getResponse().getStatus()).as(content).isEqualTo(404);
+        assertThat((String) JsonPath.read(content, "$.error.code"))
+                .isEqualTo(ShiftErrorCode.SWAP_REQUEST_NOT_FOUND.getCode());
+        assertThat(snapshot()).as("拒否後も swap / 枠の行は version・更新時刻まで不変").isEqualTo(before);
+    }
+
+    /** 在籍の無い outsider を SUPPORTER として加入させる（別 tx で commit）。 */
+    private void joinOutsiderAsSupporter() {
+        TransactionTemplate requiresNew = new TransactionTemplate(transactionManager);
+        requiresNew.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        requiresNew.executeWithoutResult(s ->
+                MembershipTestHelper.insertMembership(em, outsiderId, ScopeType.TEAM, teamId, RoleKind.SUPPORTER));
     }
 
     private String activeRoleKind(Long userId) {
@@ -950,10 +1018,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         Long swap2 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
         Long swap3 = tx.execute(s -> swapRepository.save(buildSwap(memberId)).getId());
         // JIT・キャッシュの初回コストを測定から外す（同種の呼び出しを 1 回流しておく）
-        manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
+        manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
 
         long gateQueries = countStatements(() ->
-                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+                manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
         long scopeQueries = countStatements(() -> swapService.resolveSwapScope(swap1));
         long bodyQueries = countStatements(() -> swapService.acceptSwapRequest(swap2, member2Id));
         long facadeQueries = countStatements(() -> swapFacade.acceptSwapRequest(swap3, member2Id));
@@ -961,7 +1029,8 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
                 gateQueries, scopeQueries, bodyQueries, facadeQueries);
 
         // 認可（Gate）のクエリは Gate 単体で測った本数がそのまま Facade 全体に含まれる（下の合計の等式）。
-        // Facade が認可のクエリを増やしていない（= 是正前と同じ認可クエリ数）ことは、この等式で固定する。
+        // Facade が認可のクエリを増やしていないことは、この等式で固定する。CMP-261224-1608: 申請者以外の承諾の在籍の判定点は
+        // requireMemberOrConcealFromNonViewer（在籍と SUPPORTER を同じ読み取りで判定。是正前の在籍 → SUPPORTER の 3 本より少ない）。
         // scope 解決: swap → slot → schedule の 3 本（是正前の解決経路と同じ）。
         assertThat(scopeQueries).as("scope 解決のクエリ数").isEqualTo(3L);
         // tx 本体: 読み直し（scope 解決と同じ 3 本）＋ UPDATE 1 本。是正前は読み直しが無かったので、増えたのは scope と同数の 1 巡。
@@ -977,10 +1046,10 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
         Long swap1 = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
         Long swap2 = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
         Long swap3 = tx.execute(s -> swapRepository.save(buildSpecificSwap(memberId, member2Id)).getId());
-        manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true);
+        manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND);
 
         long gateQueries = countStatements(() ->
-                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+                manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
         long scopeQueries = countStatements(() -> swapService.resolveSwapScope(swap1));
         long bodyQueries = countStatements(() -> swapService.acceptSwapRequest(swap2, member2Id));
         long facadeQueries = countStatements(() -> swapFacade.acceptSwapRequest(swap3, member2Id));
@@ -1002,7 +1071,7 @@ class ShiftTxFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest {
 
         long scopeQueries = countStatements(() -> swapService.resolveSwapScope(target));
         long gateQueries = countStatements(() ->
-                manageGate.requireMemberOrConceal(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND, true));
+                manageGate.requireMemberOrConcealFromNonViewer(member2Id, teamId, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));
         long viewQueries = countStatements(() -> manageGate.canView(member2Id, teamId));
         long facadeQueries = countStatements(() ->
                 acceptExpecting(target, member2Id, ShiftErrorCode.SWAP_REQUEST_NOT_FOUND));

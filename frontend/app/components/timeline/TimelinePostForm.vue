@@ -119,10 +119,6 @@ function onVideoUploaded(payload: { fileKey: string; fileName: string; fileSize:
   showSuccess(t('timeline.videoUploadSuccess'))
 }
 
-function onVideoUploadError(message: string) {
-  showError(message || t('timeline.videoUploadError'))
-}
-
 function removeVideo() {
   videoFileKey.value = null
   videoFileName.value = null
@@ -320,7 +316,6 @@ async function onSubmit() {
           :scope-id="scopeId"
           :disabled="submitting"
           @uploaded="onVideoUploaded"
-          @error="onVideoUploadError"
         />
         <Button
           v-if="scopeType !== 'PUBLIC'"

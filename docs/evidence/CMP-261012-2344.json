@@ -1,0 +1,196 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261012-2344",
+  "scope": "app",
+  "implementation": {
+    "pr": 6935,
+    "sha": "3cf292a723afc91465648a799f34e0bfefac3dbf"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "created_at が null でない全レコードで ^YYYY-MM-DDTHH:MM:SSZ$ に一致する。秒が 0 でも :00 を省かず、秒未満は切り捨てる（翌月へ繰り上がらない）",
+      "tests": [
+        {
+          "name": "AuditLogArchiveBatchServiceTest.秒まで固定で秒未満は切り捨て",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuditLogArchiveBatchServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "UTC 2026-10-31 15:30:00（JST 11/01 00:30）の行は 2026/10 のファイルに \"2026-10-31T15:30:00Z\" で入り、p_2026_10 を DROP する",
+      "tests": [
+        {
+          "name": "AuditLogArchiveBatchServiceTest.月末のJST翌月の行",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuditLogArchiveBatchServiceTest.java"
+        },
+        {
+          "name": "実機: 月の境界（2024-03/04 で実物の JSON を確認）",
+          "evidence": "docs/evidence/CMP-261012-2344-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "月の最終秒と翌月の月初は、それぞれ自分の月のファイルに入る",
+      "tests": [
+        {
+          "name": "AuditLogArchiveBatchServiceTest.月末の最終秒と月初",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuditLogArchiveBatchServiceTest.java"
+        },
+        {
+          "name": "実機: 月の境界（2024-03-31 23:59:59 と 2024-04-01 00:00:00）",
+          "evidence": "docs/evidence/CMP-261012-2344-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "UTC 12/31 15:00（JST 翌年 1/1）は前年12月のファイルに入り、閾値を含む月の行はアップロードも DROP もしない",
+      "tests": [
+        {
+          "name": "AuditLogArchiveBatchServiceTest.年末の境界と閾値の月",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuditLogArchiveBatchServiceTest.java"
+        },
+        {
+          "name": "実機: 年の境界（2024-12 と 2025-01、UTC 2027-01-01）",
+          "evidence": "docs/evidence/CMP-261012-2344-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "全パートで created_at の UTC 年月がファイル名の年月と一致し、ID と瞬間に重複も欠落もない（PAGE_SIZE+1 件の月）",
+      "tests": [
+        {
+          "name": "AuditLogArchiveBatchServiceTest.全パートの不変条件",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuditLogArchiveBatchServiceTest.java"
+        },
+        {
+          "name": "探索 E3: 2500件・1000件・1001件で重複0・欠落0",
+          "evidence": "docs/evidence/CMP-261012-2344-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "createdAt が null の後続行は created_at のキーを残して JSON null を出し、その月は DROP まで進む。対象0件の月はファイルも DROP も作らない",
+      "tests": [
+        {
+          "name": "AuditLogArchiveBatchServiceTest.createdAtがnull",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuditLogArchiveBatchServiceTest.java"
+        },
+        {
+          "name": "AuditLogArchiveBatchServiceTest.対象なし_何もしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuditLogArchiveBatchServiceTest.java"
+        },
+        {
+          "name": "AuditLogArchiveBatchServiceTest.空の月はDROPもアップロードもしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuditLogArchiveBatchServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "直列化に失敗したらアップロードも DROP もせず、失敗した月を例外で伝える。アップロードの失敗でも DROP しない",
+      "tests": [
+        {
+          "name": "AuditLogArchiveBatchServiceTest.直列化失敗",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuditLogArchiveBatchServiceTest.java"
+        },
+        {
+          "name": "AuditLogArchiveBatchServiceTest.R2アップロード失敗_DB削除を実行しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuditLogArchiveBatchServiceTest.java"
+        },
+        {
+          "name": "AuditLogArchiveBatchServiceTest.R2アップロード途中失敗_DB削除を実行しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuditLogArchiveBatchServiceTest.java"
+        },
+        {
+          "name": "探索 E6・E7: MinIO 停止と途中失敗で DROP しない",
+          "evidence": "docs/evidence/CMP-261012-2344-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "実機: 実物のパーティションと保持期間のうえで、月の境界と年の境界の行がこの形式で書き出される。SYSTEM_ADMIN は起動でき（202）、MEMBER・チーム ADMIN・他テナントは 403、未認証は 401",
+      "tests": [
+        {
+          "name": "実機検証（月の境界とロール横断・年の境界）",
+          "evidence": "docs/evidence/CMP-261012-2344-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "文書: db_scalability.md の表に月の基準・created_at の形式・旧形式との互換を書き、F10.3_audit_logs.md の将来実装という記述を実装済みの姿に直す",
+      "tests": [
+        {
+          "name": "アーカイブ・削除の表",
+          "evidence": "docs/architecture/db_scalability.md"
+        },
+        {
+          "name": "保持ポリシーの記述",
+          "evidence": "docs/features/F10.3_audit_logs.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "metadata は保存済みの文字列とバイト単位で一致して出る（occurredAt などを書き換えない）",
+      "tests": [
+        {
+          "name": "AuditLogArchiveBatchServiceTest.metadataは書き換えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/AuditLogArchiveBatchServiceTest.java"
+        },
+        {
+          "name": "実機: DB の値とのバイト比較",
+          "evidence": "docs/evidence/CMP-261012-2344-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52743883523,
+      "note": "PR #6935 head 3cf292a7: Backend — CI (PR Check) success（Sidebar module reachability だけ skipped）"
+    },
+    {
+      "runId": 52743883733,
+      "note": "PR #6935 head 3cf292a7: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 52743883541,
+      "note": "PR #6935 head 3cf292a7: PR 軽量検査 success"
+    },
+    {
+      "runId": 52743883542,
+      "note": "PR #6935 head 3cf292a7: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 52743883632,
+      "note": "PR #6935 head 3cf292a7: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 52743883534,
+      "note": "PR #6935 head 3cf292a7: Task-List PR Gate (trigger) success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6935"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261012-2344-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261012-2344-exploratory.md"
+    }
+  },
+  "regressions": []
+}

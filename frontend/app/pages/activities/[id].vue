@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { ActivityDetailResponse } from '~/types/activity'
 import { activityDisplayFields } from '~/utils/activityDetail'
 
 definePageMeta({ middleware: 'auth' })
 const route = useRoute()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { getActivity, publishActivity, getActivityAttachments, getActivityAttachmentDownloadUrl } =
   useActivityApi()
 const { handleApiError } = useErrorHandler()
@@ -82,7 +83,7 @@ async function publish(): Promise<void> {
     return
   publishing.value = true
   try {
-    if (record.value.version === null) throw new Error('活動記録の更新版を取得できません')
+    if (record.value.version === null) throw new Error('Activity record has no version')
     await publishActivity(record.value.id, record.value.version)
     notification.success(t('activity.publish.success'))
     await load()
@@ -157,16 +158,16 @@ watch(() => route.params.id, load)
       </p>
       <SectionCard>
         <p data-testid="activity-datetime">
-          {{ record.activityDate }} {{ record.activityTimeStart }}
+          {{ formatNumericLocalDate(record.activityDate, locale) }} {{ record.activityTimeStart }}
           <template v-if="record.activityEndDate || record.activityTimeEnd"
-            >— {{ record.activityEndDate }} {{ record.activityTimeEnd }}</template
+            >— {{ formatNumericLocalDate(record.activityEndDate, locale) }} {{ record.activityTimeEnd }}</template
           >
         </p>
         <!-- 既存rendererはDOMPurifyでHTMLをsanitizeしてから返す。 -->
         <!-- eslint-disable vue/no-v-html -- 既存sanitize済みMarkdown描画 -->
         <div
           v-if="!record.metadataOnly && record.description"
-          class="prose mt-3 max-w-none overflow-x-auto break-words dark:prose-invert"
+          class="user-html prose mt-3 max-w-none break-words dark:prose-invert"
           data-testid="activity-description"
           v-html="descriptionHtml"
         />

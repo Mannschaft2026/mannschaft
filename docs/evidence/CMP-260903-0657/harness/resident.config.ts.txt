@@ -1,0 +1,2 @@
+import config from './playwright.config'
+export default { ...config, testMatch: 'resident-fixture.spec.ts', outputDir: './resident-setup-results', reporter: [['list'], ['json', { outputFile: './resident-setup-results/report.json' }]] }

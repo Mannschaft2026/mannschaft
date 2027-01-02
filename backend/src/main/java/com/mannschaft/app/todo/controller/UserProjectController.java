@@ -1,9 +1,13 @@
 package com.mannschaft.app.todo.controller;
 
+import com.mannschaft.app.todo.security.TodoAccessGuard;
+import com.mannschaft.app.todo.policy.ProjectAction;
+import com.mannschaft.app.todo.policy.TodoAction;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.todo.ProjectStatus;
+import com.mannschaft.app.todo.ProjectVisibility;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.CreateMilestoneRequest;
 import com.mannschaft.app.todo.dto.CreateProjectRequest;
@@ -35,6 +39,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Set;
 
 /**
  * 個人プロジェクトコントローラー（F02.3 個人スコープ）。
@@ -42,13 +47,11 @@ import java.util.List;
  * <p>{@code /api/v1/users/me/projects} 配下の個人スコーププロジェクト・マイルストーン API を提供する。
  * フロントエンド（{@code /my/projects} ページ・{@code useProjectApi}）が呼び出す全 EP をマッピングする。</p>
  *
- * <p><b>認可</b>: {@code /{id}} 系（詳細・更新・削除・完了・再開・マイルストーン CRUD・todos）は
- * 各 EP の先頭で {@link ProjectAccessGuard#validatePersonalProjectAccess(Long, Long)} を呼び、
- * <b>プロジェクト所有者本人に限定</b>する（他ユーザーのプロジェクト ID は 404 で存在を秘匿）。</p>
+ * <p><b>認可</b>: 各 EP の先頭で {@link ProjectAccessGuard} へ操作の名前だけを渡し、
+ * <b>持ち主本人に限定</b>する（他ユーザーのプロジェクト ID は 404 で存在を秘匿）。</p>
  *
- * <p>一覧／作成はスコープ ID を常に {@code SecurityUtils.getCurrentUserId()} で確定した認証主体の ID に
- * 固定しており、リクエストからは指定できない（自己スコープ）。対象リソースが未特定のため
- * ガード呼び出しは持たず、契約テスト {@code TodoPersonalScopeContractIT} で
+ * <p>スコープ ID は常に {@code SecurityUtils.getCurrentUserId()} で確定した認証主体の ID に固定しており、
+ * リクエストからは指定できない（自己スコープ）。契約テスト {@code TodoPersonalScopeContractIT} で
  * 「他ユーザーのプロジェクトが混入しないこと」を固定する。</p>
  */
 @RestController
@@ -60,6 +63,7 @@ public class UserProjectController {
     private final ProjectService projectService;
     private final TodoService todoService;
     private final ProjectAccessGuard projectAccessGuard;
+    private final TodoAccessGuard todoAccessGuard;
 
     // === Projects ===
 
@@ -75,8 +79,10 @@ public class UserProjectController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Long userId = SecurityUtils.getCurrentUserId();
+        Set<ProjectVisibility> visibilities = projectAccessGuard.authorizeScope(
+                ProjectAction.VIEW, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.ok(projectService.listProjects(
-                TodoScopeType.PERSONAL, userId, ProjectStatus.valueOf(status), page, size));
+                TodoScopeType.PERSONAL, userId, ProjectStatus.valueOf(status), visibilities, page, size));
     }
 
     /**
@@ -89,6 +95,7 @@ public class UserProjectController {
     public ResponseEntity<ApiResponse<ProjectResponse>> createProject(
             @Valid @RequestBody CreateProjectRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.authorizeScope(ProjectAction.CREATE, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(projectService.createProject(TodoScopeType.PERSONAL, userId, request, userId));
     }
@@ -99,7 +106,8 @@ public class UserProjectController {
     @GetMapping("/{id}")
     @Operation(summary = "プロジェクト詳細（個人）")
     public ResponseEntity<ApiResponse<ProjectDetailResponse>> getProject(@PathVariable Long id) {
-        projectAccessGuard.validatePersonalProjectAccess(SecurityUtils.getCurrentUserId(), id);
+        Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.authorize(ProjectAction.VIEW, id, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.ok(projectService.getProject(id));
     }
 
@@ -111,7 +119,8 @@ public class UserProjectController {
     public ResponseEntity<ApiResponse<ProjectResponse>> updateProject(
             @PathVariable Long id,
             @Valid @RequestBody UpdateProjectRequest request) {
-        projectAccessGuard.validatePersonalProjectAccess(SecurityUtils.getCurrentUserId(), id);
+        Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.authorize(ProjectAction.EDIT, id, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.ok(projectService.updateProject(id, request));
     }
 
@@ -121,7 +130,8 @@ public class UserProjectController {
     @DeleteMapping("/{id}")
     @Operation(summary = "プロジェクト削除（個人）")
     public ResponseEntity<Void> deleteProject(@PathVariable Long id) {
-        projectAccessGuard.validatePersonalProjectAccess(SecurityUtils.getCurrentUserId(), id);
+        Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.authorize(ProjectAction.EDIT, id, TodoScopeType.PERSONAL, userId, userId);
         projectService.deleteProject(id);
         return ResponseEntity.noContent().build();
     }
@@ -132,7 +142,8 @@ public class UserProjectController {
     @PatchMapping("/{id}/complete")
     @Operation(summary = "プロジェクト手動完了（個人）")
     public ResponseEntity<ApiResponse<ProjectResponse>> completeProject(@PathVariable Long id) {
-        projectAccessGuard.validatePersonalProjectAccess(SecurityUtils.getCurrentUserId(), id);
+        Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.authorize(ProjectAction.EDIT, id, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.ok(projectService.completeProject(id));
     }
 
@@ -142,7 +153,8 @@ public class UserProjectController {
     @PatchMapping("/{id}/reopen")
     @Operation(summary = "プロジェクト再開（個人）")
     public ResponseEntity<ApiResponse<ProjectResponse>> reopenProject(@PathVariable Long id) {
-        projectAccessGuard.validatePersonalProjectAccess(SecurityUtils.getCurrentUserId(), id);
+        Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.authorize(ProjectAction.EDIT, id, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.ok(projectService.reopenProject(id));
     }
 
@@ -154,7 +166,8 @@ public class UserProjectController {
     @GetMapping("/{id}/milestones")
     @Operation(summary = "マイルストーン一覧（個人）")
     public ResponseEntity<ApiResponse<List<MilestoneResponse>>> listMilestones(@PathVariable Long id) {
-        projectAccessGuard.validatePersonalProjectAccess(SecurityUtils.getCurrentUserId(), id);
+        Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.authorize(ProjectAction.VIEW, id, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.ok(projectService.listMilestones(id));
     }
 
@@ -166,7 +179,8 @@ public class UserProjectController {
     public ResponseEntity<ApiResponse<MilestoneResponse>> createMilestone(
             @PathVariable Long id,
             @Valid @RequestBody CreateMilestoneRequest request) {
-        projectAccessGuard.validatePersonalProjectAccess(SecurityUtils.getCurrentUserId(), id);
+        Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.authorize(ProjectAction.EDIT_MILESTONE, id, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(projectService.createMilestone(id, request));
     }
@@ -180,7 +194,8 @@ public class UserProjectController {
             @PathVariable Long id,
             @PathVariable Long mid,
             @Valid @RequestBody UpdateMilestoneRequest request) {
-        projectAccessGuard.validatePersonalProjectAccess(SecurityUtils.getCurrentUserId(), id);
+        Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.authorize(ProjectAction.EDIT_MILESTONE, id, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.ok(projectService.updateMilestone(id, mid, request));
     }
 
@@ -192,7 +207,8 @@ public class UserProjectController {
     public ResponseEntity<Void> deleteMilestone(
             @PathVariable Long id,
             @PathVariable Long mid) {
-        projectAccessGuard.validatePersonalProjectAccess(SecurityUtils.getCurrentUserId(), id);
+        Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.authorize(ProjectAction.EDIT_MILESTONE, id, TodoScopeType.PERSONAL, userId, userId);
         projectService.deleteMilestone(id, mid);
         return ResponseEntity.noContent().build();
     }
@@ -205,7 +221,8 @@ public class UserProjectController {
     public ResponseEntity<ApiResponse<MilestoneResponse>> completeMilestone(
             @PathVariable Long id,
             @PathVariable Long mid) {
-        projectAccessGuard.validatePersonalProjectAccess(SecurityUtils.getCurrentUserId(), id);
+        Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.authorize(ProjectAction.COMPLETE_MILESTONE, id, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.ok(projectService.completeMilestone(id, mid));
     }
 
@@ -217,7 +234,9 @@ public class UserProjectController {
     @GetMapping("/{id}/todos")
     @Operation(summary = "プロジェクト内TODO一覧（個人）")
     public ResponseEntity<ApiResponse<List<TodoResponse>>> listProjectTodos(@PathVariable Long id) {
-        projectAccessGuard.validatePersonalProjectAccess(SecurityUtils.getCurrentUserId(), id);
+        Long userId = SecurityUtils.getCurrentUserId();
+        projectAccessGuard.authorize(ProjectAction.VIEW, id, TodoScopeType.PERSONAL, userId, userId);
+        todoAccessGuard.authorizeScope(TodoAction.VIEW, TodoScopeType.PERSONAL, userId, userId);
         return ResponseEntity.ok(todoService.listProjectTodos(id));
     }
 }

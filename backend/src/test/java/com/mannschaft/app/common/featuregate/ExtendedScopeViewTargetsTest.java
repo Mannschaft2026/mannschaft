@@ -54,7 +54,9 @@ class ExtendedScopeViewTargetsTest {
                 "/api/v1/admin/permission-groups",
                 "/api/v1/admin/member-permissions",
                 "/api/v1/teams/{}/feature-display-policies",
-                "/api/v1/organizations/{}/feature-display-policies");
+                "/api/v1/organizations/{}/feature-display-policies",
+                // 陣 A4-7 T14: 横断検索（閉鎖中は範囲外の種別 FILE を結果・件数・種別一覧から外す）
+                "/api/v1/search");
         assertThat(patternsOf(HeaderKind.RESPONSE_ONLY, "GET")).containsExactlyInAnyOrderElementsOf(expected);
         assertThat(ExtendedScopeViewTargets.all())
                 .filteredOn(t -> t.kind() == HeaderKind.RESPONSE_ONLY)

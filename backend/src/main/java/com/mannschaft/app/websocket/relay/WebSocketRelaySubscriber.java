@@ -55,12 +55,21 @@ public class WebSocketRelaySubscriber implements MessageListener {
     private final Counter reinjectBroadcastFailure;
     private final Counter reinjectUserFailure;
 
+    private final java.util.function.LongConsumer unreadIntent;
+
     public WebSocketRelaySubscriber(String nodeId,
                                     ObjectMapper objectMapper,
                                     MessageChannel brokerChannel,
                                     SimpMessagingTemplate messagingTemplate,
                                     MeterRegistry meterRegistry) {
+        this(nodeId, objectMapper, brokerChannel, messagingTemplate, meterRegistry, channelId -> {});
+    }
+
+    public WebSocketRelaySubscriber(String nodeId, ObjectMapper objectMapper, MessageChannel brokerChannel,
+            SimpMessagingTemplate messagingTemplate, MeterRegistry meterRegistry,
+            java.util.function.LongConsumer unreadIntent) {
         this.nodeId = nodeId;
+        this.unreadIntent = unreadIntent;
         this.objectMapper = objectMapper;
         // §4.5.1: 封筒の前方互換 — 未知フィールドは無視する relay 専用リーダー
         this.envelopeReader = objectMapper.copy()
@@ -117,6 +126,18 @@ public class WebSocketRelaySubscriber implements MessageListener {
         byte[] body = envelope.getBody() != null
                 ? Base64.getDecoder().decode(envelope.getBody())
                 : new byte[0];
+        if (WebSocketRelayConstants.MESSAGE_TYPE_BROADCAST.equals(envelope.getMessageType())
+                && WebSocketRelayConstants.CHAT_UNREAD_INTENT.equals(envelope.getDestination())) {
+            try {
+                long channelId = Long.parseLong(new String(body, StandardCharsets.UTF_8));
+                if (channelId <= 0) throw new IllegalArgumentException("未読intentのchannelIdが不正です");
+                unreadIntent.accept(channelId);
+            } catch (RuntimeException failure) {
+                reinjectBroadcastFailure.increment();
+                log.warn("relay未読intentの処理失敗（当該通知のみ破棄）", failure);
+            }
+            return;
+        }
         if (userType) {
             reinjectUser(envelope, body);
         } else {

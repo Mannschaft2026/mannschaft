@@ -1,20 +1,31 @@
-import { describe, expect, it, vi, beforeEach } from 'vitest'
+import { afterEach, describe, expect, it, vi, beforeEach } from 'vitest'
 import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import { flushPromises } from '@vue/test-utils'
 import { reactive } from 'vue'
 import SearchPage from '~/pages/search/index.vue'
 import type { SearchResponse } from '~/types/search'
+import { useFeatureFlagStore } from '~/stores/featureFlags'
 
 /**
  * F04.6 /search の URL 同期（CMP-261116-0722 PR-8 / AC-E4）。
  *   RS-01 /search 表示中にヘッダー検索欄が q・type を変えても、画面がその URL の内容で再検索する
  *   RS-02 画面自身の router.replace による URL 更新では二重検索しない
+ *   RS-08 RS-05（B の応答前に「戻る」で A へ）の後に閉鎖状態が変わったら、捨てた B ではなく A を基準に導き直す（陣 A4-7 T14）
  */
 
 const search = vi.fn()
 const route = reactive({ params: {}, query: {} as Record<string, string> })
 
-vi.mock('~/composables/useSearchApi', () => ({ useSearchApi: () => ({ search }) }))
+vi.mock('~/composables/useSearchApi', () => ({
+  useSearchApi: () => ({
+    search,
+    // 表示版は要求した時点の画面の開閉と同じ（BE と FE の開閉が一致する場合。食い違いは view-sync.spec.ts）
+    searchWithView: (params: unknown) => {
+      const view = useFeatureFlagStore().closureState === 'open' ? 'OPEN' : 'CLOSED'
+      return Promise.resolve(search(params)).then((data: unknown) => ({ data, view }))
+    },
+  }),
+}))
 mockNuxtImport('useRoute', () => () => route)
 mockNuxtImport('useNotification', () => () => ({
   error: vi.fn(),
@@ -168,6 +179,68 @@ describe('pages/search/index.vue — URL 同期', () => {
     })
   })
 
+  // 陣 A4-7 T14（CMP-261217-2355）: 「戻る」で捨てた検索は、閉鎖状態の遷移の基準にもしない
+  describe('RS-08: B の応答前に「戻る」で A へ戻った後に閉鎖状態が変わる', () => {
+    afterEach(() => {
+      useFeatureFlagStore().closureState = 'unknown'
+    })
+
+    function calledQs(from: number): string[] {
+      return search.mock.calls.slice(from).map(call => (call[0] as { q: string }).q)
+    }
+
+    it('A＝FILE の詳細（開放中）→ B の概要を開始 → 「戻る」で A → 閉鎖: A の概要で検索し直し、B は使わない', async () => {
+      useFeatureFlagStore().closureState = 'open'
+      route.query = { q: 'チーム', type: 'FILE' }
+      await mountSuspended(SearchPage)
+      await flushPromises()
+      expect(search).toHaveBeenCalledWith({ q: 'チーム', types: ['FILE'], page: 0, size: 20 })
+      const replaceSpy = vi.spyOn(useRouter(), 'replace')
+      replaceSpy.mockClear()
+      let resolveB: (v: SearchResponse) => void = () => {}
+      search.mockImplementationOnce(() => new Promise<SearchResponse>((r) => { resolveB = r }))
+
+      route.query = { q: 'サッカー' }
+      await flushPromises()
+      route.query = { q: 'チーム', type: 'FILE' }
+      await flushPromises()
+      const before = search.mock.calls.length
+
+      useFeatureFlagStore().closureState = 'closed'
+      await flushPromises()
+      expect(search).toHaveBeenLastCalledWith({ q: 'チーム', types: undefined, page: undefined, size: undefined })
+      resolveB({ ...EMPTY, data: { ...EMPTY.data, query: 'サッカー' } })
+      await flushPromises()
+      expect(calledQs(before)).not.toContain('サッカー')
+      const replacedQs = replaceSpy.mock.calls.map(c => (c[0] as { query: { q: string } }).query.q)
+      expect(replacedQs).not.toContain('サッカー')
+    })
+
+    it('A＝概要（開放中）→ B＝FILE の詳細を開始 → 「戻る」で A → 閉鎖: A の実効の種別は変わらないので検索し直さず、URL も B に書き換えない', async () => {
+      useFeatureFlagStore().closureState = 'open'
+      route.query = { q: 'チーム' }
+      await mountSuspended(SearchPage)
+      await flushPromises()
+      const replaceSpy = vi.spyOn(useRouter(), 'replace')
+      replaceSpy.mockClear()
+      let resolveB: (v: SearchResponse) => void = () => {}
+      search.mockImplementationOnce(() => new Promise<SearchResponse>((r) => { resolveB = r }))
+
+      route.query = { q: 'サッカー', type: 'FILE' }
+      await flushPromises()
+      route.query = { q: 'チーム' }
+      await flushPromises()
+      const before = search.mock.calls.length
+
+      useFeatureFlagStore().closureState = 'closed'
+      await flushPromises()
+      resolveB({ ...EMPTY, data: { ...EMPTY.data, query: 'サッカー' } })
+      await flushPromises()
+      expect(search.mock.calls.length).toBe(before)
+      expect(replaceSpy).not.toHaveBeenCalled()
+    })
+  })
+
   it('RS-04: 空の /search へ戻ると、前回の結果・件数タブ・入力が初期状態へ戻る', async () => {
     search.mockResolvedValue({
       ...EMPTY,
@@ -192,5 +265,34 @@ describe('pages/search/index.vue — URL 同期', () => {
     expect(wrapper.find('[data-testid="global-search-tab-ALL"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="global-search-empty"]').exists()).toBe(false)
     expect((wrapper.find('[data-testid="global-search-input"]').element as HTMLInputElement).value).toBe('')
+  })
+  describe('最小文字数はコードポイントで数える（BE の codePointCount と同じ。検分 5 回目 P3）', () => {
+    const cases: { name: string; q: string; searchable: boolean }[] = [
+      { name: '絵文字 1 字（UTF-16 では 2 単位）', q: '😀', searchable: false },
+      { name: '絵文字＋英字（2 コードポイント）', q: '😀a', searchable: true },
+      { name: '結合文字（e＋結合アクセント。2 コードポイント）', q: 'e\u0301', searchable: true },
+      { name: '合成済みの 1 字（が）', q: 'が', searchable: false },
+      { name: '前後の空白は数えない', q: ' 😀 ', searchable: false },
+    ]
+
+    it.each(cases)('URL 直打ち: $name', async ({ q, searchable }) => {
+      route.query = { q }
+      await mountSuspended(SearchPage)
+      await flushPromises()
+      if (searchable) expect(search).toHaveBeenCalledWith({ q: q.trim(), types: undefined, page: undefined, size: undefined })
+      else expect(search).not.toHaveBeenCalled()
+    })
+
+    it.each(cases)('送信: $name', async ({ q, searchable }) => {
+      route.query = {}
+      const wrapper = await mountSuspended(SearchPage)
+      await flushPromises()
+      search.mockClear()
+      await wrapper.find('[data-testid="global-search-input"]').setValue(q)
+      await wrapper.find('form').trigger('submit')
+      await flushPromises()
+      if (searchable) expect(search).toHaveBeenCalledWith({ q: q.trim(), types: undefined, page: undefined, size: undefined })
+      else expect(search).not.toHaveBeenCalled()
+    })
   })
 })

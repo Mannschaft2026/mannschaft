@@ -2,19 +2,21 @@ package com.mannschaft.app.inbox.service.adapter;
 
 import com.mannschaft.app.inbox.InboxPriority;
 import com.mannschaft.app.inbox.InboxSourceType;
-import com.mannschaft.app.inbox.InboxState;
-import com.mannschaft.app.inbox.dto.InboxItemDto;
-import com.mannschaft.app.inbox.dto.InboxItemRef;
 import com.mannschaft.app.inbox.service.InboxDedupeKeyResolver;
+import com.mannschaft.app.inbox.service.InboxItemContent;
+import com.mannschaft.app.inbox.service.InboxItemRow;
 import com.mannschaft.app.inbox.service.InboxPriorityNormalizer;
 import com.mannschaft.app.inbox.service.InboxSourceAdapter;
-import com.mannschaft.app.mention.entity.MentionEntity;
-import com.mannschaft.app.mention.repository.MentionRepository;
+import com.mannschaft.app.inbox.service.InboxSourceRows;
+import com.mannschaft.app.mention.service.MentionInboxQueryService;
+import com.mannschaft.app.mention.service.MentionInboxQueryService.MentionContent;
+import com.mannschaft.app.mention.service.MentionInboxQueryService.MentionRow;
 import lombok.RequiredArgsConstructor;
-import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Component;
 
 import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
 
 /**
  * F04.11 統合通知インボックス：MENTION ソースアダプタ（F04.1 mentions）。
@@ -29,7 +31,7 @@ import java.util.List;
 @RequiredArgsConstructor
 public class MentionInboxAdapter implements InboxSourceAdapter {
 
-    private final MentionRepository mentionRepository;
+    private final MentionInboxQueryService mentionInboxQueryService;
     private final InboxPriorityNormalizer priorityNormalizer;
     private final InboxDedupeKeyResolver dedupeKeyResolver;
 
@@ -39,53 +41,31 @@ public class MentionInboxAdapter implements InboxSourceAdapter {
     }
 
     @Override
-    public List<InboxItemDto> fetch(Long userId, int window) {
-        if (window <= 0) {
-            return List.of();
-        }
-        // Phase3 ③：境界付きウィンドウ＝新着順の上位 window 件のみ（無制限 fetch を根絶）。
-        // MENTION の priority は一律 HIGH のため、自ソース内の順序は新着順＝集約側の全順序と整合する
-        // （同 priority 内では occurredAt → タイブレークで決定的）。
-        return mentionRepository
-                .findByMentionedUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, window)).stream()
-                .map(this::toDto)
-                .toList();
+    public InboxSourceRows fetchRows(Long userId, int maxItems) {
+        return InboxSourceRows.of(mentionInboxQueryService.findRows(userId, maxItems + 1), maxItems, this::toRow);
+    }
+
+    @Override
+    public Map<Long, InboxItemContent> fetchContents(Long userId, List<Long> sourceIds) {
+        return mentionInboxQueryService.findContents(userId, sourceIds).stream()
+                .collect(Collectors.toMap(MentionContent::id, m -> new InboxItemContent(
+                        m.contentSnippet(), m.contentSnippet(), resolveUrl(m.targetType(), m.targetId()))));
     }
 
     @Override
     public boolean isVisibleTo(Long userId, Long sourceId) {
-        return mentionRepository.findById(sourceId)
-                .filter(m -> userId.equals(m.getMentionedUserId()))
-                .isPresent();
+        return mentionInboxQueryService.isVisibleTo(userId, sourceId);
     }
 
-    private InboxItemDto toDto(MentionEntity m) {
-        InboxPriority priority = priorityNormalizer.normalize(InboxSourceType.MENTION, null);
-
-        InboxState sourceState = Boolean.TRUE.equals(m.getIsRead()) ? InboxState.READ : InboxState.UNREAD;
-
-        // 名寄せ（Phase 3 ①）：メンションの終端 targetType + targetId を正規化。
-        // TIMELINE_COMMENT 等の ReferenceType 未マッピング語は正規化不能＝自分自身キーで畳まない。
-        String selfKey = InboxSourceType.MENTION.name() + ":" + m.getId();
-        String canonicalRef = dedupeKeyResolver.canonicalRefOrSelf(
-                m.getTargetType(), m.getTargetId(), selfKey);
-
-        return new InboxItemDto(
-                selfKey,
-                InboxSourceType.MENTION,
-                m.getId(),
-                m.getContentSnippet(),
-                m.getContentSnippet(),
-                priority,
-                null,
-                resolveUrl(m.getTargetType(), m.getTargetId()),
-                m.getCreatedAt(),
-                sourceState,
-                null,
-                List.of(),
-                canonicalRef,
-                1,
-                List.of(new InboxItemRef(InboxSourceType.MENTION, m.getId())));
+    /**
+     * 名寄せ（Phase 3 ①）：メンションの終端 targetType + targetId を正規化。
+     * TIMELINE_COMMENT 等の ReferenceType 未マッピング語は正規化不能＝自分自身キーで畳まない。
+     */
+    private InboxItemRow toRow(MentionRow m) {
+        return new InboxItemRow(InboxSourceType.MENTION, m.id(),
+                priorityNormalizer.normalize(InboxSourceType.MENTION, null), m.createdAt(), m.read(), null, null,
+                dedupeKeyResolver.canonicalRefOrSelf(m.targetType(), m.targetId(),
+                        InboxSourceType.MENTION.name() + ":" + m.id()), true);
     }
 
     /**

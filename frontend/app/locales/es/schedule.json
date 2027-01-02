@@ -1,6 +1,6 @@
 {
   "schedule": {
-    "operation": { "update": "Actualizar agenda", "create": "Crear agenda", "detail": "Detalles del evento" },
+    "operation": { "update": "Actualizar agenda", "create": "Crear agenda", "detail": "Detalles del evento", "delete": "Eliminar evento" },
     "dayEvents": "Eventos del {date}",
     "noDayEvents": "No hay eventos",
     "form": {
@@ -53,6 +53,37 @@
     "common_delete": "Eliminar",
     "description_label": "Descripción",
     "error_title_required": "El título es obligatorio",
+    "error_start_date_required": "La fecha de inicio es obligatoria",
+    "error_fields_heading": "Revisa los datos introducidos",
+    "fieldName": {
+      "description": "Descripción",
+      "location": "Lugar",
+      "allDay": "Todo el día",
+      "eventType": "Tipo de evento",
+      "visibility": "Visibilidad",
+      "minViewRole": "Roles que pueden ver",
+      "minResponseRole": "Roles que pueden responder",
+      "targetMode": "Tipo de destinatarios",
+      "targetUserIds": "Destinatarios",
+      "attendanceRequired": "Control de asistencia",
+      "attendanceDeadline": "Fecha límite de asistencia",
+      "commentOption": "Configuración de comentarios",
+      "eventCategoryId": "Categoría del evento",
+      "academicYear": "Año académico",
+      "updateScope": "Aplicar cambios a",
+      "recurrenceRule": "Repetición",
+      "surveys": "Encuestas",
+      "reminders": "Recordatorios",
+      "absoluteReminders": "Recordatorios con fecha y hora",
+      "scheduledSurveys": "Encuestas programadas",
+      "scheduledAttendance": "Solicitud de asistencia programada",
+      "color": "Color",
+      "syncConfirmation": "Confirmación de sincronización con el registro de actividad",
+      "allowProxyAttendance": "Permitir asistencia por representante",
+      "isProxyAutoAccept": "Aceptar automáticamente solicitudes de representación",
+      "includeSupporters": "Incluir seguidores",
+      "teamBreakdownEnabled": "Desglose por equipo"
+    },
     "success_create": "Evento creado",
     "success_update": "Evento actualizado",
     "success_create_personal": "Horario agregado",
@@ -250,6 +281,7 @@
     },
     "targetAudience": { "label": "Destinatarios del evento", "allMembers": "Todos", "selectMembers": "Seleccionar miembros", "memberPlaceholder": "Selecciona miembros destinatarios", "more": "y {count} más", "selectedCount": "{count} seleccionados", "invalidSelection": "Selecciona entre 1 y 500 miembros" },
     "memberColor": { "column": "Color del evento", "auto": "Automático", "reset": "Restablecer color automático", "updated": "Se actualizó el color del evento del miembro", "resetDone": "Se restableció el color automático del miembro", "updateFailed": "No se pudo actualizar el color del miembro", "colorLabel": "Color del evento de {name}" },
+    "gantt_denied": "Solo los miembros de este equipo u organización pueden ver sus tareas (TODO)",
     "todo_load_error": {
       "summary": "No se pudieron cargar las tareas (TODO)",
       "detail": "No se pudieron mostrar las tareas en el calendario. Los eventos siguen visibles. Vuelve a cargar más tarde."

@@ -1,0 +1,80 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261231-2018",
+  "scope": "app",
+  "implementation": {
+    "pr": 7039,
+    "sha": "7dfafaf6a97108538a026c626ed16328302ea7b4"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "幅1280で、名前100字と件名200字を含む本文が一覧で全文読める",
+      "tests": [
+        {
+          "name": "notification-list-wrap: 1280px で本文が省略されず全文見える",
+          "evidence": "frontend/tests/e2e/mobile/notification-list-wrap.spec.ts"
+        },
+        {
+          "name": "NotificationList: 本文に省略のクラスを付けない",
+          "evidence": "frontend/tests/unit/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "実機: 名前100字＋件名200字の通知",
+          "evidence": "docs/evidence/CMP-261231-2018-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "区切りの無い長い文字列でも、幅1280・640・360で横にはみ出さず、ボタンを押せる",
+      "tests": [
+        {
+          "name": "notification-list-wrap: 区切りの無い1000字でもはみ出さず押せる",
+          "evidence": "frontend/tests/e2e/mobile/notification-list-wrap.spec.ts"
+        },
+        {
+          "name": "実機: 長い URL を含む通知",
+          "evidence": "docs/evidence/CMP-261231-2018-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "短い本文・本文なし・ほかの種類の通知の表示と、行を押したときの遷移・既読の切り替えが変わらない",
+      "tests": [
+        {
+          "name": "NotificationList: 本文なしの通知と行を押したときの遷移",
+          "evidence": "frontend/tests/unit/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "実機とアリシゼーション: 既読ボタン・遷移・確認通知",
+          "evidence": "docs/evidence/CMP-261231-2018-real-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52961299645
+    },
+    {
+      "runId": 52961299549
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7039"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-2018-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-2018-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

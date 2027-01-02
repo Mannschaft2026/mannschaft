@@ -44,7 +44,6 @@
       "status_change_failed": "Failed to change the status",
       "status_update_failed": "Failed to update the status",
       "bulk_failed": "Bulk change failed",
-      "delete_from_detail": "Delete team and organization TODOs from their detail page",
       "created": "TODO created",
       "refresh_failed": "Failed to refresh the TODO list"
     },

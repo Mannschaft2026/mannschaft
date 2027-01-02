@@ -44,7 +44,6 @@
       "status_change_failed": "Status konnte nicht geändert werden",
       "status_update_failed": "Status konnte nicht aktualisiert werden",
       "bulk_failed": "Sammeländerung fehlgeschlagen",
-      "delete_from_detail": "TODOs von Teams und Organisationen bitte auf der Detailseite löschen",
       "created": "TODO erstellt",
       "refresh_failed": "Die TODO-Liste konnte nicht aktualisiert werden"
     },

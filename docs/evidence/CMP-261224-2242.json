@@ -1,0 +1,60 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261224-2242",
+  "scope": "app",
+  "implementation": {
+    "pr": 6497,
+    "sha": "077d76214cc1bfaacbbece1bb2e2dd49652a6e68"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "型検査を app / unit / e2e の分割に分けて別プロセスで流し、各分割が 8192MB 上限の7割以下で通る。上限は引き上げない",
+      "tests": [
+        { "name": "閾値（7割 warning・9割失敗・引き上げ拒否）と子プロセス判定の試験", "evidence": "frontend/scripts/typecheck/guard.test.mjs" },
+        { "name": "CI 実測（run 51972010317）: 各分割の最大生存ヒープ 2173〜4660MB（上限の26.5〜56.9%）", "evidence": "docs/evidence/CMP-261224-2242/ci-measurement.md" }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "番人で分割の漏れ0（和集合＝基準、テストはちょうど1分割、共有 .d.ts は全分割、.d.ts 以外の declare 禁止、分割一覧の一致）",
+      "tests": [
+        { "name": "番人の5種（漏れ・余分・テスト二重所属・exclude 書き忘れ・.vue 欠落）と陽性対照（N=3,M=1 / N=4,M=2）", "evidence": "frontend/scripts/typecheck/guard.test.mjs" },
+        { "name": "番人の本体", "evidence": "frontend/scripts/typecheck/guard.mjs" }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "main の Frontend CI の型検査が 8192MB 上限で通る（集約ジョブ Type check が全分割の成功を要求する）",
+      "tests": [
+        { "name": "マージ後の main の Frontend CI の観測（run 52079185554・52139510707・52210966522 で全分割 success）", "evidence": "docs/evidence/CMP-261224-2242/ci-measurement.md" },
+        { "name": "CI の分割 matrix と集約ジョブ", "evidence": ".github/workflows/frontend-ci.yml" }
+      ]
+    }
+  ],
+  "ci": [
+    { "runId": 51972010317, "note": "Frontend — CI (PR Check) 合格。5分割の型検査と集約 Type check、番人の試験 32件" },
+    { "runId": 51972010284, "note": "PR 軽量検査 合格" },
+    { "runId": 51972010307, "note": "Backend — CI (PR Check) 合格" },
+    { "runId": 51972010338, "note": "Frontend — E2E (PR Check) 合格" },
+    { "runId": 51972010325, "note": "型定義自動生成チェック 合格" }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6497",
+      "note": "検分の推奨3点は CMP-261229-1338 に起票"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-2242/ci-measurement.md",
+      "note": "画面の無い型検査の変更のため、型検査が実際に動く GitHub Actions 実行機での実測（run 51972010317）を実機とした。CMP-261111-0508 の先例に倣う読み替えで、この戦役での裁可は受けていない"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261224-2242/ci-measurement.md",
+      "note": "マージ後の main の Frontend CI を筋書きなしで観測。run 52079185554・52139510707・52210966522 は全分割 success、run 52284710969 は unit-3 が main に入った型エラー（TS1117）を検出して failure（OOM ではない）"
+    }
+  },
+  "regressions": []
+}

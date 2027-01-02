@@ -14,6 +14,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
 import java.util.function.Predicate;
@@ -184,6 +185,34 @@ public class StorageAccessService {
             }
         }
         return matched;
+    }
+
+    /**
+     * 要求を1件ずつ照合し、通った要求だけを返す（署名 URL は発行しない）。台帳は IN クエリで一度だけ読む。
+     *
+     * <p>{@link #filterClaimedContentBound} と違い、同じ key を指す別の要求が混ざっても、台帳の binding と
+     * 一致する要求は残す（後から同じ key を指した行のせいで、正規の行まで除外しない）。key は厳密に一致させる。</p>
+     *
+     * @param requests 照合する要求
+     * @return 照合に通った要求（要求の順）
+     */
+    public List<StorageAclDownloadRequest> filterClaimedContentBoundRequests(
+            Collection<StorageAclDownloadRequest> requests) {
+        if (requests == null) {
+            return List.of();
+        }
+        List<StorageAclDownloadRequest> complete = requests.stream().filter(this::hasCompleteRequest).toList();
+        if (complete.isEmpty()) {
+            return List.of();
+        }
+        Map<String, StorageAclEntity> aclByFileKey = new HashMap<>();
+        for (StorageAclEntity acl : repository.findByFileKeyIn(
+                complete.stream().map(StorageAclDownloadRequest::fileKey).distinct().toList())) {
+            aclByFileKey.put(acl.getFileKey(), acl);
+        }
+        return complete.stream()
+                .filter(request -> matchesClaimedContentBoundAcl(aclByFileKey.get(request.fileKey()), request))
+                .toList();
     }
 
     private void requireClaimedContentBound(StorageAclDownloadRequest request) {

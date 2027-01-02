@@ -32,6 +32,8 @@ import static org.mockito.Mockito.verifyNoInteractions;
 /**
  * {@link ShiftRequestFacade} の単体テスト（CMP-260923-0954 W1 の作り替え）。
  * 「scope 解決 → 認可 → tx 本体」の順序と、認可で拒否したら tx 本体を呼ばないことを固定する。
+ * CMP-261229-1304 AC-3: 他人の希望の更新・削除を拒否したら、本人用・管理者入力用の tx 本体と監査ログのどこにも入らず、
+ * scope 解決は 1 回（拒否が状態・期限・preference の検証より前で終わる）。
  * 認可の成否そのもの（主体 × 結果）は {@code ShiftRequestPositionScopeContractIT} が応答で固定する。
  */
 @ExtendWith(MockitoExtension.class)
@@ -274,5 +276,30 @@ class ShiftRequestFacadeTest {
         assertThatThrownBy(() -> facade.deleteRequest(REQUEST_ID, USER_ID)).isInstanceOf(BusinessException.class);
         verify(requestService, never()).updateRequest(any(), any());
         verify(requestService, never()).deleteRequest(any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest(name = "{0}")
+    @org.junit.jupiter.params.provider.ValueSource(strings = {"SHIFT_003", "COMMON_002"})
+    @DisplayName("CMP-261229-1304 AC-3 更新・削除_持ち主でない人を認可で拒否したら（不在と同一の 404 も閲覧だけの副部長の 403 も）、本人用・管理者入力用の tx 本体と監査ログへ入らず、scope 解決は各 EP で 1 回、門の例外をそのまま返す")
+    void 更新削除_拒否は管理者入力と監査へ入らない(String code) {
+        BusinessException denial = "SHIFT_003".equals(code)
+                ? new BusinessException(ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND)
+                : new BusinessException(CommonErrorCode.COMMON_002);
+        given(requestService.resolveRequestScope(REQUEST_ID))
+                .willReturn(new ShiftRequestService.RequestScope(TEAM_ID, OWNER_ID));
+        doThrow(denial).when(manageGate)
+                .requireOwnerOrManageOrConceal(USER_ID, TEAM_ID, OWNER_ID, ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND);
+
+        assertThatThrownBy(() -> facade.updateRequest(REQUEST_ID,
+                new UpdateShiftRequestRequest("FOO", null), USER_ID)).isSameAs(denial);
+        assertThatThrownBy(() -> facade.deleteRequest(REQUEST_ID, USER_ID)).isSameAs(denial);
+
+        verify(requestService, org.mockito.Mockito.times(2)).resolveRequestScope(REQUEST_ID);
+        verify(manageGate, org.mockito.Mockito.times(2)).requireOwnerOrManageOrConceal(USER_ID, TEAM_ID, OWNER_ID,
+                ShiftErrorCode.SHIFT_REQUEST_NOT_FOUND);
+        verify(requestService, never()).updateRequest(any(), any());
+        verify(requestService, never()).deleteRequest(any());
+        verifyNoInteractions(adminInputService, auditLogService);
+        org.mockito.Mockito.verifyNoMoreInteractions(requestService, manageGate);
     }
 }

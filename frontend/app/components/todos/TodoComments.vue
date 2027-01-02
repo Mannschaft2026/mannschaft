@@ -32,6 +32,8 @@ interface Comment {
 
 const comments = ref<Comment[]>([])
 const loading = ref(true)
+/** 取得の失敗。「コメントなし」と取り違えないよう、空の一覧とは別に持つ */
+const loadError = shallowRef<unknown>(null)
 const newComment = ref('')
 const submitting = ref(false)
 const editingId = ref<number | null>(null)
@@ -39,11 +41,15 @@ const editBody = ref('')
 
 async function loadComments() {
   loading.value = true
+  loadError.value = null
   try {
     const res = await todoApi.getComments(props.scopeType, props.scopeId, props.todoId)
     comments.value = res.data
   }
-  catch { comments.value = [] }
+  catch (error) {
+    comments.value = []
+    loadError.value = error
+  }
   finally { loading.value = false }
 }
 
@@ -100,6 +106,13 @@ onMounted(loadComments)
       <Skeleton height="3rem" />
       <Skeleton height="3rem" />
     </div>
+    <DashboardErrorState
+      v-else-if="loadError"
+      :error="loadError"
+      show-retry
+      testid="todo-comments-error"
+      @retry="loadComments"
+    />
     <div v-else-if="comments.length > 0" class="space-y-3">
       <div v-for="comment in comments" :key="comment.id" class="flex gap-3">
         <Avatar

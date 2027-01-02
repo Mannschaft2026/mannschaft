@@ -97,8 +97,13 @@ public class ChatMembershipInviteCardService {
      * @param preview   一覧表示用プレビュー実文字列
      * @return 投稿された招待カードメッセージ ID
      */
-    @Transactional
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
     public Long postInviteCard(Long channelId, Long senderId, Long tokenId, String preview) {
+        // 採番対象外でも、INSERT後のpreview更新が通常投稿・削除と逆順にロックを取らないよう先にchannelを取る。
+        if (memberRepository.isUnreadCutoverActive()
+                && channelRepository.lockCurrentUnreadChannel(channelId) == null) {
+            throw new BusinessException(ChatErrorCode.CHANNEL_NOT_FOUND);
+        }
         ChatMessageEntity card = ChatMessageEntity.builder()
                 .channelId(channelId)
                 .senderId(senderId)

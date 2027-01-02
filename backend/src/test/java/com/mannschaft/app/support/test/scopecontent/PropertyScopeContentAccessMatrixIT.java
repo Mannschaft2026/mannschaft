@@ -61,7 +61,7 @@ class PropertyScopeContentAccessMatrixIT extends AbstractScopeContentAccessMatri
     protected void seed(ScopeContentFixture fx) {
         Long admin = fx.user(ScopeContentFixture.Actor.ADMIN);
         // 公開範囲は PUBLIC_MASKED（SUPPORTER も閲覧可・金額マスク）。MEMBERS_ONLY だと、公開チームでも SUPPORTER は
-        // 本戦役前からのマスキング規則（PropertyWorkPackageMaskingService §5.5）で PROPERTY_002 になり、上限とは無関係に拒否される
+        // 本戦役前からのマスキング規則（PropertyWorkPackageMaskingService §5.5）で PROPERTY_001 になり、上限とは無関係に拒否される
         // 必須列・既定値（@Builder.Default）を満たすため、ネイティブ SQL ではなくエンティティ経由で保存する
         vendorId = vendorRepository.saveAndFlush(VendorEntity.builder().scopeType("TEAM").scopeId(fx.teamId)
                 .name("c59 上限試練の業者").createdBy(admin).build()).getId();

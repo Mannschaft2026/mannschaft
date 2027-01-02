@@ -63,7 +63,27 @@ test.info().annotations.push({
 
 累積overlayの`environment.sourceHead`は登録時の環境基準です。個々の実行headとrunIdは各persona/journey宣言に保持し、異なるhead・runの観測を同じ値へ書き換えません。各journeyのsourceHead/runIdは対応するpersonaと一致し、insightのoriginalRunIdは対応journeyのrunIdと一致する必要があります。自己検証は異なる2head・2runの正規受理と、persona/journey間のhead不一致・insightの元run不一致の拒否も確認します。
 
-実行後、ローカル結果をダッシュボードデータへ含めて再生成します。
+### 台帳と気づき箱を同期する
+
+共有する観測は [累積正本](../evidence/CMP-261015-1510/resident-overlay.json) へ登録する。生成済みの JavaScript だけに追記すると次回の生成で消える。実効台帳の変更後はリポジトリのルートで次を順に実行し、失敗したらその時点で停止する。最初のコマンドは GitHub への読み取り権限が必要。同期時刻以降に台帳の行や参照が増えたら、最新の main に追随してからやり直す。
+
+```powershell
+Remove-Item Env:B0_INCLUDE_LOCAL_OVERLAY -ErrorAction SilentlyContinue
+python docs/prototypes/sync-beta-inventory-github.py --repo Mannschaft2026/mannschaft
+if ($LASTEXITCODE -ne 0) { throw "GitHub 参照の同期に失敗しました" }
+python docs/prototypes/generate-beta-inventory-board-data.py
+if ($LASTEXITCODE -ne 0) { throw "データ生成に失敗しました" }
+node docs/prototypes/validate-beta-inventory-board.mjs --self-test-overlay
+if ($LASTEXITCODE -ne 0) { throw "全体検査に失敗しました" }
+python -m unittest discover -s docs/prototypes -p 'test_board_generation.py'
+if ($LASTEXITCODE -ne 0) { throw "回帰試験に失敗しました" }
+```
+
+機能の追加時は機能台帳と同じキーで `beta-inventory-board-decisions.json` の分類と根拠も更新する。利用者が未承認の判断は提案として扱う。
+
+### ローカルの結果だけを確認する場合
+
+以下は最新のローカル結果を優先する。確認後は上記の通常生成に戻し、ローカル限定の観測を共有用の差分に含めない。
 
 ```powershell
 $env:B0_INCLUDE_LOCAL_OVERLAY='true'
@@ -194,7 +214,7 @@ admin06-02は権限初期設定dialog後の操作期限切れで目的未達・�
 確認通知の受信側（`/confirmations/{id}`、インボックスの確認必須、個人ダッシュボードの今やること・要対応、チーム/組織パネルの要対応ウィジェット、脱退後の扱い）を探索した住民3体を、累積正本 `docs/evidence/CMP-261015-1510/resident-overlay.json` へ追記した。旧 94 persona / 94 journey / 160 insight（runEnvironments 25）の全フィールドを保持し、**旧 94/94/160 → 新 97/97/169**（runEnvironments 26）とする。公開選択観測は `docs/evidence/CMP-261002-1602/resident-observations.json`。
 
 - runId は `alicization-cmp1602-20261202`（原本に ID が無いため登録時付与）。sourceHead は FE ブランチの検証 head `db14bf99f`（BE を含む）、実施日 2026-12-02。登録時の main や後続 head とは区別する。persona/journey/insight の ID も登録時付与で、固定 P01〜P20 へは変換しない。
-- 住民: 一般×素直（受信者メンバー。目的達成・新規気づき0）、スマホ片手×表示崩れ（390/360 幅、ja と de。insight 6）、一般×隙間狙い（配下チームだけを脱退した人。insight 2）。
+- 住民: 一般×素直（受信者メンバー。目的達成・新規気づき0）、スマホ片手×表示崩れ（390/360 幅、ja と de。insight 7）、一般×隙間狙い（配下チームだけを脱退した人。insight 2）。
 - insight 9件は全て `registrationSource` 住民観測・`trusted=false`・`status=observed-unverified`・`coveragePassed=false`。殿が確定し修正済みの3件（de の長い見出し 2f3fb1253、確認ページの de 長語折り返し 99ee0c369、配下チーム脱退後に上位組織宛て確認通知を読めて confirm できる漏れ BE 711922c08・回帰テスト ConfirmableNotificationMembershipLeaveIT）も、住民 insight 側は未実証ラベルのままとし、確定・修正の事実は別フィールド `confirmedDefect` と観測 JSON の `confirmedDefects` に分けて記す。残る6件（トーストのヘッダー重なり、お知らせのタブ切れ、カレンダー祝日名の切れと de の英語残り、アンケートのアイコンの画面外、小さいタップ領域、メンバーがチームの送信済み通知一覧を見られる点）は未実証の気づき。
 - 画像実体はコミットしない。private 原本（`/tmp/claude-0/-home-user-mannschaft/0bbfcd05-4a05-57a7-852b-847426a6a679/scratchpad/alic/{r1,r2,r3,tono,tono2}/`）への path 参照と SHA256 だけを残す。この場所は揮発する scratchpad で、後から再取得できるとは限らない。
 - 検証: overlay 限定検査（`validateRunOverlay` と `--self-test-overlay` ブロックの抜き出し実行）は 97/97/169 を受理し、不正10例を拒否してexit0。通常 validator（`node docs/prototypes/validate-beta-inventory-board.mjs`）は台帳の新配置（月別ファイル）で CMP 正本行数と参照抽出数が一致せず、今回の変更と無関係に失敗する。これは overlay 限定検査の合格とは別で、通常 validator の合格ではない。

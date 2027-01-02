@@ -29,11 +29,20 @@ interface EffectivePermissions {
    */
   canManageReservations?: boolean
   /**
+   * 対象スコープの募集を管理できるか（BE の RecruitmentManageAccessGate#canManage と同じ値。CMP-261217-1436）。
+   * 在籍中の ADMIN、または MANAGE_RECRUITMENTS を持つ在籍中の DEPUTY_ADMIN。SYSTEM_ADMIN 単独は false。
+   * チームと組織の両方で返す。返さない旧 BE では undefined。
+   */
+  canManageRecruitments?: boolean
+  /**
    * クイック確認（確認通知）を管理できるか（CMP-261020-1531。BE の hasAdminOrPermissionInScope(…, SEND_NOTIFICATION)、
    * 送信・宛先プレビューの門と同じ値）。チームと組織の両方で返す。返さない旧 BE では undefined。
    */
   canManageConfirmable?: boolean
 }
+
+/** 募集の管理の権限名（ADMIN は自動付与、DEPUTY_ADMIN は権限グループで手動付与）。 */
+const RECRUITMENT_MANAGE_PERMISSION = 'MANAGE_RECRUITMENTS'
 
 export function useRoleAccess(
   scopeType: 'team' | 'organization',
@@ -50,6 +59,8 @@ export function useRoleAccess(
   const scopeAdminOrDeputyFromApi = ref<boolean | null>(null)
   /** 予約の管理可否（BE の門の値）。取得したスコープと組で持ち、別スコープの値を使わない。 */
   const manageReservationsAccess = shallowRef<{ scopeId: string; allowed: boolean | null } | null>(null)
+  /** 募集の管理可否（BE の門の値）。取得したスコープと組で持ち、別スコープの値を使わない（CMP-261217-1436）。 */
+  const manageRecruitmentsAccess = shallowRef<{ scopeId: string; allowed: boolean | null } | null>(null)
   /**
    * クイック確認の管理可否（BE の判定値）と、その取得元スコープ。返さない旧 BE は allowed=null、未取得・取得失敗は null。
    * 反映のたびに新しい値か null で必ず上書きし、旧い true を残さない（CMP-261020-1531 AC-05(c)）。
@@ -69,6 +80,8 @@ export function useRoleAccess(
   const roleResolved = ref(false)
   /** 直近のロール解決が失敗したか（roleResolved=true かつ true のとき取得失敗）。 */
   const roleLoadFailed = ref(false)
+  /** 直近のロール解決の失敗の中身（失敗していなければ undefined）。403/404 と一時的な失敗を見分けるために使う。 */
+  const roleLoadError = shallowRef<unknown>()
 
   const resolvedId = computed(() => isRef(scopeId) ? scopeId.value : scopeId)
 
@@ -120,6 +133,7 @@ export function useRoleAccess(
         scopeAdminFromApi.value = response.data.scopeAdmin ?? null
         roleResolved.value = true
         roleLoadFailed.value = false
+        roleLoadError.value = undefined
         canGrantFromApi.value = response.data.canGrantAdminOnlyPermissions ?? null
         voteCreationAccess.value = {
           scopeId: requestedId,
@@ -129,6 +143,10 @@ export function useRoleAccess(
         manageReservationsAccess.value = {
           scopeId: requestedId,
           allowed: typeof response.data.canManageReservations === 'boolean' ? response.data.canManageReservations : null,
+        }
+        manageRecruitmentsAccess.value = {
+          scopeId: requestedId,
+          allowed: typeof response.data.canManageRecruitments === 'boolean' ? response.data.canManageRecruitments : null,
         }
         // 要求後にスコープが変わっていたら（元のスコープへ戻った場合を含む）資格は復元しない
         confirmableAccess.value = epoch === confirmableEpoch
@@ -148,10 +166,12 @@ export function useRoleAccess(
         scopeAdminFromApi.value = null
         roleResolved.value = true
         roleLoadFailed.value = true
+        roleLoadError.value = error
         canGrantFromApi.value = null
         voteCreationAccess.value = null
         scopeAdminOrDeputyFromApi.value = null
         manageReservationsAccess.value = null
+        manageRecruitmentsAccess.value = null
         confirmableAccess.value = null
       }
       result = { ok: false, error }
@@ -204,6 +224,18 @@ export function useRoleAccess(
     return access !== null && access.scopeId === resolvedId.value ? access.allowed : null
   })
 
+  /**
+   * 募集の管理（作成・編集・公開・取り下げ・アーカイブ・配信対象・参加者管理・申込確定）とテンプレートの管理ができるか
+   * （CMP-261217-1436）。BE が返す門の値 canManageRecruitments をそのまま使い、明示的な false を代用の式で上書きしない
+   * （在籍を失ってロールだけ残る ADMIN は、権限の一覧に MANAGE_RECRUITMENTS があっても false）。
+   * 値を返さない旧 BE だけ MANAGE_RECRUITMENTS の保有で代用する。取得中・未取得・取得失敗・別スコープの値は false。
+   */
+  const canManageRecruitments = computed(() => {
+    const access = manageRecruitmentsAccess.value
+    if (loading.value || access === null || access.scopeId !== resolvedId.value) return false
+    return access.allowed ?? can(RECRUITMENT_MANAGE_PERMISSION)
+  })
+
   const isAdminOrDeputy = computed(() =>
     isAdmin.value || roleName.value === 'DEPUTY_ADMIN',
   )
@@ -250,9 +282,11 @@ export function useRoleAccess(
     voteCreationAccess.value = null
     scopeAdminOrDeputyFromApi.value = null
     manageReservationsAccess.value = null
+    manageRecruitmentsAccess.value = null
     confirmableAccess.value = null
     roleResolved.value = false
     roleLoadFailed.value = false
+    roleLoadError.value = undefined
     loading.value = false
   }
   if (isRef(scopeId)) {
@@ -279,6 +313,7 @@ export function useRoleAccess(
     roleName,
     roleResolved,
     roleLoadFailed,
+    roleLoadError,
     loading,
     loadPermissions,
     can,
@@ -287,6 +322,7 @@ export function useRoleAccess(
     canGrantAdminOnlyPermissions,
     canCreateVoteSession,
     canManageReservationsFromApi,
+    canManageRecruitments,
     canGrantAdminOnlyPermissionsConfirmed: computed(() => !loading.value && roleResolved.value && !roleLoadFailed.value && canGrantFromApi.value === true),
     isAdminOrDeputy,
     canManageScope,

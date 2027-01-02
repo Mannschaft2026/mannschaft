@@ -43,7 +43,6 @@ import java.util.UUID;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class EquipmentItemService {
 
     private final EquipmentItemRepository itemRepository;
@@ -55,6 +54,8 @@ public class EquipmentItemService {
     private final AccessControlService accessControlService;
     /** 中身を返す読み取りの在籍確認は共通の門を通す（チーム公開範囲を閲覧上限にする。CMP-261124-0159 PR-W2）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final EquipmentWriteLifecycle lifecycle;
+    private final EquipmentItemWriteAccessGuard itemAccessGuard;
 
     @Value("${app.domain-base:https://app.mannschaft.example}")
     private String domainBase;
@@ -68,6 +69,7 @@ public class EquipmentItemService {
     /**
      * チーム備品一覧をページング取得する。
      */
+    @Transactional(readOnly = true)
     public Page<EquipmentItemResponse> listByTeam(Long teamId, Long actorUserId, String category, String status,
                                                    String nameLike, Pageable pageable) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
@@ -78,6 +80,7 @@ public class EquipmentItemService {
     /**
      * 組織備品一覧をページング取得する。
      */
+    @Transactional(readOnly = true)
     public Page<EquipmentItemResponse> listByOrganization(Long orgId, Long actorUserId, String category, String status,
                                                            String nameLike, Pageable pageable) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
@@ -90,6 +93,7 @@ public class EquipmentItemService {
     /**
      * チーム備品の詳細を取得する。
      */
+    @Transactional(readOnly = true)
     public EquipmentItemResponse getByTeam(Long teamId, Long id, Long actorUserId) {
         // 非所属者には備品の有無を知らせず、既存の不在応答へ統一する。
         if (!scopeContentAccessGate.canAccessScopeContent(actorUserId, teamId, "TEAM")) {
@@ -102,6 +106,7 @@ public class EquipmentItemService {
     /**
      * 組織備品の詳細を取得する。
      */
+    @Transactional(readOnly = true)
     public EquipmentItemResponse getByOrganization(Long orgId, Long id, Long actorUserId) {
         EquipmentItemEntity entity = findOrgItemOrThrow(orgId, id);
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
@@ -120,86 +125,72 @@ public class EquipmentItemService {
 
     // ===================== 作成 =====================
 
-    /**
-     * チーム備品を作成する。
-     */
-    @Transactional
     public EquipmentItemResponse createForTeam(Long teamId, Long actorUserId, CreateEquipmentItemRequest request) {
-        accessControlService.checkAdminOrAbove(actorUserId, teamId, "TEAM");
-        String qrCode = qrCodeGenerator.generate(EquipmentScopeType.TEAM, teamId);
-        EquipmentItemEntity entity = buildEntity(request, teamId, null, qrCode);
-        EquipmentItemEntity saved = itemRepository.save(entity);
-        log.info("備品作成（チーム）: teamId={}, itemId={}", teamId, saved.getId());
-        return equipmentMapper.toItemResponse(saved);
+        return create(EquipmentScopeType.TEAM, teamId, actorUserId, request);
     }
 
-    /**
-     * 組織備品を作成する。
-     */
-    @Transactional
     public EquipmentItemResponse createForOrganization(Long orgId, Long actorUserId, CreateEquipmentItemRequest request) {
-        accessControlService.checkAdminOrAbove(actorUserId, orgId, "ORGANIZATION");
-        String qrCode = qrCodeGenerator.generate(EquipmentScopeType.ORGANIZATION, orgId);
-        EquipmentItemEntity entity = buildEntity(request, null, orgId, qrCode);
-        EquipmentItemEntity saved = itemRepository.save(entity);
-        log.info("備品作成（組織）: orgId={}, itemId={}", orgId, saved.getId());
-        return equipmentMapper.toItemResponse(saved);
+        return create(EquipmentScopeType.ORGANIZATION, orgId, actorUserId, request);
+    }
+
+    private EquipmentItemResponse create(
+            EquipmentScopeType type, Long scopeId, Long actorUserId, CreateEquipmentItemRequest request) {
+        var snapshot = lifecycle.capture(type, scopeId);
+        accessControlService.checkAdminOrAbove(actorUserId, scopeId, type.name());
+        lifecycle.requireLiveParent(snapshot);
+        return lifecycle.execute(snapshot, () -> {
+            String qrCode = qrCodeGenerator.generate(type, scopeId);
+            EquipmentItemEntity entity = buildEntity(request,
+                    type == EquipmentScopeType.TEAM ? scopeId : null,
+                    type == EquipmentScopeType.ORGANIZATION ? scopeId : null, qrCode);
+            EquipmentItemEntity saved = itemRepository.save(entity);
+            log.info("備品作成: scopeType={}, scopeId={}, itemId={}", type, scopeId, saved.getId());
+            return equipmentMapper.toItemResponse(saved);
+        });
     }
 
     // ===================== 更新 =====================
 
-    /**
-     * チーム備品を更新する。
-     */
-    @Transactional
     public EquipmentItemResponse updateForTeam(Long teamId, Long id, Long actorUserId, UpdateEquipmentItemRequest request) {
-        EquipmentItemEntity entity = lockTeamItemOrThrow(teamId, id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
-        applyUpdate(entity, request);
-        EquipmentItemEntity saved = itemRepository.save(entity);
-        log.info("備品更新（チーム）: teamId={}, itemId={}", teamId, id);
-        return equipmentMapper.toItemResponse(saved);
+        return update(EquipmentScopeType.TEAM, teamId, id, actorUserId, request);
     }
 
-    /**
-     * 組織備品を更新する。
-     */
-    @Transactional
     public EquipmentItemResponse updateForOrganization(Long orgId, Long id, Long actorUserId, UpdateEquipmentItemRequest request) {
-        EquipmentItemEntity entity = lockOrgItemOrThrow(orgId, id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
-        applyUpdate(entity, request);
-        EquipmentItemEntity saved = itemRepository.save(entity);
-        log.info("備品更新（組織）: orgId={}, itemId={}", orgId, id);
-        return equipmentMapper.toItemResponse(saved);
+        return update(EquipmentScopeType.ORGANIZATION, orgId, id, actorUserId, request);
+    }
+
+    private EquipmentItemResponse update(
+            EquipmentScopeType type, Long scopeId, Long id, Long actorUserId, UpdateEquipmentItemRequest request) {
+        var snapshot = itemAccessGuard.requireItemAdmin(type, scopeId, id, actorUserId);
+        return lifecycle.execute(snapshot, () -> {
+            EquipmentItemEntity entity = lockItem(type, scopeId, id);
+            applyUpdate(entity, request);
+            EquipmentItemEntity saved = itemRepository.save(entity);
+            log.info("備品更新: scopeType={}, scopeId={}, itemId={}", type, scopeId, id);
+            return equipmentMapper.toItemResponse(saved);
+        });
     }
 
     // ===================== 削除 =====================
 
-    /**
-     * チーム備品を論理削除する。
-     */
-    @Transactional
     public void deleteForTeam(Long teamId, Long id, Long actorUserId) {
-        EquipmentItemEntity entity = lockTeamItemOrThrow(teamId, id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
-        validateNoActiveAssignments(entity);
-        entity.softDelete();
-        itemRepository.save(entity);
-        log.info("備品削除（チーム）: teamId={}, itemId={}", teamId, id);
+        delete(EquipmentScopeType.TEAM, teamId, id, actorUserId);
     }
 
-    /**
-     * 組織備品を論理削除する。
-     */
-    @Transactional
     public void deleteForOrganization(Long orgId, Long id, Long actorUserId) {
-        EquipmentItemEntity entity = lockOrgItemOrThrow(orgId, id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
-        validateNoActiveAssignments(entity);
-        entity.softDelete();
-        itemRepository.save(entity);
-        log.info("備品削除（組織）: orgId={}, itemId={}", orgId, id);
+        delete(EquipmentScopeType.ORGANIZATION, orgId, id, actorUserId);
+    }
+
+    private void delete(EquipmentScopeType type, Long scopeId, Long id, Long actorUserId) {
+        var snapshot = itemAccessGuard.requireItemAdmin(type, scopeId, id, actorUserId);
+        lifecycle.execute(snapshot, () -> {
+            EquipmentItemEntity entity = lockItem(type, scopeId, id);
+            validateNoActiveAssignments(entity);
+            entity.softDelete();
+            itemRepository.save(entity);
+            log.info("備品削除: scopeType={}, scopeId={}, itemId={}", type, scopeId, id);
+            return null;
+        });
     }
 
     // ===================== カテゴリ一覧 =====================
@@ -207,6 +198,7 @@ public class EquipmentItemService {
     /**
      * チーム内のカテゴリ一覧をDISTINCTで取得する。
      */
+    @Transactional(readOnly = true)
     public List<String> getCategoriesByTeam(Long teamId, Long actorUserId) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
         return itemRepository.findDistinctCategoriesByTeamId(teamId);
@@ -215,6 +207,7 @@ public class EquipmentItemService {
     /**
      * 組織内のカテゴリ一覧をDISTINCTで取得する。
      */
+    @Transactional(readOnly = true)
     public List<String> getCategoriesByOrganization(Long orgId, Long actorUserId) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
         return itemRepository.findDistinctCategoriesByOrganizationId(orgId);
@@ -222,56 +215,50 @@ public class EquipmentItemService {
 
     // ===================== 画像管理 =====================
 
-    /**
-     * 備品画像アップロード用 Pre-signed URL を取得する（チーム）。
-     */
-    @Transactional
     public PresignedUrlResponse getPresignedUrlForTeam(Long teamId, Long id, Long actorUserId, PresignedUrlRequest request) {
-        EquipmentItemEntity entity = lockTeamItemOrThrow(teamId, id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
-        return generatePresignedUrl(entity, "teams", teamId, request);
+        return getPresignedUrl(EquipmentScopeType.TEAM, teamId, id, actorUserId, request);
     }
 
-    /**
-     * 備品画像アップロード用 Pre-signed URL を取得する（組織）。
-     */
-    @Transactional
     public PresignedUrlResponse getPresignedUrlForOrganization(Long orgId, Long id, Long actorUserId, PresignedUrlRequest request) {
-        EquipmentItemEntity entity = lockOrgItemOrThrow(orgId, id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
-        return generatePresignedUrl(entity, "organizations", orgId, request);
+        return getPresignedUrl(EquipmentScopeType.ORGANIZATION, orgId, id, actorUserId, request);
     }
 
-    /**
-     * 備品画像を削除する（チーム）。
-     */
-    @Transactional
+    private PresignedUrlResponse getPresignedUrl(
+            EquipmentScopeType type, Long scopeId, Long id, Long actorUserId, PresignedUrlRequest request) {
+        var snapshot = itemAccessGuard.requireItemAdmin(type, scopeId, id, actorUserId);
+        String storageScope = type == EquipmentScopeType.TEAM ? "teams" : "organizations";
+        return lifecycle.execute(snapshot,
+                () -> generatePresignedUrl(lockItem(type, scopeId, id), storageScope, scopeId, request));
+    }
+
     public void deleteImageForTeam(Long teamId, Long id, Long actorUserId) {
-        EquipmentItemEntity entity = lockTeamItemOrThrow(teamId, id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getTeamId(), "TEAM");
-        String oldS3Key = entity.getS3Key();
-        entity.updateS3Key(null);
-        itemRepository.save(entity);
-        log.info("備品画像削除（チーム）: teamId={}, itemId={}", teamId, id);
-        if (oldS3Key != null) {
-            eventPublisher.publish(new S3ObjectDeleteEvent(oldS3Key));
-        }
+        deleteImage(EquipmentScopeType.TEAM, teamId, id, actorUserId);
     }
 
-    /**
-     * 備品画像を削除する（組織）。
-     */
-    @Transactional
     public void deleteImageForOrganization(Long orgId, Long id, Long actorUserId) {
-        EquipmentItemEntity entity = lockOrgItemOrThrow(orgId, id);
-        accessControlService.checkAdminOrAbove(actorUserId, entity.getOrganizationId(), "ORGANIZATION");
-        String oldS3Key = entity.getS3Key();
-        entity.updateS3Key(null);
-        itemRepository.save(entity);
-        log.info("備品画像削除（組織）: orgId={}, itemId={}", orgId, id);
-        if (oldS3Key != null) {
-            eventPublisher.publish(new S3ObjectDeleteEvent(oldS3Key));
-        }
+        deleteImage(EquipmentScopeType.ORGANIZATION, orgId, id, actorUserId);
+    }
+
+    private void deleteImage(EquipmentScopeType type, Long scopeId, Long id, Long actorUserId) {
+        var snapshot = itemAccessGuard.requireItemAdmin(type, scopeId, id, actorUserId);
+        lifecycle.execute(snapshot, () -> {
+            EquipmentItemEntity entity = lockItem(type, scopeId, id);
+            String oldS3Key = entity.getS3Key();
+            entity.updateS3Key(null);
+            itemRepository.save(entity);
+            log.info("備品画像削除: scopeType={}, scopeId={}, itemId={}", type, scopeId, id);
+            if (oldS3Key != null) {
+                eventPublisher.publish(new S3ObjectDeleteEvent(oldS3Key));
+            }
+            return null;
+        });
+    }
+
+    private EquipmentItemEntity lockItem(EquipmentScopeType type, Long scopeId, Long id) {
+        return switch (type) {
+            case TEAM -> lockTeamItemOrThrow(scopeId, id);
+            case ORGANIZATION -> lockOrgItemOrThrow(scopeId, id);
+        };
     }
 
     // ===================== QRコード一覧 =====================
@@ -279,6 +266,7 @@ public class EquipmentItemService {
     /**
      * チーム備品のQRコード一覧を取得する。
      */
+    @Transactional(readOnly = true)
     public List<QrCodeResponse> getQrCodesByTeam(Long teamId, Long actorUserId, String ids, String category,
                                                   String status, String nameLike) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, teamId, "TEAM");
@@ -310,6 +298,7 @@ public class EquipmentItemService {
     /**
      * 組織備品のQRコード一覧を取得する。
      */
+    @Transactional(readOnly = true)
     public List<QrCodeResponse> getQrCodesByOrganization(Long orgId, Long actorUserId, String ids, String category,
                                                           String status, String nameLike) {
         scopeContentAccessGate.checkScopeContentAccess(actorUserId, orgId, "ORGANIZATION");
@@ -344,16 +333,14 @@ public class EquipmentItemService {
      * チームスコープの備品を取得する。見つからない場合は例外をスローする。
      */
     EquipmentItemEntity findTeamItemOrThrow(Long teamId, Long id) {
-        return itemRepository.findByIdAndTeamId(id, teamId)
-                .orElseThrow(() -> new BusinessException(EquipmentErrorCode.ITEM_NOT_FOUND));
+        return itemAccessGuard.findTeamItemOrThrow(teamId, id);
     }
 
     /**
      * 組織スコープの備品を取得する。見つからない場合は例外をスローする。
      */
     EquipmentItemEntity findOrgItemOrThrow(Long orgId, Long id) {
-        return itemRepository.findByIdAndOrganizationId(id, orgId)
-                .orElseThrow(() -> new BusinessException(EquipmentErrorCode.ITEM_NOT_FOUND));
+        return itemAccessGuard.findOrgItemOrThrow(orgId, id);
     }
 
     /** 備品を更新する取引では、在庫・貸出履歴を読む前に備品行をロックする。 */

@@ -16,7 +16,7 @@ for (const name of ['API_BASE_URL', 'BASE_URL', 'N1P1_MYSQL_CONTAINER', 'N1P1_VA
   if (!process.env[name]) throw new Error(`環境変数 ${name} を指定してください（CMP-261227-0056 実機E2E）`)
 }
 
-const LEDGER = path.resolve('tests', 'e2e', '.auth', 'cmp261227-0056-assets.json')
+export const LEDGER = path.resolve('tests', 'e2e', '.auth', 'cmp261227-0056-assets.json')
 
 export type SharedScopeType = 'TEAM' | 'ORGANIZATION'
 export type ScopeType = SharedScopeType | 'PERSONAL'
@@ -40,7 +40,7 @@ export interface World {
   emptyOrg: TodoScope
 }
 
-function withPaths(type: SharedScopeType, scope: Scope): TodoScope {
+export function withPaths(type: SharedScopeType, scope: Scope): TodoScope {
   const base = `/${type === 'TEAM' ? 'teams' : 'organizations'}/${scope.slug}`
   return { ...scope, type, page: base, api: `/api/v1${base}` }
 }
@@ -92,6 +92,10 @@ export interface SeedOptions {
   assignees?: Actor[]
   startDate?: string
   dueDate?: string
+  /** 所属するプロジェクトとマイルストーン。 */
+  projectId?: number
+  milestoneId?: number
+  parentId?: number
   /** 作成後に付けるラベル。 */
   labelId?: number
 }
@@ -107,6 +111,9 @@ export async function seedTodo(owner: Actor, scope: TodoScope | null, name: stri
     priority: 'MEDIUM',
     startDate: options.startDate,
     dueDate: options.dueDate,
+    projectId: options.projectId,
+    milestoneId: options.milestoneId,
+    parentId: options.parentId,
     assigneeIds: (options.assignees ?? []).map(actor => actor.id),
   })
   const id = created.data.id as number

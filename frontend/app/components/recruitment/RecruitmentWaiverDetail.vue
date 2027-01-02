@@ -41,7 +41,7 @@ async function load() {
   loading.value = true; error.value = false; detail.value = null
   try {
     const response = await api<Schema['ApiResponseRecruitmentNoShowWaiverTargetDetailResponse'] | Schema['ApiResponseRecruitmentNoShowWaiverScopeAuditDetailResponse'] | Schema['ApiResponseRecruitmentNoShowWaiverSystemAuditDetailResponse']>(props.endpoint)
-    if (!response.data || !validDetail(response.data, props.mode)) throw new Error('募集免除の詳細が不完全です')
+    if (!response.data || !validDetail(response.data, props.mode)) throw new Error('Recruitment waiver detail is incomplete')
     if (current === sequence) detail.value = response.data
   } catch { if (current === sequence) error.value = true }
   finally { if (current === sequence) loading.value = false }
