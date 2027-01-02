@@ -12,9 +12,11 @@ import com.mannschaft.app.schedule.repository.ScheduleRepository;
 import com.mannschaft.app.schedule.service.ScheduleAttendanceService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.EntityManagerFactory;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -26,6 +28,7 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -62,7 +65,10 @@ class ScheduleProxySettingsContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private ScheduleAttendanceService attendanceService;
     @Autowired private ScheduleMapper mapper;
     @Autowired private EntityManagerFactory entityManagerFactory;
+    @Autowired private PlatformTransactionManager transactionManager;
     @PersistenceContext private EntityManager em;
+    private TeamOrgFixtureHelper.CommittedScope committedTeam;
+    private TeamOrgFixtureHelper.CommittedScope committedOrganization;
     private Long teamId;
     private Long orgId;
     private Long admin;
@@ -77,8 +83,12 @@ class ScheduleProxySettingsContractIT extends AbstractMySqlIntegrationTest {
     @BeforeEach
     void 準備() {
         String nonce = UUID.randomUUID().toString().substring(0, 12);
-        teamId = ScheduleCommentTestFixtures.insertTeam(em, "代理設定試練", "proxy-team-" + nonce);
-        orgId = ScheduleCommentTestFixtures.insertOrganization(em, "代理設定組織", "proxy-org-" + nonce);
+        committedTeam = TeamOrgFixtureHelper.commitScope(transactionManager, em,
+                ScopeType.TEAM, "代理設定試練", "proxy-team-" + nonce);
+        committedOrganization = TeamOrgFixtureHelper.commitScope(transactionManager, em,
+                ScopeType.ORGANIZATION, "代理設定組織", "proxy-org-" + nonce);
+        teamId = committedTeam.id();
+        orgId = committedOrganization.id();
         foreignTeam = ScheduleCommentTestFixtures.insertTeam(em, "他scope", "proxy-other-" + nonce);
         admin = actor("admin", nonce);
         deputy = actor("deputy", nonce);
@@ -102,6 +112,16 @@ class ScheduleProxySettingsContractIT extends AbstractMySqlIntegrationTest {
                 .atZone(ZoneId.of("Asia/Tokyo")).toOffsetDateTime();
         em.flush();
         em.clear();
+    }
+
+    @AfterEach
+    void 片付け() {
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(transactionManager, em);
+        }
+        if (committedOrganization != null) {
+            committedOrganization.rollbackAndDelete(transactionManager, em);
+        }
     }
 
     @ParameterizedTest

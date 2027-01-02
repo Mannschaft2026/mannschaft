@@ -1,6 +1,11 @@
 package com.mannschaft.app.dashboard.service;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import java.util.Optional;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.ScopeClosureState;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
@@ -31,7 +36,6 @@ import org.springframework.cache.CacheManager;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -41,6 +45,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.BDDMockito.willDoNothing;
 import static org.mockito.BDDMockito.willThrow;
 import static org.mockito.Mockito.never;
@@ -95,6 +100,15 @@ class DashboardWidgetVisibilityServiceTest {
     @Mock
     private com.mannschaft.app.common.featuregate.ExtendedScopeGate extendedScopeGate;
 
+    @Mock
+    private ScopeLifecycleLockService locks;
+
+    @Mock
+    private TeamWaiverScopeLifecycleQuery teams;
+
+    @Mock
+    private OrganizationWaiverScopeLifecycleQuery organizations;
+
     private final ObjectMapper objectMapper = new ObjectMapper();
 
     private DashboardWidgetVisibilityService service;
@@ -105,6 +119,9 @@ class DashboardWidgetVisibilityServiceTest {
 
     @BeforeEach
     void setUp() {
+        var live = Optional.of(new ScopeClosureState(false, 0));
+        lenient().when(teams.readCommittedState(TEAM_ID)).thenReturn(live);
+        lenient().when(organizations.readCommittedState(ORG_ID)).thenReturn(live);
         service = new DashboardWidgetVisibilityService(
                 repository,
                 accessControlService,
@@ -113,7 +130,7 @@ class DashboardWidgetVisibilityServiceTest {
                 nameResolverService,
                 cacheManager,
                 objectMapper,
-                extendedScopeGate);
+                extendedScopeGate, new DashboardWidgetVisibilityWriteLifecycle(locks, teams, organizations));
 
         given(cacheManager.getCache(anyString())).willReturn(cache);
         // 先行リリース 陣 A3-3: 既定は範囲外が開いている（従来の振る舞い）。閉鎖中は ExtendedScopeClosed で検証する。

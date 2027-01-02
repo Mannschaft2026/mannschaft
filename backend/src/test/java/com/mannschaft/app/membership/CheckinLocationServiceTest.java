@@ -6,6 +6,8 @@ import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.membership.dto.CheckinLocationResponse;
 import com.mannschaft.app.membership.dto.CreateCheckinLocationRequest;
 import com.mannschaft.app.membership.dto.DeleteLocationResponse;
@@ -15,6 +17,9 @@ import com.mannschaft.app.membership.entity.CheckinLocationEntity;
 import com.mannschaft.app.membership.repository.CheckinLocationRepository;
 import com.mannschaft.app.membership.repository.MemberCardCheckinRepository;
 import com.mannschaft.app.membership.service.CheckinLocationService;
+import com.mannschaft.app.membership.service.CheckinLocationWriter;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import com.mannschaft.app.membership.service.QrTokenService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -22,13 +27,15 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.MockedStatic;
 import org.mockito.Mockito;
 import org.mockito.junit.jupiter.MockitoExtension;
 
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.List;
 import java.util.Optional;
 
@@ -63,8 +70,24 @@ class CheckinLocationServiceTest {
 
     @Mock private ScopeContentAccessGate scopeContentAccessGate;
 
-    @InjectMocks
+    @Mock private ScopeLifecycleLockService lifecycleLockService;
+    @Mock private TeamWaiverScopeLifecycleQuery teams;
+    @Mock private OrganizationWaiverScopeLifecycleQuery organizations;
+
+    private static final LocalDateTime TODAY_START = LocalDateTime.of(2026, 10, 2, 0, 0);
+
     private CheckinLocationService checkinLocationService;
+
+    @BeforeEach
+    void setUpService() {
+        var wallClock = Clock.fixed(Instant.parse("2026-10-01T16:00:00Z"), ZoneId.of("Asia/Tokyo"));
+        var writer = new CheckinLocationWriter(locationRepository, checkinRepository, qrTokenService,
+                lifecycleLockService, wallClock);
+        checkinLocationService = new CheckinLocationService(locationRepository, checkinRepository,
+                qrTokenService, nameResolverService, accessControlService, scopeContentAccessGate,
+                lifecycleLockService, teams, organizations, writer, wallClock);
+        Mockito.lenient().when(teams.readCommittedState(SCOPE_ID)).thenReturn(Optional.of(new ScopeClosureState(false, 0L)));
+    }
 
     /** 門の管理者専用の読み取りは、従来の checkAdminOrAbove と同一の拒否を返す（親チーム上限の判定は門の単体テストと Matrix IT で確かめる）。 */
     @org.junit.jupiter.api.BeforeEach
@@ -133,7 +156,7 @@ class CheckinLocationServiceTest {
             CheckinLocationEntity location = createLocation();
             given(locationRepository.findByScopeTypeAndScopeIdAndDeletedAtIsNullOrderByCreatedAtAsc(
                     ScopeType.TEAM, SCOPE_ID)).willReturn(List.of(location));
-            given(checkinRepository.countByCheckinLocationIdAndCheckedInAtAfter(any(), any(LocalDateTime.class)))
+            given(checkinRepository.countByCheckinLocationIdAndCheckedInAtAfter(any(), eq(TODAY_START)))
                     .willReturn(3L);
 
             // When
@@ -251,7 +274,7 @@ class CheckinLocationServiceTest {
                     LOCATION_ID, ScopeType.TEAM, SCOPE_ID)).willReturn(Optional.of(location));
             given(locationRepository.save(any(CheckinLocationEntity.class)))
                     .willAnswer(inv -> inv.getArgument(0));
-            given(checkinRepository.countByCheckinLocationIdAndCheckedInAtAfter(any(), any(LocalDateTime.class)))
+            given(checkinRepository.countByCheckinLocationIdAndCheckedInAtAfter(any(), eq(TODAY_START)))
                     .willReturn(0L);
 
             // When

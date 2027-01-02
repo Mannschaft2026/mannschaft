@@ -10,9 +10,11 @@ import com.mannschaft.app.service.entity.ServiceRecordValueEntity;
 import com.mannschaft.app.service.repository.ServiceRecordRepository;
 import com.mannschaft.app.service.repository.ServiceRecordSettingsRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.support.test.TeamScopeFixture;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -22,10 +24,12 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,11 +67,22 @@ class ServiceRecordBusinessScreenContractIT extends AbstractMySqlIntegrationTest
     @Autowired private ServiceRecordSettingsRepository settingsRepository;
     @PersistenceContext private EntityManager em;
 
+    @Autowired private PlatformTransactionManager transactionManager;
+    private final List<TeamOrgFixtureHelper.CommittedTeam> committedTeams = new ArrayList<>();
     private TeamScopeFixture fx;
 
     @BeforeEach
     void setUp() {
-        fx = new TeamScopeFixture(em, null);
+        var teamA = TeamOrgFixtureHelper.commitTeam(transactionManager, em, "サービス業務画面 A");
+        committedTeams.add(teamA);
+        var teamB = TeamOrgFixtureHelper.commitTeam(transactionManager, em, "サービス業務画面 B");
+        committedTeams.add(teamB);
+        fx = new TeamScopeFixture(em, null, teamA.id(), teamB.id());
+    }
+
+    @AfterEach
+    void cleanCommittedTeams() {
+        committedTeams.forEach(team -> team.rollbackAndDelete(transactionManager, em));
     }
 
     // ── 対象者名 ─────────────────────────────────────────────────────────
