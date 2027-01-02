@@ -332,11 +332,6 @@ public class ConnectChargeService {
      * 再試行すると同じ PaymentIntent を取得して DB 相関を回復する。</p>
      */
     @Transactional(propagation = Propagation.NOT_SUPPORTED)
-    public MembershipChargeResult chargePaymentRequest(MembershipChargeCommand cmd) {
-        return chargeInternal(cmd);
-    }
-
-    @Transactional(propagation = Propagation.NOT_SUPPORTED)
     public MembershipChargeResult chargePaymentRequest(MembershipChargeCommand cmd, Runnable beforeStripe) {
         return chargeInternal(cmd, Objects.requireNonNull(beforeStripe));
     }

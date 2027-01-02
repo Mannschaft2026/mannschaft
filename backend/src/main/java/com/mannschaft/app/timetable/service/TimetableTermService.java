@@ -124,8 +124,8 @@ public class TimetableTermService {
      */
     @Transactional
     public TimetableTermEntity createTerm(Long scopeId, boolean isTeam, CreateTermData data, Long actorUserId) {
-        // createは作成先スコープ（path scopeId）で checkAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, isTeam ? SCOPE_TEAM : SCOPE_ORGANIZATION);
+        // createは作成先スコープで ADMIN または MANAGE_TIMETABLE を確認する。
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, scopeId, isTeam ? SCOPE_TEAM : SCOPE_ORGANIZATION, "MANAGE_TIMETABLE");
 
         validateDateOrder(data.startDate(), data.endDate());
         validateTermUniqueness(scopeId, isTeam, data.academicYear(), data.name(), null);
@@ -155,8 +155,8 @@ public class TimetableTermService {
         boolean isTeam = entity.getTeamId() != null;
         Long scopeId = isTeam ? entity.getTeamId() : entity.getOrganizationId();
 
-        // 変更系は entity 由来 scope（team/organization どちらに属するかも entity 由来）で checkAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, isTeam ? SCOPE_TEAM : SCOPE_ORGANIZATION);
+        // 変更系は entity 由来 scope で ADMIN または MANAGE_TIMETABLE を確認する。
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, scopeId, isTeam ? SCOPE_TEAM : SCOPE_ORGANIZATION, "MANAGE_TIMETABLE");
 
         // PATCH は部分更新。省略された項目は既存値を保つ（null を NOT NULL 列へ書いて 500 になるのを防ぐ）。
         String name = data.name() != null ? data.name() : entity.getName();
@@ -185,8 +185,8 @@ public class TimetableTermService {
 
         boolean isTeam = locked.getTeamId() != null;
         Long scopeId = isTeam ? locked.getTeamId() : locked.getOrganizationId();
-        // 変更系は entity 由来 scope で checkAdminOrAbove。
-        accessControlService.checkAdminOrAbove(actorUserId, scopeId, isTeam ? SCOPE_TEAM : SCOPE_ORGANIZATION);
+        // 変更系は entity 由来 scope で ADMIN または MANAGE_TIMETABLE を確認する。
+        accessControlService.checkAdminOrHasPermissionInScope(actorUserId, scopeId, isTeam ? SCOPE_TEAM : SCOPE_ORGANIZATION, "MANAGE_TIMETABLE");
 
         // 未削除の時間割が残るときだけ拒否する。論理削除済みの時間割は fk_tm_term(RESTRICT) の参照元として残るが、
         // 学期自体も論理削除（行は残す）なので FK 違反にならず、削除を妨げない（CMP-261105-1507 B1）。

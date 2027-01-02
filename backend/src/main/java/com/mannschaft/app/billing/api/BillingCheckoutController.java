@@ -20,6 +20,8 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
@@ -64,6 +66,7 @@ public class BillingCheckoutController {
     private final ObjectMapper objectMapper;
     @org.springframework.beans.factory.annotation.Autowired(required = false)
     private BillingCheckoutApprovedFlow approvedFlow;
+    private final CampaignCheckoutService campaignCheckoutService;
 
     /**
      * 見積り（quote）を発行する。有効期間は 10 分で、Checkout 直前に再照合される。
@@ -81,7 +84,9 @@ public class BillingCheckoutController {
             @RequestHeader("Idempotency-Key") String idempotencyKey) {
         Long actorId = SecurityUtils.getCurrentUserId();
         return idempotent(actorId, QUOTE_PATH, idempotencyKey, request, BillingQuoteResponse.class,
-                () -> quoteService.create(actorId, request, idempotencyKey));
+                () -> request.couponCode() == null || request.couponCode().isBlank()
+                        ? quoteService.create(actorId, request, idempotencyKey)
+                        : campaignCheckoutService.quote(quoteService.prepare(actorId, request), request.couponCode()));
     }
 
     /**
@@ -101,14 +106,39 @@ public class BillingCheckoutController {
                     @RequestHeader("Idempotency-Key") String idempotencyKey,
                     HttpServletRequest httpRequest) {
         var actor = PaymentApprovalActor.require(httpRequest);
+        if (campaignCheckoutService.isCampaignQuote(request.quoteId())) {
+            return idempotent(actor.userId(), "/api/v1/me/billing/checkout-sessions", idempotencyKey,
+                    new SessionBound<>(actor.sessionHash(), request), BillingCheckoutApplicationService.CheckoutSessionResponse.class,
+                    () -> campaignCheckoutService.start(actor.userId(), request.quoteId())
+                            .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CHECKOUT_SESSION_FAILED)), true);
+        }
         if (!checkoutApprovals.approvedCheckoutTestEnabled() || approvedFlow == null) {
             checkoutApprovals.requireConfirmed(actor.userId(), actor.sessionHash(), request.quoteId(), request.approvalId());
             throw new BusinessException(EntitlementErrorCode.CHECKOUT_SESSION_FAILED);
         }
-        // 新規は税率固定 binding を consume、既存試行は所有者・session・approval を耐久正本で照合する。
-        // 消費済みの承認へ requireVerified を重ねると同一試行の再送を阻害する。
         var result = approvedFlow.create(actor.userId(), actor.sessionHash(), request.quoteId(), request.approvalId(), idempotencyKey);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(result));
+
+    }
+
+    @GetMapping("/me/billing/campaign-purchases/{id}")
+    @PreAuthorize("isAuthenticated()")
+    public ApiResponse<CampaignCheckoutService.Result> campaignPurchase(@PathVariable UUID id) {
+        return ApiResponse.of(campaignCheckoutService.status(SecurityUtils.getCurrentUserId(), id));
+    }
+
+    public record CampaignConfirmRequest(@jakarta.validation.constraints.NotNull UUID approvalId) { }
+    private record SessionBound<T>(String sessionHash, T request) { }
+
+    @PostMapping("/me/billing/campaign-purchases/{id}/confirm")
+    @PreAuthorize("isAuthenticated()")
+    public ResponseEntity<ApiResponse<CampaignCheckoutService.Result>> confirmCampaignPurchase(
+            @PathVariable UUID id, @Valid @RequestBody CampaignConfirmRequest request,
+            @RequestHeader("Idempotency-Key") String key, HttpServletRequest httpRequest) {
+        var actor = PaymentApprovalActor.require(httpRequest);
+        return idempotent(actor.userId(), "/api/v1/me/billing/campaign-purchases/" + id + "/confirm", key,
+                new SessionBound<>(actor.sessionHash(), request), CampaignCheckoutService.Result.class,
+                () -> campaignCheckoutService.confirm(actor, id, request.approvalId()), true);
     }
 
     /**
@@ -120,6 +150,12 @@ public class BillingCheckoutController {
     private <T> ResponseEntity<ApiResponse<T>> idempotent(
             Long actorId, String path, String idempotencyKey, Object request,
             Class<T> responseType, Supplier<T> action) {
+        return idempotent(actorId, path, idempotencyKey, request, responseType, action, false);
+    }
+
+    private <T> ResponseEntity<ApiResponse<T>> idempotent(
+            Long actorId, String path, String idempotencyKey, Object request,
+            Class<T> responseType, Supplier<T> action, boolean revalidateReplay) {
         String requestHash = requestHash(actorId, path, request);
         String leaseOwner = UUID.randomUUID().toString();
         BillingIdempotencyDecision decision =
@@ -129,6 +165,7 @@ public class BillingCheckoutController {
             throw new BillingIdempotencyProcessingException(decision.retryAfterSeconds());
         }
         if (decision.kind() == BillingIdempotencyDecisionKind.REPLAY) {
+            if (revalidateReplay) return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(action.get()));
             return replay(decision, responseType);
         }
 

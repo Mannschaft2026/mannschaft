@@ -11,6 +11,7 @@ import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.config.AsyncConfig;
+import com.mannschaft.app.dashboard.dto.ChatHubResponse;
 import com.mannschaft.app.dashboard.MinRole;
 import com.mannschaft.app.dashboard.ScopeType;
 import com.mannschaft.app.dashboard.SwipeWidgetKey;
@@ -328,6 +329,18 @@ public class DashboardService {
     }
 
     /**
+     * チャットハブから、参加行はあるが閲覧できないチャンネルを除く（CMP-261230-0000）。
+     * 本クラスはトランザクションを持たないので、他ドメインを読む判定をここで行える（番人 D-3T）。
+     *
+     * @param userId 閲覧者
+     * @param hub    ハブの取得結果
+     * @return 除いた後のハブ
+     */
+    public ChatHubResponse hideUnviewableChatChannels(Long userId, ChatHubResponse hub) {
+        return scopeWidgetSummaryService.hideUnviewableChatChannels(userId, hub);
+    }
+
+    /**
      * 第2段階: アクティビティフィードを Map リストで取得する（ActivityFeedService に委譲）。
      */
     private List<Map<String, Object>> loadRecentActivity(Long userId, List<Long> teamIds, List<Long> orgIds) {
@@ -547,12 +560,14 @@ public class DashboardService {
         // bulletin ドメインの照会 Service 経由）
         List<BulletinUnreadQueryService.ThreadSummary> teamThreads = bulletinUnreadQueryService
                 .findVisibleRecentThreads(com.mannschaft.app.bulletin.ScopeType.TEAM, teamId, userId, 100);
+        Set<Long> readThreadIds = bulletinUnreadQueryService.findReadThreadIds(
+                teamThreads.stream().map(BulletinUnreadQueryService.ThreadSummary::id).toList(), userId);
         long unreadBulletinCount = 0;
         // dashboard-scope-panel-content 第二陣: 直近スレッド一覧（クエリ順の先頭3件）を件数集計と
-        // 同一ループで構築する（各スレッドの is_read は existsByThreadIdAndUserId で判定）。
+        // 同一ループで構築する（既読状態は表示上限前の全スレッドについて一括取得）。
         List<Map<String, Object>> teamBulletinThreads = new ArrayList<>();
         for (BulletinUnreadQueryService.ThreadSummary thread : teamThreads) {
-            boolean read = bulletinReadStatusRepository.existsByThreadIdAndUserId(thread.id(), userId);
+            boolean read = readThreadIds.contains(thread.id());
             if (!read) {
                 unreadBulletinCount++;
             }

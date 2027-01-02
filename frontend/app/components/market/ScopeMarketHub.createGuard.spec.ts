@@ -18,11 +18,14 @@ mockNuxtImport('useRecruitmentApi', () => () => ({
   listTeamListings: vi.fn().mockResolvedValue({ data: [] }),
   listOrganizationListings: vi.fn().mockResolvedValue({ data: [] }),
 }))
+// 作成入口は BE の募集管理の門の値（canManageRecruitments）で出し分ける（CMP-261217-1436）。
+// 門の値を返さない旧 BE と同じく、MANAGE_RECRUITMENTS の保有を門の値とみなす。
 mockNuxtImport('useRoleAccess', () => () => ({
   isAdminOrDeputy: ref(mocks.adminOrDeputy),
   roleResolved: ref(true),
   roleLoadFailed: ref(false),
   can: (p: string) => mocks.perms.includes(p),
+  canManageRecruitments: ref(mocks.perms.includes('MANAGE_RECRUITMENTS')),
   loadPermissions: vi.fn().mockResolvedValue({ ok: true }),
 }))
 

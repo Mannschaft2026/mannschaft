@@ -6,9 +6,7 @@ import com.mannschaft.app.payment.dto.BulkCheckoutRequest;
 import com.mannschaft.app.payment.dto.BulkCheckoutResponse;
 import com.mannschaft.app.payment.dto.BulkCheckoutResultItem;
 import com.mannschaft.app.payment.dto.ConnectCheckoutResponse;
-import com.mannschaft.app.payment.dto.MembershipSubscriptionResponse;
 import com.mannschaft.app.payment.dto.PaymentItemResponse;
-import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.payment.service.MemberPaymentService;
 import com.mannschaft.app.payment.service.MembershipSubscriptionService;
@@ -89,16 +87,17 @@ class PaymentItemAccessFacadeTest {
         void 順序と委譲() {
             given(paymentItemService.findByIdOrThrow(ITEM_ID)).willReturn(teamItem());
             ConnectCheckoutResponse expected = Mockito.mock(ConnectCheckoutResponse.class);
-            given(memberPaymentService.createConnectCheckout(ITEM_ID, BENEFICIARY, PAYER, KEY)).willReturn(expected);
+            given(memberPaymentService.createApprovedConnectCheckout(ITEM_ID, BENEFICIARY, PAYER, KEY, null, null)).willReturn(expected);
 
-            ConnectCheckoutResponse actual = facade.createConnectCheckout(ITEM_ID, BENEFICIARY, PAYER, KEY);
+            ConnectCheckoutResponse actual = facade.createApprovedConnectCheckout(ITEM_ID, BENEFICIARY, PAYER, KEY, null);
 
             assertThat(actual).isSameAs(expected);
             InOrder inOrder = Mockito.inOrder(paymentAuthorizationService, paymentItemService, eligibilityGate, memberPaymentService);
             inOrder.verify(paymentAuthorizationService).authorizePayment(PAYER, BENEFICIARY, ITEM_ID, false);
             inOrder.verify(paymentItemService).findByIdOrThrow(ITEM_ID);
             inOrder.verify(eligibilityGate).requireBeneficiaryEligible(BENEFICIARY, TEAM_ID, null);
-            inOrder.verify(memberPaymentService).createConnectCheckout(ITEM_ID, BENEFICIARY, PAYER, KEY);
+            inOrder.verify(paymentAuthorizationService).authorizePayment(PAYER, BENEFICIARY, ITEM_ID, false);
+            inOrder.verify(memberPaymentService).createApprovedConnectCheckout(ITEM_ID, BENEFICIARY, PAYER, KEY, null, null);
         }
 
         @Test
@@ -107,7 +106,7 @@ class PaymentItemAccessFacadeTest {
             given(paymentItemService.findByIdOrThrow(ITEM_ID)).willReturn(teamItem());
             Mockito.doThrow(notFound()).when(eligibilityGate).requireBeneficiaryEligible(BENEFICIARY, TEAM_ID, null);
 
-            assertThatThrownBy(() -> facade.createConnectCheckout(ITEM_ID, BENEFICIARY, PAYER, KEY))
+            assertThatThrownBy(() -> facade.createApprovedConnectCheckout(ITEM_ID, BENEFICIARY, PAYER, KEY, null))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND);
@@ -121,7 +120,7 @@ class PaymentItemAccessFacadeTest {
             Mockito.doThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED))
                     .when(paymentAuthorizationService).authorizePayment(OTHER_PAYER, BENEFICIARY, ITEM_ID, false);
 
-            assertThatThrownBy(() -> facade.createConnectCheckout(ITEM_ID, BENEFICIARY, OTHER_PAYER, KEY))
+            assertThatThrownBy(() -> facade.createApprovedConnectCheckout(ITEM_ID, BENEFICIARY, OTHER_PAYER, KEY, null))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED);
@@ -137,7 +136,7 @@ class PaymentItemAccessFacadeTest {
         void 項目不在は404() {
             given(paymentItemService.findByIdOrThrow(ITEM_ID)).willThrow(notFound());
 
-            assertThatThrownBy(() -> facade.createConnectCheckout(ITEM_ID, BENEFICIARY, PAYER, KEY))
+            assertThatThrownBy(() -> facade.createApprovedConnectCheckout(ITEM_ID, BENEFICIARY, PAYER, KEY, null))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND);
@@ -152,23 +151,15 @@ class PaymentItemAccessFacadeTest {
     class Subscribe {
 
         @Test
-        @DisplayName("[AC1] 権原評価 → 受益者適格判定 → 加入の順に呼び、応答 DTO を返す")
-        void 順序と委譲() {
+        @DisplayName("[AC1] 権原評価 → 受益者適格判定の順に呼ぶ")
+        void 購入権原の判定順序() {
             given(paymentItemService.findByIdOrThrow(ITEM_ID)).willReturn(teamItem());
-            MembershipSubscriptionEntity entity = MembershipSubscriptionEntity.builder()
-                    .paymentItemId(ITEM_ID).beneficiaryUserId(BENEFICIARY).payerUserId(PAYER).build();
-            given(membershipSubscriptionService.subscribe(ITEM_ID, PAYER, BENEFICIARY, (short) 15, KEY))
-                    .willReturn(entity);
+            facade.requireSubscriptionPurchase(ITEM_ID, PAYER, BENEFICIARY);
 
-            MembershipSubscriptionResponse response = facade.subscribe(ITEM_ID, PAYER, BENEFICIARY, (short) 15, KEY);
-
-            assertThat(response.getPaymentItemId()).isEqualTo(ITEM_ID);
-            assertThat(response.getBeneficiaryUserId()).isEqualTo(BENEFICIARY);
             InOrder inOrder = Mockito.inOrder(paymentAuthorizationService, paymentItemService, eligibilityGate, membershipSubscriptionService);
             inOrder.verify(paymentAuthorizationService).authorizePayment(PAYER, BENEFICIARY, ITEM_ID, false);
             inOrder.verify(paymentItemService).findByIdOrThrow(ITEM_ID);
             inOrder.verify(eligibilityGate).requireBeneficiaryEligible(BENEFICIARY, TEAM_ID, null);
-            inOrder.verify(membershipSubscriptionService).subscribe(ITEM_ID, PAYER, BENEFICIARY, (short) 15, KEY);
         }
 
         @Test
@@ -177,7 +168,7 @@ class PaymentItemAccessFacadeTest {
             given(paymentItemService.findByIdOrThrow(ITEM_ID)).willReturn(teamItem());
             Mockito.doThrow(notFound()).when(eligibilityGate).requireBeneficiaryEligible(BENEFICIARY, TEAM_ID, null);
 
-            assertThatThrownBy(() -> facade.subscribe(ITEM_ID, PAYER, BENEFICIARY, null, KEY))
+            assertThatThrownBy(() -> facade.requireSubscriptionPurchase(ITEM_ID, PAYER, BENEFICIARY))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND);
@@ -191,7 +182,7 @@ class PaymentItemAccessFacadeTest {
             Mockito.doThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED))
                     .when(paymentAuthorizationService).authorizePayment(OTHER_PAYER, BENEFICIARY, ITEM_ID, false);
 
-            assertThatThrownBy(() -> facade.subscribe(ITEM_ID, OTHER_PAYER, BENEFICIARY, null, KEY))
+            assertThatThrownBy(() -> facade.requireSubscriptionPurchase(ITEM_ID, OTHER_PAYER, BENEFICIARY))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED);
@@ -207,7 +198,7 @@ class PaymentItemAccessFacadeTest {
         void 項目不在は404() {
             given(paymentItemService.findByIdOrThrow(ITEM_ID)).willThrow(notFound());
 
-            assertThatThrownBy(() -> facade.subscribe(ITEM_ID, PAYER, BENEFICIARY, null, KEY))
+            assertThatThrownBy(() -> facade.requireSubscriptionPurchase(ITEM_ID, PAYER, BENEFICIARY))
                     .isInstanceOf(BusinessException.class)
                     .extracting(e -> ((BusinessException) e).getErrorCode())
                     .isEqualTo(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND);

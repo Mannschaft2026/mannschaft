@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BillingCampaignPurchaseStart from '~/components/billing/CampaignPurchaseStart.vue'
 /**
  * F20.1 U-2: ペイウォールモーダル（402 ENTITLEMENT_003 の共通ハンドラから発火）。
  *
@@ -33,6 +34,8 @@ const { isRouteAvailable } = useRouteAvailability()
 
 /** 二重押下防止（AC-15）。 */
 const submitting = ref(false)
+const campaignMode = ref(false)
+const campaignBusy = ref(false)
 
 const details = computed(() => store.details)
 
@@ -69,11 +72,13 @@ const primaryLabel = computed(() => {
 })
 
 function close() {
+  campaignMode.value = false
   store.close()
 }
 
 /** プラン一覧への導線を出してよいか。閉鎖中（範囲外）はプラン CTA を出さない（A4-2）。 */
 const canGoToPlans = computed(() => isRouteAvailable('/billing/plans'))
+const canUseCampaign = computed(() => canGoToPlans.value && isRouteAvailable('/admin/promotions'))
 
 function goToPlans() {
   if (!isRouteAvailable('/billing/plans')) return
@@ -137,6 +142,8 @@ function onPrimaryClick() {
 <template>
   <Dialog
     v-model:visible="store.visible"
+    :closable="!campaignBusy"
+    :close-on-escape="!campaignBusy"
     modal
     :header="dialogTitle"
     class="w-full max-w-md"
@@ -152,17 +159,19 @@ function onPrimaryClick() {
       </p>
       <StripeOperationNotice v-if="canAddon && !isBeta" phase="before" />
     </div>
+    <label v-if="canAddon && !isBeta && canUseCampaign" data-testid="paywall-campaign-option"><input v-model="campaignMode" type="checkbox" :disabled="campaignBusy"> {{ t('campaignPurchase.useCode') }}</label>
+    <BillingCampaignPurchaseStart v-if="campaignMode && canUseCampaign && details?.scopeKind && details?.featureKey" :scope-kind="details.scopeKind" :scope-id="details.scopeId ?? ''" product-kind="ADDON" :product-key="details.featureKey" @busy="campaignBusy = $event" />
     <template #footer>
       <Button
         :label="t('billing.paywall.close')"
         text
         severity="secondary"
-        :disabled="submitting"
+        :disabled="submitting || campaignBusy"
         data-testid="paywall-modal-close"
         @click="close"
       />
       <Button
-        v-if="canAddon || canGoToPlans"
+        v-if="!campaignMode && (canAddon || canGoToPlans)"
         :label="primaryLabel"
         :icon="canAddon ? undefined : 'pi pi-arrow-right'"
         :loading="submitting"

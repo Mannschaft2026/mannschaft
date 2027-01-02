@@ -1,0 +1,319 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-0440",
+  "scope": "app",
+  "implementation": {
+    "pr": 7075,
+    "sha": "7548307b8c1854c1d702cdf3b60ba9a6d1ffe878"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "予定の作成は応答待ち中に再度送信しても createSchedule が1回だけで、送信中は作成ボタンが disabled になる",
+      "tests": [
+        {
+          "name": "同じ描画内の連打でも createSchedule は1回で、送信中はボタンが disabled",
+          "evidence": "frontend/tests/unit/components/schedule/ScheduleEventForm.submitGuard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "作成の成功後はダイアログが閉じ切る前に押しても再送せず、開き直すと（新規・編集とも）再び送信できる",
+      "tests": [
+        {
+          "name": "閉じ切る前にもう一度押しても1回のままで、開き直すと送信できる",
+          "evidence": "frontend/tests/unit/components/schedule/ScheduleEventForm.submitGuard.spec.ts"
+        },
+        {
+          "name": "編集も開き直すと再び送信できる",
+          "evidence": "frontend/tests/unit/components/schedule/ScheduleEventForm.submitGuard.spec.ts"
+        },
+        {
+          "name": "応答前に開き直したとき、前回の成功で新しいダイアログを閉じたり送信不可にしたりしない",
+          "evidence": "frontend/tests/unit/components/schedule/ScheduleEventForm.submitGuard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "失敗（400/500）の後は同じダイアログから再送でき、繰り返し予定の範囲選択からの送信も同じガードを通る",
+      "tests": [
+        {
+          "name": "%i の後は同じダイアログから再送できる",
+          "evidence": "frontend/tests/unit/components/schedule/ScheduleEventForm.submitGuard.spec.ts"
+        },
+        {
+          "name": "%s の連打は1回だけ送る",
+          "evidence": "frontend/tests/unit/components/schedule/ScheduleEventForm.submitGuard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "開始日が空なら POST せず、日付欄にエラーを出す",
+      "tests": [
+        {
+          "name": "POST せず、開始日の欄にエラーを出す",
+          "evidence": "frontend/tests/unit/components/schedule/ScheduleEventForm.submitGuard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "BE の 400 の fieldErrors は、startAt・endAt は日付欄の下に、欄の無い項目は表示名つきの一覧に出す。日付を入れ直したら該当欄のエラーを消す。文言は6言語の i18n キー",
+      "tests": [
+        {
+          "name": "startAt / endAt は日付欄の下、欄の無い項目は一覧に出る",
+          "evidence": "frontend/tests/unit/components/schedule/ScheduleEventForm.submitGuard.spec.ts"
+        },
+        {
+          "name": "%s を変えると該当欄だけ消える",
+          "evidence": "frontend/tests/unit/components/schedule/ScheduleEventForm.submitGuard.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "予定詳細のボタンを用途ごとに分ける。編集は予定の管理権限、削除はそれに加えて ADMIN/DEPUTY_ADMIN・本人作成・DELETE_OTHERS_CONTENT のいずれか、コメントの締切は ADMIN か予定の作成者",
+      "tests": [
+        {
+          "name": "編集できても削除できない（他人の予定・DELETE_OTHERS_CONTENT なし）なら、編集だけ出して削除は出さない",
+          "evidence": "frontend/app/components/schedule/EventDetailPanel.access.spec.ts"
+        },
+        {
+          "name": "編集・削除の両方ができるなら両方出す",
+          "evidence": "frontend/app/components/schedule/EventDetailPanel.access.spec.ts"
+        },
+        {
+          "name": "canEdit（管理者の補助表示）だけでは編集・削除を出さない",
+          "evidence": "frontend/app/components/schedule/EventDetailPanel.access.spec.ts"
+        },
+        {
+          "name": "DEPUTY_ADMIN（canEdit=true）でも受付の開閉の可否が false ならコメント欄に開閉を許さない",
+          "evidence": "frontend/app/components/schedule/EventDetailPanel.access.spec.ts"
+        },
+        {
+          "name": "作成者の MEMBER（canEdit=false）でも受付の開閉の可否が true ならコメント欄に開閉を許す",
+          "evidence": "frontend/app/components/schedule/EventDetailPanel.access.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "マイカレンダーとダッシュボードのマイカレンダーは、予定のチーム・組織ごとの権限で AC-6 を判定する。個人予定は全部出す",
+      "tests": [
+        {
+          "name": "権限の無い MEMBER のチーム予定には、編集・削除・受付の開閉を出さない",
+          "evidence": "frontend/tests/unit/pages/calendar.detail-access.spec.ts"
+        },
+        {
+          "name": "チームの ADMIN には全部出す",
+          "evidence": "frontend/tests/unit/pages/calendar.detail-access.spec.ts"
+        },
+        {
+          "name": "組織の予定は組織の権限で判定する（組織の DEPUTY_ADMIN は受付の開閉なし）",
+          "evidence": "frontend/tests/unit/pages/calendar.detail-access.spec.ts"
+        },
+        {
+          "name": "MANAGE_SCHEDULES の MEMBER が自分で作った予定は、編集・削除・受付の開閉を出す",
+          "evidence": "frontend/tests/unit/pages/calendar.detail-access.spec.ts"
+        },
+        {
+          "name": "個人予定は本人のものなので全部出す",
+          "evidence": "frontend/tests/unit/pages/calendar.detail-access.spec.ts"
+        },
+        {
+          "name": "権限の無い MEMBER のチーム予定には出さない",
+          "evidence": "frontend/app/components/widgets/WidgetMyCalendar.access.spec.ts"
+        },
+        {
+          "name": "チームの ADMIN には全部出す",
+          "evidence": "frontend/app/components/widgets/WidgetMyCalendar.access.spec.ts"
+        },
+        {
+          "name": "個人予定は全部出す",
+          "evidence": "frontend/app/components/widgets/WidgetMyCalendar.access.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "権限の取得中・取得失敗ではボタンを出さず、予定を切り替えたら前の予定の権限を使わない。権限が後から確定しても予約タスクが読み込まれる",
+      "tests": [
+        {
+          "name": "権限の取得中は出さず、確定したら出す",
+          "evidence": "frontend/tests/unit/pages/calendar.detail-access.spec.ts"
+        },
+        {
+          "name": "権限の取得に失敗したら出さない",
+          "evidence": "frontend/tests/unit/pages/calendar.detail-access.spec.ts"
+        },
+        {
+          "name": "チームの ADMIN の予定から組織の予定へ切り替えたら、組織の権限が届くまでチームの権限を使わない",
+          "evidence": "frontend/tests/unit/pages/calendar.detail-access.spec.ts"
+        },
+        {
+          "name": "権限の取得に失敗したら出さない",
+          "evidence": "frontend/app/components/widgets/WidgetMyCalendar.access.spec.ts"
+        },
+        {
+          "name": "canEdit が false で表示され、後から true に確定したら予約タスクを読み込んで表示する",
+          "evidence": "frontend/app/components/schedule/EventDetailPanel.access.spec.ts"
+        },
+        {
+          "name": "別の予定に切り替えたら、その予定の予約タスクを読み直し、前の予定の予約タスクを残さない",
+          "evidence": "frontend/app/components/schedule/EventDetailPanel.access.spec.ts"
+        },
+        {
+          "name": "canEdit が true から false に変わったら予約タスクを出さない",
+          "evidence": "frontend/app/components/schedule/EventDetailPanel.access.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "チーム・組織の予定ページも同じ判定にそろえる。予定の単体 GET は作成者のユーザー ID を返す",
+      "tests": [
+        {
+          "name": "%sの予定ページ: 予定詳細のボタン（CMP-261230-0440 AC-9）",
+          "evidence": "frontend/tests/unit/pages/schedule-detail-access.spec.ts"
+        },
+        {
+          "name": "権限の取得に失敗したら、どのボタンも出さない",
+          "evidence": "frontend/tests/unit/pages/schedule-detail-access.spec.ts"
+        },
+        {
+          "name": "チーム予定の単体GETは閲覧者ではなく作成者のユーザー ID を createdBy に返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/ScheduleMinViewRoleContractIT.java"
+        },
+        {
+          "name": "組織予定の単体GETは作成者 MEMBER 本人に自分のユーザー ID を createdBy として返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/schedule/ScheduleMinViewRoleContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "掲示スレッドの削除は確認の承諾が複数回届いても DELETE が1回で、成功後に失敗の通知を出さない。失敗後は再試行できる",
+      "tests": [
+        {
+          "name": "AC-10: 承諾が5回届いても DELETE は1回で、失敗の通知を出さない",
+          "evidence": "frontend/app/components/bulletin/BulletinThreadDetail.spec.ts"
+        },
+        {
+          "name": "AC-10: 応答待ちと成功後のゴミ箱の押し直しでも DELETE は1回",
+          "evidence": "frontend/app/components/bulletin/BulletinThreadDetail.spec.ts"
+        },
+        {
+          "name": "AC-10: 削除に失敗したら、もう一度削除できる",
+          "evidence": "frontend/app/components/bulletin/BulletinThreadDetail.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "予定コメントの削除は DELETE と再読み込みが終わるまで同じコメントを再び受け付けない。失敗後は再試行できる",
+      "tests": [
+        {
+          "name": "AC-11: 応答待ちの間に何度押しても DELETE は1回で、失敗の通知を出さない",
+          "evidence": "frontend/tests/unit/components/schedule/comments/ScheduleCommentSection.spec.ts"
+        },
+        {
+          "name": "AC-11: 別のコメントの削除で一覧が読み直されても、応答待ちのコメントは受け付けない",
+          "evidence": "frontend/tests/unit/components/schedule/comments/ScheduleCommentSection.spec.ts"
+        },
+        {
+          "name": "AC-11: 処理中でも別のコメントは削除でき、処理中のコメントの削除ボタンは押せない",
+          "evidence": "frontend/tests/unit/components/schedule/comments/ScheduleCommentSection.spec.ts"
+        },
+        {
+          "name": "AC-11: 削除に失敗したら、もう一度削除できる",
+          "evidence": "frontend/tests/unit/components/schedule/comments/ScheduleCommentSection.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "予定の削除を BE に拒否されたらエラーのトーストを出す",
+      "tests": [
+        {
+          "name": "BE が 403 で拒否したらエラーのトーストを出す",
+          "evidence": "frontend/tests/unit/pages/calendar.detail-access.spec.ts"
+        },
+        {
+          "name": "個人予定の削除が拒否されたときもエラーのトーストを出す",
+          "evidence": "frontend/tests/unit/pages/calendar.detail-access.spec.ts"
+        },
+        {
+          "name": "BE が 403 で拒否したらエラーのトーストを出し、詳細を閉じない",
+          "evidence": "frontend/tests/unit/pages/schedule-detail-access.spec.ts"
+        },
+        {
+          "name": "エラーのトーストを出す",
+          "evidence": "frontend/app/components/widgets/WidgetMyCalendar.access.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "予定の削除は応答待ちに再度押しても DELETE が1回で、成功したのに失敗の通知を出さない。失敗後は再試行でき、処理中のゴミ箱は loading になる",
+      "tests": [
+        {
+          "name": "%s: 応答待ちに再度押しても DELETE は1回で、失敗トーストを出さない",
+          "evidence": "frontend/tests/unit/pages/calendar.detail-access.spec.ts"
+        },
+        {
+          "name": "削除に失敗した後は、もう一度削除できる",
+          "evidence": "frontend/tests/unit/pages/calendar.detail-access.spec.ts"
+        },
+        {
+          "name": "応答待ちに再度押しても DELETE は1回で、失敗トーストを出さない",
+          "evidence": "frontend/tests/unit/pages/schedule-detail-access.spec.ts"
+        },
+        {
+          "name": "削除に失敗した後は、もう一度削除できる",
+          "evidence": "frontend/tests/unit/pages/schedule-detail-access.spec.ts"
+        },
+        {
+          "name": "応答待ちに再度押しても DELETE は1回で、失敗トーストを出さない",
+          "evidence": "frontend/app/components/widgets/WidgetMyCalendar.access.spec.ts"
+        },
+        {
+          "name": "削除に失敗した後は、もう一度削除できる",
+          "evidence": "frontend/app/components/widgets/WidgetMyCalendar.access.spec.ts"
+        },
+        {
+          "name": "送信中は loading 表示で押せず、delete を発火しない",
+          "evidence": "frontend/app/components/schedule/EventDetailPanel.access.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53032151894
+    },
+    {
+      "runId": 53032151970
+    },
+    {
+      "runId": 53032151917
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7075"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0440-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0440-exploratory.md"
+    }
+  },
+  "regressions": []
+}

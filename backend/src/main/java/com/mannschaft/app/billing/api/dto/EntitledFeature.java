@@ -4,7 +4,7 @@ import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.Builder;
 import lombok.Getter;
 
-import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 
 /**
  * F20.1: 利用できる 1 機能（設計書 02 §2.2）。
@@ -24,5 +24,5 @@ public class EntitledFeature {
     private final String sourceKind;
 
     @Schema(description = "有効終了（ISO-8601）。無期限・virtual は null", nullable = true)
-    private final LocalDateTime validUntil;
+    private final OffsetDateTime validUntil;
 }

@@ -70,6 +70,9 @@ class BillingCheckoutControllerAuthorizationTest {
     private MockMvc mockMvc;
 
     @MockitoBean
+    private CampaignCheckoutService campaignCheckoutService;
+
+    @MockitoBean
     private BillingQuoteService quoteService;
     @MockitoBean
     private BillingCheckoutApprovalService checkoutApprovals;
@@ -244,6 +247,48 @@ class BillingCheckoutControllerAuthorizationTest {
                     .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY)).andExpect(status().isBadGateway());
             org.mockito.Mockito.verifyNoInteractions(approvedFlow);
         } finally { org.mockito.Mockito.reset(approvedFlow, checkoutApprovals); }
+    }
+
+    @Test
+    void campaign確認には本人の署名済みsessionとapprovalIdが必要() throws Exception {
+        authenticate("100", "ROLE_USER");
+        UUID purchase = UUID.randomUUID();
+        var actor = new com.mannschaft.app.auth.service.PaymentApprovalActor(100L, SessionHashUtil.hash(TOKEN_ID));
+        var result = new CampaignCheckoutService.Result(purchase, "PENDING", null, null, Instant.parse("2028-02-10T03:10:00Z"), null, null);
+        given(campaignCheckoutService.confirm(actor, purchase, APPROVAL_ID)).willReturn(result);
+        mockMvc.perform(post("/api/v1/me/billing/campaign-purchases/{id}/confirm", purchase)
+                .header("Idempotency-Key", "campaign-confirm").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"approvalId\":\"" + APPROVAL_ID + "\"}"))
+                .andExpect(status().is4xxClientError());
+        mockMvc.perform(post("/api/v1/me/billing/campaign-purchases/{id}/confirm", purchase)
+                .header("Idempotency-Key", "campaign-confirm").requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"approvalId\":\"" + APPROVAL_ID + "\"}"))
+                .andExpect(status().isCreated());
+        verify(campaignCheckoutService).confirm(actor,purchase,APPROVAL_ID);
+    }
+
+    @Test
+    void campaign確認のfingerprintは承認IDと署名sessionで変わる() throws Exception {
+        authenticate("100", "ROLE_USER"); UUID purchase=UUID.randomUUID(); UUID other=UUID.randomUUID();
+        var actor = new com.mannschaft.app.auth.service.PaymentApprovalActor(100L, SessionHashUtil.hash(TOKEN_ID));
+        var result = new CampaignCheckoutService.Result(purchase, "PENDING", null, null, Instant.parse("2028-02-10T03:10:00Z"), null, null);
+        given(campaignCheckoutService.confirm(any(com.mannschaft.app.auth.service.PaymentApprovalActor.class),eq(purchase),any())).willReturn(result);
+        for (UUID value : java.util.List.of(APPROVAL_ID,other)) {
+            mockMvc.perform(post("/api/v1/me/billing/campaign-purchases/{id}/confirm", purchase)
+                    .header("Idempotency-Key", "campaign-key").requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"approvalId\":\""+value+"\"}"))
+                    .andExpect(status().isCreated());
+        }
+        var auth=(UsernamePasswordAuthenticationToken)SecurityContextHolder.getContext().getAuthentication();
+        auth.setDetails(Map.of("jti","another-session"));
+        mockMvc.perform(post("/api/v1/me/billing/campaign-purchases/{id}/confirm", purchase)
+                .header("Idempotency-Key", "campaign-key")
+                .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, new VerifiedAccessToken(100L,"another-session",2_000_000_000L))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"approvalId\":\""+APPROVAL_ID+"\"}"))
+                .andExpect(status().isCreated());
+        var hashes=org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(idempotencyService,org.mockito.Mockito.times(3)).begin(eq(100L),eq("POST"),anyString(),eq("campaign-key"),hashes.capture(),anyString());
+        org.assertj.core.api.Assertions.assertThat(hashes.getAllValues()).doesNotHaveDuplicates();
     }
 
     private BillingQuoteResponse quoteResponse() {

@@ -118,8 +118,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
  *   部外者・他チームADMIN・応募者本人（非在籍） | 403 C002 → 404 R001
  *   公開中 PUBLIC 募集の参加者・他チームADMIN | 403 C002 → 404 R001（参加者は公開物ではない）
  *   同スコープ一般メンバー                | 403 C002 → 403 C002
- *   スコープ管理者・user_roles のみ ADMIN | 200 → 200
- *   非メンバー SYSTEM_ADMIN／メンバー SYSTEM_ADMIN | 403 C002 → 403 C002
+ *   スコープ管理者・user_roles のみ ADMIN | 200 → 200（CMP-261217-1436: user_roles のみ ADMIN は在籍が無いので 404 R001）
+ *   非メンバー SYSTEM_ADMIN／メンバー SYSTEM_ADMIN | 403 C002 → 403 C002（CMP-261217-1436: 非メンバーは部外者と同じ 404 R001）
  *   対象不在・0・負数・MAX                | 404 R001 → 404 R001 / 非数値 400
  *   パスの listingId と participant の募集が不一致 | 200（管理者）/403 → 404 R001
  *   PERSONAL・GLOBAL 募集の参加者（誰でも）| 404 MARKET_404 → 404 R001（コード割れの解消）
@@ -745,22 +745,29 @@ class RecruitmentMoneyPenaltyScopeContractIT extends AbstractMySqlIntegrationTes
             expectError(confirm(listingAId, pAppliedAId), 403, C002);
         }
 
+        /**
+         * 仕様変更（CMP-261217-1436・docs/security/03 §3.6）: 旧契約は非メンバー SYSTEM_ADMIN にも 403 を固定していた
+         * （isSystemAdmin で存在を知らせる特別扱い）。申込確定を募集管理の門へ移す際にこの特別扱いを外し、
+         * 非メンバー SYSTEM_ADMIN は部外者と同じ不在と同一の 404 にした。在籍のあるメンバー SYSTEM_ADMIN は在籍者として 403 のまま。
+         */
         @Test
-        @DisplayName("SYSTEM_ADMIN（非メンバー／メンバー）は是正前どおり403 COMMON_002")
-        void SYSTEM_ADMINは従来どおり403() throws Exception {
-            for (Long actor : List.of(systemAdminId, memberSystemAdminId)) {
-                setAuth(actor);
-                expectError(confirm(listingAId, pAppliedAId), 403, C002);
-            }
+        @DisplayName("SYSTEM_ADMIN: 非メンバーは部外者と同じ不在と同一の404 R001、メンバーは在籍者として403 COMMON_002（CMP-261217-1436）")
+        void SYSTEM_ADMINは部外者と同じ() throws Exception {
             setAuth(systemAdminId);
-            expectError(confirm(listingAId, MISSING_ID), 404, R001);
+            assertSameAsMissing(confirm(listingAId, pAppliedAId), confirm(listingAId, MISSING_ID), 404, R001);
+            setAuth(memberSystemAdminId);
+            expectError(confirm(listingAId, pAppliedAId), 403, C002);
         }
 
+        /**
+         * 仕様変更（CMP-261217-1436・マスター御裁可 2026-12-27）: 旧 AC-3 は user_roles のみの ADMIN（在籍なし）の 200 を固定していた。
+         * 募集管理の門が在籍を要求するので、在籍していない ADMIN は部外者と同じ不在と同一の 404 になる。
+         */
         @Test
-        @DisplayName("許可主体: スコープ管理者・user_rolesのみのADMINは200（AC-3）")
+        @DisplayName("許可主体: スコープ管理者は200。user_rolesのみのADMIN（在籍なし）は CMP-261217-1436 で不在と同一の404")
         void 許可主体は200() throws Exception {
             setAuth(urAdminAId);
-            expectStatus(confirm(listingAId, pAppliedAId), 200);
+            assertSameAsMissing(confirm(listingAId, pAppliedAId), confirm(listingAId, MISSING_ID), 404, R001);
             setAuth(adminAId);
             expectStatus(confirm(listingPublicAId, pPublicAId), 200);
         }

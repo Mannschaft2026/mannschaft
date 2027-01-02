@@ -9,9 +9,11 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -27,7 +29,11 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.Arrays;
 import java.util.LinkedHashMap;
@@ -102,7 +108,7 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
     /** 経路 E（記事 ID を受ける書込系。チーム・組織スコープ共通の {@code /blog/posts/{id}} 配下）。 */
     enum Op {
         PUT(200), DELETE(204), PUBLISH(200), AUTO_SAVE(200), DUPLICATE(201), RESTORE(200),
-        PREVIEW_TOKEN_ISSUE(200), PREVIEW_TOKEN_REVOKE(204);
+        PREVIEW_TOKEN_ISSUE(200), PREVIEW_TOKEN_REVOKE(200);
 
         final int success;
 
@@ -116,13 +122,44 @@ class BlogPostWriteOracleIT extends AbstractMySqlIntegrationTest {
 
     enum Scope { TEAM, ORGANIZATION }
 
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    private void createCommittedScopes() {
+        key = UUID.randomUUID().toString().substring(0, 8);
+        var transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        transaction.executeWithoutResult(status -> {
+            teamId = TeamOrgFixtureHelper.insertTeam(em, "書込オラクルのチーム", "blog-wo-team-" + key);
+            orgId = TeamOrgFixtureHelper.insertOrganization(em, "書込オラクルの組織", "blog-wo-org-" + key);
+            otherTeamId = TeamOrgFixtureHelper.insertTeam(em, "他テナントのチーム", "blog-wo-other-team-" + key);
+            otherOrgId = TeamOrgFixtureHelper.insertOrganization(em, "他テナントの組織", "blog-wo-other-org-" + key);
+        });
+    }
+
+    @AfterEach
+    void deleteCommittedScopes() {
+        if (TestTransaction.isActive()) {
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            deleteParent("TEAM", "teams", teamId);
+            deleteParent("ORGANIZATION", "organizations", orgId);
+            deleteParent("TEAM", "teams", otherTeamId);
+            deleteParent("ORGANIZATION", "organizations", otherOrgId);
+        });
+    }
+
+    private void deleteParent(String kind, String table, Long id) {
+        if (id != null) {
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, kind, id);
+            em.createNativeQuery("DELETE FROM " + table + " WHERE id = :id").setParameter("id", id).executeUpdate();
+        }
+    }
+
     @BeforeEach
     void setUp() {
-        key = UUID.randomUUID().toString().substring(0, 8);
-        teamId = TeamOrgFixtureHelper.insertTeam(em, "書込オラクルのチーム", "blog-wo-team-" + key);
-        orgId = TeamOrgFixtureHelper.insertOrganization(em, "書込オラクルの組織", "blog-wo-org-" + key);
-        otherTeamId = TeamOrgFixtureHelper.insertTeam(em, "他テナントのチーム", "blog-wo-other-team-" + key);
-        otherOrgId = TeamOrgFixtureHelper.insertOrganization(em, "他テナントの組織", "blog-wo-other-org-" + key);
+        createCommittedScopes();
 
         authorId = saveUser("author");
         memberId = saveUser("member");

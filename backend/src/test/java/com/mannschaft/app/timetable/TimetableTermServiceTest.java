@@ -299,7 +299,7 @@ class TimetableTermServiceTest {
             assertThat(term.getDeletedAt()).isNotNull();
             verify(termRepository).save(term);
             verify(termRepository, never()).delete(any(TimetableTermEntity.class));
-            verify(accessControlService).checkAdminOrAbove(ACTOR_USER_ID, 1L, "TEAM");
+            verify(accessControlService).checkAdminOrHasPermissionInScope(ACTOR_USER_ID, 1L, "TEAM", "MANAGE_TIMETABLE");
             // P2: 時間割の作成と直列化するため、学期の行を悲観ロックで取り、ロック下で参照を数える
             verify(termRepository).findByIdForUpdate(10L);
             verify(timetableRepository).countLiveByTermIdLocked(10L);
@@ -331,7 +331,7 @@ class TimetableTermServiceTest {
             service.deleteTerm(11L, ACTOR_USER_ID);
 
             assertThat(term.getDeletedAt()).isNotNull();
-            verify(accessControlService).checkAdminOrAbove(ACTOR_USER_ID, 7L, "ORGANIZATION");
+            verify(accessControlService).checkAdminOrHasPermissionInScope(ACTOR_USER_ID, 7L, "ORGANIZATION", "MANAGE_TIMETABLE");
         }
     }
 

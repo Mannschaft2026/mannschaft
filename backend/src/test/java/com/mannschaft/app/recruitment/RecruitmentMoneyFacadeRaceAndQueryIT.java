@@ -162,6 +162,12 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
     /** 免除の許可判定（受取先の精算管理者か）の「後」に割り込み、そのクエリを数えるための spy。 */
     @MockitoSpyBean
     private ConnectChargeService connectChargeService;
+    /**
+     * 募集管理の門（CMP-261217-1436）。申込確定の認可はこの門に移したので、確定の K1 の割り込みと認可クエリの計測は
+     * この門を包む（実処理は必ず呼ぶ）。W5 の競合 IT と同じ差し替え構成にしてコンテキストを共有する。
+     */
+    @MockitoSpyBean
+    private com.mannschaft.app.recruitment.service.RecruitmentManageAccessGate manageAccessGate;
     /** 外部境界（Stripe）のみ差し替える。 */
     @MockitoBean
     private com.mannschaft.app.payment.stripe.StripePaymentProvider stripePaymentProvider;
@@ -445,7 +451,9 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
         /** 管理者判定（{@code isAdminOrAbove} が true を返した直後）。 */
         ADMIN,
         /** 免除の受取先判定（{@code isPayeeSettlementManager} が true を返した直後）。 */
-        PAYEE
+        PAYEE,
+        /** 募集管理の門（{@code RecruitmentManageAccessGate#canManage} が true を返した直後。申込確定。CMP-261217-1436）。 */
+        MANAGE
     }
 
     private enum RaceCase {
@@ -457,9 +465,9 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
                 "DELETE FROM recruitment_user_penalties WHERE id = :penalty"),
         LIFT_SETTING_DELETED("解除: 親の発動元設定が削除された", Hook.ADMIN, RecruitmentErrorCode.PENALTY_NOT_FOUND,
                 "DELETE FROM recruitment_penalty_settings WHERE id = :setting"),
-        CONFIRM_PARTICIPANT_DELETED("確定: 参加者が削除された", Hook.ADMIN, RecruitmentErrorCode.LISTING_NOT_FOUND,
+        CONFIRM_PARTICIPANT_DELETED("確定: 参加者が削除された", Hook.MANAGE, RecruitmentErrorCode.LISTING_NOT_FOUND,
                 "DELETE FROM recruitment_participants WHERE id = :participant"),
-        CONFIRM_LISTING_DELETED("確定: 親の募集が論理削除された", Hook.ADMIN, RecruitmentErrorCode.LISTING_NOT_FOUND,
+        CONFIRM_LISTING_DELETED("確定: 親の募集が論理削除された", Hook.MANAGE, RecruitmentErrorCode.LISTING_NOT_FOUND,
                 "UPDATE recruitment_listings SET deleted_at = NOW() WHERE id = :listing"),
         POLICY_GET_DELETED("ポリシー詳細: 論理削除された", Hook.ADMIN, RecruitmentErrorCode.LISTING_NOT_FOUND,
                 "UPDATE recruitment_cancellation_policies SET deleted_at = NOW() WHERE id = :policy"),
@@ -517,6 +525,8 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
         };
         if (c.hook == Hook.PAYEE) {
             Mockito.doAnswer(hook).when(connectChargeService).isPayeeSettlementManager(any(), any(), any(), any());
+        } else if (c.hook == Hook.MANAGE) {
+            Mockito.doAnswer(hook).when(manageAccessGate).canManage(any(), any(), any());
         } else {
             Mockito.doAnswer(hook).when(accessControlService).isAdminOrAbove(any(), any(), any());
         }
@@ -655,13 +665,21 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
     }
 
     @Test
-    @DisplayName("AC-18/AC-19: 申込確定（管理者）— 認可クエリは是正前と同数、FOR UPDATE は認可の後にだけ 1 本ずつ、認可の前は素の読み取り 1 本ずつ")
+    @DisplayName("AC-18/AC-19: 申込確定（管理者）— 認可クエリは募集管理の門単体と同数、FOR UPDATE は認可の後にだけ 1 本ずつ、認可の前は素の読み取り 1 本ずつ")
     void 確定_許可経路のクエリ回数() throws Exception {
-        long baseline = adminCheckBaseline();
+        // CMP-261217-1436（マスター御裁可 2026-12-27）: 申込確定の認可を募集管理の門（ADMIN か MANAGE_RECRUITMENTS を持つ DEPUTY で、
+        // かつ在籍中）へ移した。在籍の確認が仕様として加わったので、基準は是正前の isAdminOrAbove 単体ではなく門単体に取り直す。
+        manageAccessGate.canManage(adminId, RecruitmentScopeType.TEAM, teamId);
+        SqlIntentCounter.reset();
+        manageAccessGate.canManage(adminId, RecruitmentScopeType.TEAM, teamId);
+        long baseline = SqlIntentCounter.totalCount();
+        assertThat(baseline).as("SQL 記録が有効であること").isPositive();
+        Mockito.clearInvocations(accessControlService, connectChargeService, manageAccessGate);
         Measured m = measure(adminId, confirmRequest());
         m.print("confirm");
         assertThat(m.status).isEqualTo(200);
         assertAuthzNotIncreased(m, baseline);
+        Mockito.verify(manageAccessGate, Mockito.times(1)).canManage(any(), any(), any());
         for (String table : List.of("recruitment_participants", "recruitment_listings")) {
             assertThat(m.count(m.beforeAuthz(), table, true)).as(table + " 認可の前の FOR UPDATE").isZero();
             assertThat(m.count(m.afterAuthz(), table, true)).as(table + " 認可の後の FOR UPDATE").isEqualTo(1);
@@ -812,7 +830,8 @@ class RecruitmentMoneyFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTest 
         Mockito.doAnswer(wrap).when(accessControlService).checkAdminOrAbove(any(), any(), any());
         Mockito.doAnswer(wrap).when(accessControlService).checkMembership(any(), any(), any());
         Mockito.doAnswer(wrap).when(connectChargeService).isPayeeSettlementManager(any(), any(), any(), any());
-        Mockito.clearInvocations(accessControlService, connectChargeService);
+        Mockito.doAnswer(wrap).when(manageAccessGate).canManage(any(), any(), any());
+        Mockito.clearInvocations(accessControlService, connectChargeService, manageAccessGate);
 
         setAuth(actor);
         SqlIntentCounter.reset();

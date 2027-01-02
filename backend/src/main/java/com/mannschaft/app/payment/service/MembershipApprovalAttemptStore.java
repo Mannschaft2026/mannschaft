@@ -21,25 +21,16 @@ public class MembershipApprovalAttemptStore {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void prepare(Attempt attempt) {
-        // 消費前の確認だけは承認TTLより長く保持しない。起票済み・不確定の意図は絶対に消さない。
-        jdbc.update("DELETE FROM membership_approval_attempts WHERE stage = 'PREPARED' "
-                + "AND created_at < UTC_TIMESTAMP(6) - INTERVAL 5 MINUTE");
-        insert(attempt, "PREPARED");
-    }
-
-    @Transactional(propagation = Propagation.REQUIRES_NEW)
-    public void reserve(Attempt attempt) {
-        insert(attempt, "RESERVED");
-    }
-
-    private void insert(Attempt attempt, String initialStage) {
-        if (!initialStage.equals(attempt.stage())
+        if (!"PREPARED".equals(attempt.stage())
                 || !("SUBSCRIBE".equals(attempt.operation()) || "RESUME".equals(attempt.operation()))
                 || attempt.id() == null || attempt.approvalId() == null || attempt.actorId() <= 0
                 || attempt.itemId() <= 0 || attempt.beneficiaryId() <= 0 || attempt.tokenHash() == null
                 || attempt.tokenHash().length() != 64 || attempt.snapshot() == null || attempt.snapshot().isBlank()) {
             throw new IllegalArgumentException("invalid membership attempt");
         }
+        // 消費前の確認だけは承認TTLより長く保持しない。起票済み・不確定の意図は絶対に消さない。
+        jdbc.update("DELETE FROM membership_approval_attempts WHERE stage = 'PREPARED' "
+                + "AND created_at < UTC_TIMESTAMP(6) - INTERVAL 5 MINUTE");
         jdbc.update("INSERT INTO membership_approval_attempts "
                         + "(id, approval_id, operation, item_id, beneficiary_id, actor_id, token_hash, snapshot, stage, created_at, updated_at) "
                         + "VALUES (UUID_TO_BIN(?), ?, ?, ?, ?, ?, ?, ?, ?, UTC_TIMESTAMP(6), UTC_TIMESTAMP(6))",

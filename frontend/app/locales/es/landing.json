@@ -596,7 +596,21 @@
         "menu_features": "　FUNCIONES",
         "save_dialog": "¿Guardar esta aventura?",
         "yes": "SÍ",
-        "no": "NO"
+        "no": "NO",
+        "menu_label": "Menú principal",
+        "features_label": "Lista de funciones",
+        "register_label": "Registro"
+      },
+      "y2000": {
+        "browser_frame_label": "Marco de navegador (decorativo)",
+        "sidebar_label": "Navegación de la barra lateral",
+        "sidebar_title": "Guía del servicio",
+        "features_heading": "Lista de funciones",
+        "hero_window_title": "Mannschaft — La plataforma que maximiza la fuerza de tu equipo",
+        "cta_window_title": "Empieza gratis ahora"
+      },
+      "y2005": {
+        "beta_label": "Versión beta"
       },
       "y1998": {
         "under_construction": "🚧 En construcción 🚧",

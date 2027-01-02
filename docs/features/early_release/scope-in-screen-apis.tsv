@@ -261,14 +261,14 @@ POST	/api/v1/chat/messages/{messageId}/pin	in	chat	ChatMessageController		7
 DELETE	/api/v1/chat/messages/{messageId}/reactions	in	chat	ChatReactionController		7
 POST	/api/v1/chat/messages/{messageId}/reactions	in	chat	ChatReactionController		7
 GET	/api/v1/chat/messages/{messageId}/thread	in	chat	ChatMessageController		7
-GET	/api/v1/circulations/{documentId}/attachments	in	circulation	CirculationAttachmentController		2
+GET	/api/v1/circulations/{documentId}/attachments	in	circulation	CirculationAttachmentController		3
 POST	/api/v1/circulations/{documentId}/attachments	in	circulation	CirculationAttachmentController		2
 POST	/api/v1/circulations/{documentId}/attachments/upload-url	in	circulation	CirculationAttachmentController		2
 DELETE	/api/v1/circulations/{documentId}/attachments/{attachmentId}	in	circulation	CirculationAttachmentController		2
-GET	/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url	in	circulation	CirculationAttachmentController		2
+GET	/api/v1/circulations/{documentId}/attachments/{attachmentId}/download-url	in	circulation	CirculationAttachmentController		3
 GET	/api/v1/circulations/{documentId}/comments	in	circulation	CirculationCommentController		2
 POST	/api/v1/circulations/{documentId}/comments	in	circulation	CirculationCommentController		3
-GET	/api/v1/circulations/{documentId}/recipients	in	circulation	CirculationRecipientController		2
+GET	/api/v1/circulations/{documentId}/recipients	in	circulation	CirculationRecipientController		3
 POST	/api/v1/circulations/{documentId}/recipients/{userId}/skip	in	circulation	CirculationRecipientController		2
 POST	/api/v1/circulations/{documentId}/stamp	in	circulation	CirculationStampController		3
 POST	/api/v1/circulations/{documentId}/stamp/skip	in	circulation	CirculationStampController		3
@@ -419,9 +419,9 @@ POST	/api/v1/account/data-export	in	gdpr	GdprController		1
 GET	/api/v1/account/data-export/download	in	gdpr	GdprController		1
 GET	/api/v1/account/data-export/status	in	gdpr	GdprController		1
 GET	/api/v1/account/deletion-preview	in	gdpr	GdprController		1
-GET	/api/v1/inbox	in	inbox	InboxController		1
-POST	/api/v1/inbox/archive	in	inbox	InboxController		1
-POST	/api/v1/inbox/bulk	in	inbox	InboxController		1
+GET	/api/v1/inbox	in	inbox	InboxController		2
+POST	/api/v1/inbox/archive	in	inbox	InboxController		4
+POST	/api/v1/inbox/bulk	in	inbox	InboxController		5
 GET	/api/v1/inbox/labels	in	inbox	InboxController		1
 POST	/api/v1/inbox/labels	in	inbox	InboxController		1
 POST	/api/v1/inbox/labels/suggest-apply	in	inbox	InboxController		1
@@ -429,8 +429,8 @@ DELETE	/api/v1/inbox/labels/{labelId}	in	inbox	InboxController		1
 PUT	/api/v1/inbox/labels/{labelId}	in	inbox	InboxController		1
 DELETE	/api/v1/inbox/labels/{labelId}/assign	in	inbox	InboxController		1
 POST	/api/v1/inbox/labels/{labelId}/assign	in	inbox	InboxController		1
-POST	/api/v1/inbox/snooze	in	inbox	InboxController		1
-GET	/api/v1/inbox/summary	in	inbox	InboxController		2
+POST	/api/v1/inbox/snooze	in	inbox	InboxController		2
+GET	/api/v1/inbox/summary	in	inbox	InboxController		5
 POST	/api/v1/inbox/unarchive	in	inbox	InboxController		1
 POST	/api/v1/inbox/unsnooze	in	inbox	InboxController		1
 GET	/api/v1/me/join-requests	in	joinrequest	JoinRequestController		1
@@ -500,6 +500,8 @@ DELETE	/api/v1/teams/{teamPublicId}/members/{memberUserId}/calendar-color	in	mem
 PATCH	/api/v1/teams/{teamPublicId}/members/{memberUserId}/calendar-color	in	membership	TeamMemberCalendarColorController		2
 GET	/api/v1/mentions	in	mention	MentionController		2
 POST	/api/v1/mentions/{id}/read	in	mention	MentionController		1
+GET	/api/v1/system-admin/module-events	in	moduleevent	SystemAdminModuleEventController		1
+POST	/api/v1/system-admin/module-events/{publicationId}/resume	in	moduleevent	SystemAdminModuleEventController		1
 GET	/api/v1/settings/nav	in	navsettings	NavSettingsController		6
 PUT	/api/v1/settings/nav	in	navsettings	NavSettingsController		1
 GET	/api/v1/system-admin/nav-features	in	navsettings	SystemAdminNavFeaturesController		1
@@ -508,7 +510,7 @@ DELETE	/api/v1/system-admin/nav-features/{key}	in	navsettings	SystemAdminNavFeat
 PUT	/api/v1/system-admin/nav-features/{key}	in	navsettings	SystemAdminNavFeaturesController		1
 GET	/api/v1/me/confirmable-notifications/{notificationId}	in	notification	ConfirmableNotificationRecipientController		1
 POST	/api/v1/me/confirmable-notifications/{notificationId}/confirm	in	notification	ConfirmableNotificationRecipientController		2
-GET	/api/v1/notification-preferences	in	notification	NotificationPreferenceController		5
+GET	/api/v1/notification-preferences	in	notification	NotificationPreferenceController		6
 PUT	/api/v1/notification-preferences	in	notification	NotificationPreferenceController		2
 GET	/api/v1/notification-settings	in	notification	NotificationPreferenceController		3
 PUT	/api/v1/notification-settings	in	notification	NotificationPreferenceController		3
@@ -516,9 +518,8 @@ GET	/api/v1/notification-type-preferences	in	notification	NotificationPreference
 PUT	/api/v1/notification-type-preferences	in	notification	NotificationPreferenceController		2
 GET	/api/v1/notifications	in	notification	NotificationController		2
 POST	/api/v1/notifications/read-all	in	notification	NotificationController		2
-GET	/api/v1/notifications/unread-count	in	notification	NotificationController		2
+GET	/api/v1/notifications/unread-count	in	notification	NotificationController		4
 POST	/api/v1/notifications/{notificationId}/read	in	notification	NotificationController		3
-POST	/api/v1/notifications/{notificationId}/snooze	in	notification	NotificationController		1
 POST	/api/v1/notifications/{notificationId}/unread	in	notification	NotificationController		1
 GET	/api/v1/organizations/{orgId}/confirmable-notification-settings	in	notification	OrgConfirmableNotificationSettingsController		2
 PUT	/api/v1/organizations/{orgId}/confirmable-notification-settings	in	notification	OrgConfirmableNotificationSettingsController		2
@@ -570,9 +571,9 @@ GET	/api/v1/me/org-affiliation-eligibility	in	organization	OrgAffiliationEligibi
 POST	/api/v1/organizations	in	organization	OrganizationController		7
 GET	/api/v1/organizations/search	in	organization	OrganizationController		1
 GET	/api/v1/organizations/slug-available	in	organization	OrganizationController		7
-DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		14
+DELETE	/api/v1/organizations/{slug}	in	organization	OrganizationController		15
 GET	/api/v1/organizations/{slug}	in	organization	OrganizationController		61
-PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		15
+PATCH	/api/v1/organizations/{slug}	in	organization	OrganizationController		16
 GET	/api/v1/organizations/{slug}/ancestors	in	organization	OrganizationController		1
 GET	/api/v1/organizations/{slug}/children	in	organization	OrganizationController		3
 GET	/api/v1/organizations/{slug}/custom-fields	in	organization	OrganizationExtendedProfileController		2
@@ -688,8 +689,8 @@ POST	/api/v1/invite/invitations/{tokenId}/decline	in	role	InviteController		3
 GET	/api/v1/invite/{token}	in	role	InviteController		1
 POST	/api/v1/invite/{token}/join	in	role	InviteController		1
 GET	/api/v1/me/invitable-scopes	in	role	MeInvitableScopesController		3
-GET	/api/v1/me/organizations	in	role	MeController		34
-GET	/api/v1/me/teams	in	role	MeController		35
+GET	/api/v1/me/organizations	in	role	MeController		35
+GET	/api/v1/me/teams	in	role	MeController		36
 GET	/api/v1/organizations/{slug}/invite-reissue-requests	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/decline	in	role	InviteReissueRequestController		2
 POST	/api/v1/organizations/{slug}/invite-reissue-requests/{id}/reissue	in	role	InviteReissueRequestController		2
@@ -894,9 +895,9 @@ GET	/api/v1/public/teams/{slug}	in	team	PublicTeamController		1
 POST	/api/v1/teams	in	team	TeamController		7
 GET	/api/v1/teams/search	in	team	TeamController		4
 GET	/api/v1/teams/slug-available	in	team	TeamController		7
-DELETE	/api/v1/teams/{slug}	in	team	TeamController		14
+DELETE	/api/v1/teams/{slug}	in	team	TeamController		15
 GET	/api/v1/teams/{slug}	in	team	TeamController		58
-PATCH	/api/v1/teams/{slug}	in	team	TeamController		15
+PATCH	/api/v1/teams/{slug}	in	team	TeamController		16
 PATCH	/api/v1/teams/{slug}/archive	in	team	TeamController		2
 GET	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		2
 POST	/api/v1/teams/{slug}/custom-fields	in	team	TeamExtendedProfileController		1
@@ -1022,7 +1023,9 @@ POST	/api/v1/system-admin/affiliate-configs	out	advertising	AffiliateConfigAdmin
 DELETE	/api/v1/system-admin/affiliate-configs/{id}	out	advertising	AffiliateConfigAdminController	A4	10
 PUT	/api/v1/system-admin/affiliate-configs/{id}	out	advertising	AffiliateConfigAdminController	A4	10
 PATCH	/api/v1/system-admin/affiliate-configs/{id}/toggle	out	advertising	AffiliateConfigAdminController	A4	10
+POST	/api/v1/me/billing/checkout-sessions	out	billing	BillingCheckoutController	A3-2	1
 POST	/api/v1/me/billing/contracts	out	billing	BillingContractController	A3-2	1
+POST	/api/v1/me/billing/quotes	out	billing	BillingCheckoutController	A3-2	1
 POST	/api/v1/organizations/{orgId}/billing/contracts	out	billing	BillingContractController	A3-2	1
 GET	/api/v1/system-admin/billing/price-revisions	out	billing	PriceRevisionController	A3-2	1
 POST	/api/v1/system-admin/billing/price-revisions	out	billing	PriceRevisionController	A3-2	1
@@ -1049,7 +1052,7 @@ POST	/api/v1/admin/stripe/reconcile/{paymentId}	out	payment	AdminPaymentControll
 GET	/api/v1/system-admin/promotion-billing	out	promotion	SystemAdminBillingController	A4	10
 POST	/api/v1/teams/{teamId}/emergency-closures/{closureId}/confirm	out	reservation	TeamEmergencyClosureController	A4	1
 GET	/api/v1/teams/{teamId}/attendance/permissions	out	school	AttendancePermissionController	A4	2
-POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	2
+POST	/api/v1/users/{userId}/stamps	out	seal	SealStampController	A4	3
 GET	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	10
 POST	/api/v1/system-admin/tournament-presets	out	tournament	SystemPresetController	A4	10
 DELETE	/api/v1/system-admin/tournament-presets/{presetId}	out	tournament	SystemPresetController	A4	10

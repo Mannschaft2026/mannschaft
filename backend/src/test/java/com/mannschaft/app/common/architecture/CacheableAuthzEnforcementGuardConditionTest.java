@@ -140,7 +140,7 @@ class CacheableAuthzEnforcementGuardConditionTest {
     @Test
     @DisplayName("ゲートメソッド判定: validate* / verify* / authorize* も例外送出型として扱う")
     void 例外送出型ゲートの接頭辞が実コードを網羅している() {
-        assertThat(CacheableAuthzEnforcementGuardTest.isEnforcingMethod("validatePersonalProjectAccess"))
+        assertThat(CacheableAuthzEnforcementGuardTest.isEnforcingMethod("authorize"))
             .as("ProjectAccessGuard の実メソッド").isTrue();
         assertThat(CacheableAuthzEnforcementGuardTest.isEnforcingMethod("authorizeScope"))
             .as("TodoAccessGuard の実メソッド").isTrue();

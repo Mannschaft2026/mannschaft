@@ -6,8 +6,6 @@ import com.mannschaft.app.auth.service.UserOperationGuard;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ScopeConcealingAccessGate;
 import com.mannschaft.app.payment.connect.ScopeKind;
-import com.mannschaft.app.payment.dto.MembershipSubscriptionResponse;
-import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.payment.service.MemberPaymentService;
 import com.mannschaft.app.payment.service.MembershipSubscriptionService;
@@ -33,8 +31,6 @@ import static com.mannschaft.app.auth.service.UserOperationAdmission.ConnectionB
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.doThrow;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -72,23 +68,6 @@ class PaymentItemAccessFacadeResumeTest {
             MembershipSubscriptionStatus status, boolean cancelAtPeriodEnd) {
         return new MembershipSubscriptionService.OwnedSubscriptionView(
                 SUB_ID, ITEM_ID, BENEFICIARY, PAYER, status, cancelAtPeriodEnd, LocalDate.of(2026, 12, 31));
-    }
-
-    private static MembershipSubscriptionEntity resumedEntity() {
-        MembershipSubscriptionEntity sub = MembershipSubscriptionEntity.builder()
-                .paymentItemId(ITEM_ID)
-                .beneficiaryUserId(BENEFICIARY)
-                .payerUserId(PAYER)
-                .scopeKind(ScopeKind.TEAM)
-                .scopeId(TEAM_ID)
-                .payeeConnectAccountId(UUID.randomUUID())
-                .billingInterval(BillingInterval.MONTHLY)
-                .status(MembershipSubscriptionStatus.ACTIVE)
-                .faceAmount(3_000)
-                .cancelAtPeriodEnd(false)
-                .build();
-        sub.setId(SUB_ID);
-        return sub;
     }
 
     private void givenOwned(MembershipSubscriptionService.OwnedSubscriptionView sub) {
@@ -137,12 +116,12 @@ class PaymentItemAccessFacadeResumeTest {
         when(membershipSubscriptionService.findOwnedOrThrow(SUB_ID, PAYER))
                 .thenThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
-        assertThatThrownBy(() -> facade.resume(SUB_ID, PAYER))
+        assertThatThrownBy(() -> facade.requireResumeAllowed(SUB_ID, PAYER))
                 .isInstanceOfSatisfying(BusinessException.class, e ->
                         assertThat(e.getErrorCode()).isEqualTo(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
         verifyNoInteractions(eligibilityGate, paymentItemService);
-        verify(membershipSubscriptionService, never()).resume(Mockito.any(), Mockito.any());
+        verifyNoInteractions(activeUsers);
     }
 
     @Test
@@ -151,12 +130,12 @@ class PaymentItemAccessFacadeResumeTest {
         when(membershipSubscriptionService.findOwnedOrThrow(SUB_ID, PAYER))
                 .thenThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
-        assertThatThrownBy(() -> facade.resume(SUB_ID, PAYER))
+        assertThatThrownBy(() -> facade.requireResumeAllowed(SUB_ID, PAYER))
                 .isInstanceOfSatisfying(BusinessException.class, e ->
                         assertThat(e.getErrorCode()).isEqualTo(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
 
         verifyNoInteractions(eligibilityGate, paymentItemService);
-        verify(membershipSubscriptionService, never()).resume(Mockito.any(), Mockito.any());
+        verifyNoInteractions(activeUsers);
     }
 
     @Test
@@ -168,11 +147,11 @@ class PaymentItemAccessFacadeResumeTest {
         doThrow(new BusinessException(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND))
                 .when(eligibilityGate).requireBeneficiaryEligible(BENEFICIARY, TEAM_ID, null);
 
-        assertThatThrownBy(() -> facade.resume(SUB_ID, PAYER))
+        assertThatThrownBy(() -> facade.requireResumeAllowed(SUB_ID, PAYER))
                 .isInstanceOfSatisfying(BusinessException.class, e ->
                         assertThat(e.getErrorCode()).isEqualTo(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND));
 
-        verify(membershipSubscriptionService, never()).resume(Mockito.any(), Mockito.any());
+        verifyNoInteractions(activeUsers);
     }
 
     @Test
@@ -182,11 +161,11 @@ class PaymentItemAccessFacadeResumeTest {
         when(paymentItemService.findByIdOrThrow(ITEM_ID))
                 .thenThrow(new BusinessException(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND));
 
-        assertThatThrownBy(() -> facade.resume(SUB_ID, PAYER))
+        assertThatThrownBy(() -> facade.requireResumeAllowed(SUB_ID, PAYER))
                 .isInstanceOfSatisfying(BusinessException.class, e ->
                         assertThat(e.getErrorCode()).isEqualTo(PaymentErrorCode.PAYMENT_ITEM_NOT_FOUND));
 
-        verify(membershipSubscriptionService, never()).resume(Mockito.any(), Mockito.any());
+        verifyNoInteractions(activeUsers);
     }
 
     @Test
@@ -195,11 +174,11 @@ class PaymentItemAccessFacadeResumeTest {
         givenOwned(subscription(MembershipSubscriptionStatus.PAST_DUE, false));
         givenItemAndEligible();
 
-        assertThatThrownBy(() -> facade.resume(SUB_ID, PAYER))
+        assertThatThrownBy(() -> facade.requireResumeAllowed(SUB_ID, PAYER))
                 .isInstanceOfSatisfying(BusinessException.class, e ->
                         assertThat(e.getErrorCode()).isEqualTo(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE));
 
-        verify(membershipSubscriptionService, never()).resume(Mockito.any(), Mockito.any());
+        verifyNoInteractions(activeUsers);
     }
 
     @Test
@@ -208,29 +187,25 @@ class PaymentItemAccessFacadeResumeTest {
         givenOwned(subscription(MembershipSubscriptionStatus.ACTIVE, true));
         givenItemAndEligible();
 
-        assertThatThrownBy(() -> facade.resume(SUB_ID, PAYER))
+        assertThatThrownBy(() -> facade.requireResumeAllowed(SUB_ID, PAYER))
                 .isInstanceOfSatisfying(BusinessException.class, e ->
                         assertThat(e.getErrorCode())
                                 .isEqualTo(MembershipBillingErrorCode.SUBSCRIPTION_ENDING_AT_PERIOD_END));
 
-        verify(membershipSubscriptionService, never()).resume(Mockito.any(), Mockito.any());
+        verifyNoInteractions(activeUsers);
     }
 
     @Test
-    @DisplayName("すべて通れば委譲し、所有確認→項目→適格の順に評価する")
-    void 通れば委譲する() {
+    @DisplayName("すべて通れば所有確認→項目→適格の順に評価する")
+    void 通れば契約を返す() {
         givenOwned(subscription(MembershipSubscriptionStatus.ACTIVE, false));
         givenItemAndEligible();
-        MembershipSubscriptionEntity resumed = resumedEntity();
-        when(membershipSubscriptionService.resume(SUB_ID, PAYER)).thenReturn(resumed);
+        var response = facade.requireResumeAllowed(SUB_ID, PAYER);
 
-        MembershipSubscriptionResponse response = facade.resume(SUB_ID, PAYER);
-
-        assertThat(response.getId()).isEqualTo(SUB_ID);
+        assertThat(response.id()).isEqualTo(SUB_ID);
         InOrder inOrder = Mockito.inOrder(membershipSubscriptionService, paymentItemService, eligibilityGate);
         inOrder.verify(membershipSubscriptionService).findOwnedOrThrow(SUB_ID, PAYER);
         inOrder.verify(paymentItemService).findByIdOrThrow(ITEM_ID);
         inOrder.verify(eligibilityGate).requireBeneficiaryEligible(BENEFICIARY, TEAM_ID, null);
-        inOrder.verify(membershipSubscriptionService).resume(SUB_ID, PAYER);
     }
 }

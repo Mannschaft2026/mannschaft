@@ -1,5 +1,8 @@
 package com.mannschaft.app.billing;
 
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.billing.invoice.BillingInvoiceOwner;
 import com.mannschaft.app.billing.invoice.BillingInvoiceOwner.ContractSource;
@@ -90,7 +93,8 @@ class BillingSubscriptionWebhookServiceTest {
                 payerHandoverService, operationRecoveryService, planChangeConfirmationService, FIXED_CLOCK,
                 org.mockito.Mockito.mock(org.springframework.context.ApplicationEventPublisher.class),
                 org.mockito.Mockito.mock(com.mannschaft.app.billing.api.BillingCustomerJpaRepository.class),
-                priceReconcileRequests, org.mockito.Mockito.mock(com.mannschaft.app.billing.api.BillingCheckoutRecoveryRenewal.class));
+                priceReconcileRequests, org.mockito.Mockito.mock(com.mannschaft.app.billing.api.BillingCheckoutRecoveryRenewal.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.billing.api.CampaignCheckoutService.class), testTransactionTemplate());
     }
 
     private BillingSubscriptionWebhookEventInfo event(
@@ -443,5 +447,11 @@ class BillingSubscriptionWebhookServiceTest {
         assertThat(handled).isTrue();
         verify(idempotencyService).markProcessed("evt_1", WebhookProcessStatus.IGNORED);
         verifyNoInteractions(billingContractService);
+    }
+    private static TransactionTemplate testTransactionTemplate() {
+        var manager = org.mockito.Mockito.mock(PlatformTransactionManager.class);
+        org.mockito.Mockito.lenient().when(manager.getTransaction(org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> new org.springframework.transaction.support.SimpleTransactionStatus());
+        return new TransactionTemplate(manager);
     }
 }

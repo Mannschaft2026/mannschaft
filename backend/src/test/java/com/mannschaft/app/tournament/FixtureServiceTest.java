@@ -718,4 +718,82 @@ class FixtureServiceTest {
             assertThat(service.listMatchdays(TOURNAMENT_ID, DIV_ID, VIEWER)).isEmpty();
         }
     }
+
+    /**
+     * トーナメントの自動生成で、節の番号（matchday_number）が 1 回戦=1 … 決勝=回戦数 の昇順になること
+     * （CMP-261216-1827。以前は決勝から作るループの添字で番号を振っていて、決勝=1・1 回戦=回戦数の逆順だった。
+     * 節を番号順に並べる画面〔ログイン後の対戦表・公開の節ごとの結果・トーナメント表〕で決勝が先頭に来ていた）。
+     * 勝者の行き先（next_match_id / slot）の結び付けは変えない。
+     */
+    @Nested
+    @DisplayName("generateMatchdays（KNOCKOUT）の節の番号と勝者の行き先")
+    class GenerateKnockout {
+
+        private static final Long DIV_ID = 5L;
+
+        @Test
+        @DisplayName("5 チーム（8 枠・3 回戦）: 1回戦=1・準決勝=2・決勝=3、行き先は次の回戦の i/2 試合目の HOME/AWAY")
+        void 節の番号は1回戦から昇順で行き先の結び付けは変わらない() {
+            given(tournamentRepository.findById(TOURNAMENT_ID)).willReturn(Optional.of(TournamentEntity.builder()
+                    .organizationId(ORG_ID).name("t").format(TournamentFormat.KNOCKOUT).createdBy(1L).build()));
+            List<TournamentParticipantEntity> participants = java.util.stream.LongStream.rangeClosed(1, 5)
+                    .mapToObj(i -> (TournamentParticipantEntity) TournamentParticipantEntity.builder().id(100 + i).divisionId(DIV_ID).teamId(i).seed((int) i).build())
+                    .toList();
+            given(participantRepository.findByDivisionIdOrderBySeedAsc(DIV_ID)).willReturn(participants);
+
+            java.util.concurrent.atomic.AtomicLong seq = new java.util.concurrent.atomic.AtomicLong(1000);
+            java.util.Map<Long, TournamentMatchdayEntity> matchdays = new java.util.LinkedHashMap<>();
+            java.util.Map<Long, TournamentFixtureEntity> fixtures = new java.util.LinkedHashMap<>();
+            given(matchdayRepository.save(any(TournamentMatchdayEntity.class))).willAnswer(inv -> {
+                TournamentMatchdayEntity md = inv.getArgument(0);
+                TournamentMatchdayEntity saved = md.getId() != null ? md : md.toBuilder().id(seq.incrementAndGet()).build();
+                matchdays.put(saved.getId(), saved);
+                return saved;
+            });
+            given(matchdayRepository.findById(anyLong())).willAnswer(inv -> Optional.ofNullable(matchdays.get(inv.<Long>getArgument(0))));
+            given(matchRepository.save(any(TournamentFixtureEntity.class))).willAnswer(inv -> {
+                TournamentFixtureEntity f = inv.getArgument(0);
+                TournamentFixtureEntity saved = f.getId() != null ? f : f.toBuilder().id(seq.incrementAndGet()).build();
+                fixtures.put(saved.getId(), saved);
+                return saved;
+            });
+
+            service.generateMatchdays(ORG_ID, TOURNAMENT_ID, DIV_ID, 1L);
+
+            // 節: 名前と番号の対応（番号順に並べると 1 回戦 → 準決勝 → 決勝）
+            List<TournamentMatchdayEntity> byNumber = matchdays.values().stream()
+                    .sorted(java.util.Comparator.comparing(TournamentMatchdayEntity::getMatchdayNumber)).toList();
+            assertThat(byNumber).extracting(TournamentMatchdayEntity::getName).containsExactly("1回戦", "準決勝", "決勝");
+            assertThat(byNumber).extracting(TournamentMatchdayEntity::getMatchdayNumber).containsExactly(1, 2, 3);
+
+            java.util.function.Function<TournamentMatchdayEntity, List<TournamentFixtureEntity>> matchesOf = md -> fixtures.values().stream()
+                    .filter(f -> f.getMatchdayId().equals(md.getId()))
+                    .sorted(java.util.Comparator.comparing(TournamentFixtureEntity::getMatchNumber)).toList();
+            List<TournamentFixtureEntity> r1 = matchesOf.apply(byNumber.get(0));
+            List<TournamentFixtureEntity> sf = matchesOf.apply(byNumber.get(1));
+            List<TournamentFixtureEntity> fin = matchesOf.apply(byNumber.get(2));
+            assertThat(r1).hasSize(4);
+            assertThat(sf).hasSize(2);
+            assertThat(fin).hasSize(1);
+
+            // 1 回戦に参加チーム（シード順に 2 つずつ。余りは BYE）
+            assertThat(r1.get(0).getHomeParticipantId()).isEqualTo(101L);
+            assertThat(r1.get(0).getAwayParticipantId()).isEqualTo(102L);
+            assertThat(r1.get(2).getHomeParticipantId()).isEqualTo(105L);
+            assertThat(r1.get(2).getResult()).isEqualTo(FixtureResult.BYE);
+            // BYE でも勝者は入れない（勝者を入れるのは結果の記録だけ）
+            assertThat(r1.get(2).getWinnerParticipantId()).isNull();
+
+            // 勝者の行き先: i 試合目 → 次の回戦の i/2 試合目、偶数は HOME・奇数は AWAY。決勝は行き先なし
+            for (int i = 0; i < r1.size(); i++) {
+                assertThat(r1.get(i).getNextMatchId()).isEqualTo(sf.get(i / 2).getId());
+                assertThat(r1.get(i).getNextMatchSlot()).isEqualTo(i % 2 == 0 ? FixtureSlot.HOME : FixtureSlot.AWAY);
+            }
+            for (int i = 0; i < sf.size(); i++) {
+                assertThat(sf.get(i).getNextMatchId()).isEqualTo(fin.get(0).getId());
+                assertThat(sf.get(i).getNextMatchSlot()).isEqualTo(i % 2 == 0 ? FixtureSlot.HOME : FixtureSlot.AWAY);
+            }
+            assertThat(fin.get(0).getNextMatchId()).isNull();
+        }
+    }
 }

@@ -206,8 +206,9 @@ class MembershipUserCancelIntentIT extends AbstractMySqlIntegrationTest {
         UUID approvalId = UUID.randomUUID();
         var attempt = new com.mannschaft.app.payment.service.MembershipApprovalAttemptStore.Attempt(
                 attemptId, approvalId, "RESUME", itemId, child, parent, "a".repeat(64),
-                "snapshot", "RESERVED", null, null);
-        approvalAttempts.reserve(attempt);
+                "snapshot", "PREPARED", null, null);
+        approvalAttempts.prepare(attempt);
+        assertThat(approvalAttempts.advance(attemptId, "PREPARED", "RESERVED", null, null)).isTrue();
         approvalAttempts.advance(attemptId, "RESERVED", "CONSUMING", null, null);
         approvalAttempts.advance(attemptId, "CONSUMING", "AUTHORIZED", null, null);
         approvalAttempts.advance(attemptId, "AUTHORIZED", "STARTED", null, null);

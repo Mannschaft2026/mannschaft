@@ -43,8 +43,8 @@ import static com.mannschaft.app.auth.service.UserOperationAdmission.ConnectionB
  *
  * <h2>対象 EP と本クラスのメソッド</h2>
  * <ul>
- *   <li>{@code POST /payment-items/{id}/subscribe} → {@link #subscribe}</li>
- *   <li>{@code POST /payment-items/{id}/checkout} → {@link #createConnectCheckout}</li>
+ *   <li>{@code POST /payment-items/{id}/subscribe} → {@link #requireSubscriptionPurchase}</li>
+ *   <li>{@code POST /payment-items/{id}/checkout} → {@link #createApprovedConnectCheckout}</li>
  *   <li>{@code POST /me/payable-dues/bulk-checkout} → {@link #bulkCheckout}（権原欠落は全項目 skipped {@code NOT_AUTHORIZED}、不在・非適格は skipped {@code ITEM_NOT_FOUND}）</li>
  *   <li>{@code GET /payment-items/{id}} → {@link #getPaymentItem}（越境は 404 に畳む）</li>
  * </ul>
@@ -116,17 +116,6 @@ public class PaymentItemAccessFacade {
         return paymentMapper.toPaymentItemResponse(item);
     }
 
-    /**
-     * 会費を Connect 即時決済でチェックアウトする（払い手の権原 → 受益者適格 → 起票）。
-     *
-     * @see MemberPaymentService#createConnectCheckout
-     */
-    public ConnectCheckoutResponse createConnectCheckout(Long itemId, Long beneficiaryUserId,
-                                                         Long payerUserId, String idempotencyKey) {
-        requirePurchasable(itemId, beneficiaryUserId, payerUserId);
-        return memberPaymentService.createConnectCheckout(itemId, beneficiaryUserId, payerUserId, idempotencyKey);
-    }
-
     /** 継続加入の確認画面と実行で同じ購入権原を再評価する。 */
     public void requireSubscriptionPurchase(Long itemId, Long payerUserId, Long beneficiaryUserId) {
         requirePurchasable(itemId, beneficiaryUserId, payerUserId);
@@ -139,18 +128,6 @@ public class PaymentItemAccessFacade {
         var relationship = paymentAuthorizationService.authorizePayment(payerUserId, beneficiaryUserId, itemId, false);
         return memberPaymentService.createApprovedConnectCheckout(itemId, beneficiaryUserId, payerUserId,
                 idempotencyKey, snapshot, relationship);
-    }
-
-    /**
-     * 継続課金に加入する（払い手の権原 → 受益者適格 → 加入）。
-     *
-     * @see MembershipSubscriptionService#subscribe
-     */
-    public MembershipSubscriptionResponse subscribe(Long itemId, Long payerUserId, Long beneficiaryUserId,
-                                                    Short billingAnchorDay, String idempotencyKey) {
-        requirePurchasable(itemId, beneficiaryUserId, payerUserId);
-        return MembershipSubscriptionResponse.from(membershipSubscriptionService.subscribe(
-                itemId, payerUserId, beneficiaryUserId, billingAnchorDay, idempotencyKey));
     }
 
     /** 検証済みの加入意図を現役ユーザーの保護下で確定する。 */
@@ -233,12 +210,6 @@ public class PaymentItemAccessFacade {
             throw e;
         }
     }
-
-    public MembershipSubscriptionResponse resume(java.util.UUID subscriptionId, Long actorUserId) {
-        requireResumeAllowed(subscriptionId, actorUserId);
-        return MembershipSubscriptionResponse.from(membershipSubscriptionService.resume(subscriptionId, actorUserId));
-    }
-
 
     /**
      * 複数の会費をまとめて決済起票する（結果はリクエストの項目順）。

@@ -20,6 +20,7 @@ import com.mannschaft.app.billing.api.BillingCustomerJpaRepository;
 import com.mannschaft.app.billing.api.BillingInvoiceEntity;
 import com.mannschaft.app.billing.api.BillingInvoiceJpaRepository;
 import com.mannschaft.app.billing.api.BillingInvoiceLineJpaRepository;
+import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository;
 import com.mannschaft.app.billing.invoice.BillingInvoiceOwner.ContractSource;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceLineView;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
@@ -49,7 +50,8 @@ class DedicatedBillingInvoiceProjectionTest {
     private final StripeInvoiceRetriever retriever = mock(StripeInvoiceRetriever.class);
     private final StripeBillingPayloadParser parser = new StripeBillingPayloadParser(new ObjectMapper());
     private final BillingInvoiceProjectionService service = new BillingInvoiceProjectionService(
-            parser, customers, contracts, mock(BillingPriceBandVersionRepository.class), invoices, lines, metadata, retriever);
+            parser, customers, contracts, mock(BillingPriceBandVersionRepository.class), invoices, lines, metadata, retriever,
+            mock(CampaignPurchaseRepository.class), new ObjectMapper());
     private final BillingContractEntity contract = BillingContractEntity.builder().scopeKind(EntitlementScopeKind.ORG)
             .scopeId(OWNER_SCOPE).organizationId(OWNER_SCOPE).billingCustomerId(logicalCustomerId)
             .pspCustomerRef(DEDICATED).handoverRequestId(handoverId).initialCardRegistrationId(UUID.randomUUID())

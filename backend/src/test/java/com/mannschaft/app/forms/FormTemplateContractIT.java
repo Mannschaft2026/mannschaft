@@ -3,6 +3,7 @@ package com.mannschaft.app.forms;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.mannschaft.app.support.test.BoundSqlCapture;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -11,17 +12,23 @@ import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.core.io.support.EncodedResource;
 import org.springframework.core.io.support.PropertiesLoaderUtils;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Arrays;
+import java.util.EnumMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -49,6 +56,20 @@ class FormTemplateContractIT extends FormContractITSupport {
     private static final String INVALID_FIELD_OPTIONS = "FORM_023";
     private static final LocalDateTime DEADLINE = LocalDateTime.of(2031, 3, 4, 5, 6);
 
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    private final Map<Scope, Long> committedScopes = new EnumMap<>(Scope.class);
+
+    @BeforeTransaction
+    void createCommittedScopes() {
+        // 親の PRIMARY 照会と、テスト取引の一覧・認可の双方から参照できるよう先に確定する。
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            for (Scope scope : Scope.values()) {
+                committedScopes.put(scope, insertScope(scope, "用紙管理"));
+            }
+        });
+    }
+
     @BeforeEach
     void setUp() {
         openFeatureInTestTransaction();
@@ -56,9 +77,20 @@ class FormTemplateContractIT extends FormContractITSupport {
     }
 
     private Long newScope(Scope scope) {
-        Long scopeId = insertScope(scope, "用紙管理");
+        Long scopeId = committedScopes.get(scope);
         joinAsAdmin(scope, scopeId, ADMIN);
         return scopeId;
+    }
+
+    @AfterTransaction
+    void deleteCommittedScopes() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            committedScopes.forEach((scope, id) -> {
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, scope.name(), id);
+                em.createNativeQuery("DELETE FROM " + scope.path + " WHERE id = :id")
+                        .setParameter("id", id).executeUpdate();
+            });
+        });
     }
 
     private static String base(Scope scope, Long scopeId) {

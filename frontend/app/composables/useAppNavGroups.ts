@@ -10,7 +10,7 @@ import { NAV_GROUP_LABEL_KEYS, NAV_GROUP_ORDER, resolveNavGroup } from '~/consta
  * 同意管理・監査は組合のADMIN/DEPUTY_ADMINを対象に表示する。
  * 追加の API 呼び出しは行わない（各ストアは既存プラグイン/認証フローで既にフェッチ済み）。
  *
- * Phase2 AC-21: 受信箱バッジ — inboxStore.inboxCount（layouts/default.vue が既に60秒間隔で
+ * Phase2 AC-21: 受信箱バッジ — 未読件数 inboxStore.inboxCount（layouts/default.vue が既に60秒間隔で
  * fetchSummary() をポーリング済み）を 'inbox' キーの項目に結線する。追加のポーリングは発生しない。
  * チャット未読・TODO残数は、全ページ共通で参照できるグローバルなカウント源が現状存在しない
  * （chatStore/todoStore とも特定ページ限定のフェッチのみ）ため、Phase2 では未結線のまま据え置く。

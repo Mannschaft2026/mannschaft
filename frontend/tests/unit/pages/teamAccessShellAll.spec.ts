@@ -14,6 +14,14 @@ import { TEAM_ACCESS_LEDGER } from './teamAccessLedger'
  */
 const SHELL_ENTRIES = TEAM_ACCESS_LEDGER.filter(e => e.system === 1)
 
+// この表はブラウザーでの入口検査。happy-domでもclient側の初回ゲートを必ず通す。
+vi.mock('~/utils/isClientRuntime', () => ({ isClientRuntime: () => true }))
+// ルート認証を通過済みの利用者を再現する。チームの閲覧可否は各行の詳細APIで別に検査する。
+mockNuxtImport('useAuthStore', () => () => ({
+  isAuthenticated: true,
+  isPendingParentalConsent: false,
+}))
+
 const mocks = vi.hoisted(() => ({
   route: { current: {} as Record<string, unknown> },
   getDetail: vi.fn(),

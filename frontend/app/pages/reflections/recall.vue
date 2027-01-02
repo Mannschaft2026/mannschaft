@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * F06.5 想起テスト画面（§3・AC-5〜8,22・§7 #10）。
  *
@@ -21,7 +22,7 @@ import { useReflectionStructuredContent, type JsonNode } from '~/composables/use
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const notification = useNotification()
 const reflectionApi = useReflectionApi()
 const router = useRouter()
@@ -159,7 +160,7 @@ function goEntry() {
             </div>
             <div class="flex gap-2">
               <dt class="w-28 text-surface-500">{{ t('reflection.recall.hint_target_date') }}</dt>
-              <dd>{{ entry.maskedHint?.targetDate ?? entry.targetDate }}</dd>
+              <dd>{{ formatNumericLocalDate(entry.maskedHint?.targetDate ?? entry.targetDate, locale) }}</dd>
             </div>
             <div v-if="entry.maskedHint?.dueRecallDates?.length" class="flex gap-2">
               <dt class="w-28 text-surface-500">{{ t('reflection.recall.hint_due_dates') }}</dt>

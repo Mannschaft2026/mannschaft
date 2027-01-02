@@ -2,9 +2,7 @@ package com.mannschaft.app.billing.api;
 
 import com.mannschaft.app.billing.BillingHandoverRevertApproval;
 import com.mannschaft.app.billing.BillingPayerHandoverService;
-import com.mannschaft.app.billing.BillingPayerHandoverTxService.ApprovedAcceptance;
 import com.mannschaft.app.billing.EntitlementScopeKind;
-import com.mannschaft.app.billing.api.dto.PayerHandoverAcceptResponse;
 import com.mannschaft.app.billing.api.dto.PayerHandoverRequestResponse;
 import com.mannschaft.app.billing.api.dto.PayerHandoverResumeRequest;
 import com.mannschaft.app.billing.api.dto.PayerHandoverResumeResponse;
@@ -49,37 +47,6 @@ public class BillingPayerHandoverApplicationService {
                 .status(result.status().name())
                 .requestedAt(result.requestedAt())
                 .expiresAt(result.expiresAt())
-                .build();
-    }
-
-    /**
-     * 引継要求を承諾する（新 payer となる他 ADMIN による承諾・2段目）。
-     *
-     * <p>支払い方法未登録の場合は例外ではなく {@code REQUIRES_PAYMENT_METHOD} 状態のレスポンスを返す
-     * （設計書 §3.6・AC-16。差し戻しであって失敗ではないため）。</p>
-     *
-     * <p>{@code scopeKind}/{@code scopeId} は URL 由来のスコープであり、ドメイン層で引継要求の実際の
-     * スコープと一致するかを検証させるために渡す（不一致は 404 で畳む）。これが無いと、チーム A の ADMIN が
-     * チーム B の引継要求 ID を推測して承諾できてしまう（IDOR）。</p>
-     *
-     * @param scopeKind         URL 上のスコープ種別（TEAM / ORG）
-     * @param scopeId           URL 上のスコープ ID
-     * @param handoverRequestId 引継要求 ID
-     * @param operatorUserId    承諾者（新 payer）
-     * @return 承諾結果
-     */
-    public PayerHandoverAcceptResponse accept(
-            EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId, Long operatorUserId,
-            ApprovedAcceptance approval) {
-
-        BillingPayerHandoverService.HandoverAcceptResult result =
-                payerHandoverService.acceptHandover(scopeKind, scopeId, handoverRequestId, operatorUserId, approval);
-
-        return PayerHandoverAcceptResponse.builder()
-                .handoverRequestId(result.handoverRequestId().toString())
-                .status(result.status().name())
-                .newContractId(result.newContractId() == null ? null : result.newContractId().toString())
-                .checkoutUrl(result.checkoutUrl())
                 .build();
     }
 

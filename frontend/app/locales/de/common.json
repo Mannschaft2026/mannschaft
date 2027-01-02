@@ -912,6 +912,9 @@
     "uploadVideo": "Video hochladen"
   },
   "blog": {
+    "leaveGuard": {
+      "pendingConfirm": "Einige Vorgänge werden noch übertragen. Wenn Sie diese Seite verlassen, werden sie möglicherweise nicht abgeschlossen oder Sie erhalten das Ergebnis nicht. Fortfahren?"
+    },
     "media": {
       "uploadImage": "Bild einfügen",
       "uploadVideo": "Video einfügen",
@@ -954,6 +957,7 @@
       "loadFailed": "Artikel konnte nicht geladen werden",
       "notFound": "Der Beitrag wurde nicht gefunden oder kann nicht angezeigt werden",
       "scheduledPublishUnavailable": "Geplantes Veröffentlichen ist derzeit nicht verfügbar. Beim Veröffentlichen wird der Beitrag sofort sichtbar.",
+      "sessionEnded": "Sie sind nicht mehr angemeldet, daher kann nicht gespeichert werden. Kopieren Sie Ihre Eingaben und melden Sie sich erneut an.",
       "versionConflict": "Der Beitrag wurde anderswo geändert, daher konnten Ihre Änderungen nicht gespeichert werden. Ihre Eingaben sind weiterhin auf dieser Seite. Das automatische Speichern wurde angehalten.",
       "saveFailed": "Speichern fehlgeschlagen. Ihre Eingaben sind weiterhin auf dieser Seite. Bitte warten Sie einen Moment und klicken Sie erneut auf „Speichern“.",
       "saveInvalid": "Speichern nicht möglich, weil ein Teil des Inhalts nicht angenommen werden kann (Titel bis 200 Zeichen, Text bis 50.000 Zeichen). Ihre Eingaben sind weiterhin auf dieser Seite.",
@@ -1329,8 +1333,9 @@
         "body": "Kannst du eine Benachrichtigung gerade nicht bearbeiten, verschiebe sie über das Uhrsymbol. Zur gewählten Zeit erscheint sie erneut.",
         "steps": {
           "step1": "Tippe auf das Uhrsymbol rechts neben der Benachrichtigung",
-          "step2": "Wähle, wann sie wieder erscheinen soll: in 3 Stunden, heute Abend, morgen früh oder nächste Woche",
-          "step3": "Zur gewählten Zeit erscheint die Benachrichtigung wieder in der Liste"
+          "step2": "Wähle, wann sie wieder erscheinen soll: „In 3 Stunden“, „Heute Abend (21:00)“, „Morgen früh (09:00)“ oder „Nächsten Montag (09:00)“",
+          "step3": "Zur gewählten Zeit erscheint die Benachrichtigung wieder in der Liste",
+          "step4": "Verschobene Benachrichtigungen findest du unter „Posteingang“ im Bereich „Zurückgestellt“; mit „Zurückstellung aufheben“ holst du sie sofort zurück"
         }
       },
       "confirm": {
@@ -1373,6 +1378,8 @@
     "related_todo_open": "TODO-Details öffnen",
     "milestones": "Meilensteine",
     "no_milestones": "Keine Meilensteine",
+    "milestone_complete_aria": "Abschluss von „{title}“",
+    "milestone_complete_notice": "Nur Administratoren und stellvertretende Administratoren können Meilensteine als abgeschlossen markieren.",
     "due_date": "Fälligkeitsdatum",
     "gate_progress": "Gate-Fortschritt",
     "next_gate": "Nächstes Gate",
@@ -1477,7 +1484,7 @@
         "personal_title": "Persönliches Projekt",
         "personal_desc": "Nur Sie können es anzeigen und verwalten. Zugriff über 'Meine Seite' → 'Projekte'.",
         "team_title": "Team-Projekt",
-        "team_desc": "Mit Teammitgliedern teilen und gemeinsam verwalten. Zugriff über den Tab 'Projekte' auf der Teamseite."
+        "team_desc": "Alle Teammitglieder können es ansehen. Nur Administratoren und stellvertretende Administratoren des Teams können Projekte und Meilensteine erstellen, ändern, löschen oder abschließen. Zugriff über den Tab 'Projekte' auf der Teamseite."
       },
       "back_to_projects": "Zurück zur Projektliste"
     },
@@ -4236,6 +4243,94 @@
       "autoApproveRestricted": "Bei eingeschränkter Sichtbarkeit ist immer eine Genehmigung erforderlich."
     }
   },
+  "campaigns": {
+    "title": "Rabattkampagnen",
+    "viewConditions": "Bedingungen anzeigen",
+    "draftOnly": "Nur Entwürfe können erstellt oder bearbeitet werden. Die Veröffentlichung ist noch nicht verfügbar.",
+    "create": "Erstellen",
+    "loadFailed": "Kampagnen konnten nicht geladen werden",
+    "retry": "Erneut versuchen",
+    "empty": "Keine Kampagnen",
+    "name": "Name",
+    "status": "Status",
+    "campaignStatus": {
+      "DRAFT": "Entwurf",
+      "PUBLISHED": "Veröffentlicht",
+      "STOPPED": "Gestoppt"
+    },
+    "bps": "Rabatt (bps)",
+    "actions": "Aktionen",
+    "edit": "Bearbeiten",
+    "more": "Mehr laden",
+    "draft": "Entwurf",
+    "productKind": "Produkttyp",
+    "productKey": "Produktschlüssel",
+    "scope": "Geltungsbereich",
+    "startsAt": "Beginn (japanische Zeit)",
+    "endsAt": "Ende (japanische Zeit)",
+    "duration": "Laufzeit",
+    "firstInvoice": "Erste Rechnung",
+    "months": "Monate",
+    "limit": "Nutzungslimit (leer: unbegrenzt)",
+    "cancel": "Abbrechen",
+    "save": "Speichern",
+    "invalid": "Eingaben prüfen",
+    "saved": "Gespeichert",
+    "saveFailed": "Speichern konnte nicht bestätigt werden. Bitte neu laden.",
+    "addProduct": "Produkt hinzufügen",
+    "remove": "Entfernen",
+    "retryHelp": "Das Speicherergebnis ist unbekannt. Wiederholen Sie denselben Vorgang.",
+    "retrySame": "Denselben Vorgang wiederholen",
+    "refreshExact": "Diese Kampagne aktualisieren",
+    "latest": "Bestätigter Stand",
+    "lifecycleNotice": "Kampagnen verwalten, die die Voraussetzungen zur Veröffentlichung erfüllen.",
+    "lifecycleFailed": "Vorgang nicht bestätigt. Wiederholen Sie denselben Vorgang.",
+    "publishConfirm": "Kampagne veröffentlichen?",
+    "stopConfirm": "Neue Nutzungen stoppen?",
+    "codeOnce": "Der Code wird nur einmal angezeigt. Bewahren Sie ihn sicher auf.",
+    "codeUnavailable": "Der Code ist nicht verfügbar. Stoppen und eine neue Version veröffentlichen.",
+    "close": "Schließen",
+    "publish": "Veröffentlichen",
+    "stop": "Stoppen",
+    "usages": "Nutzung",
+    "emptyUsages": "Keine Nutzung",
+    "scopeId": "Bereichs-ID",
+    "amount": "Betrag",
+    "currency": "Währung",
+    "createdAt": "Erstellt"
+  },
+  "campaignPurchase": {
+    "useCode": "Rabattcode verwenden",
+    "code": "Rabattcode",
+    "quote": "Angebot abrufen",
+    "failed": "Anfrage fehlgeschlagen. Bitte erneut versuchen.",
+    "initial": "Erster Gesamtbetrag",
+    "next": "Nächster Gesamtbetrag",
+    "expires": "Gültig bis",
+    "setup": "Zahlungsmethode einrichten",
+    "title": "Kauf mit Rabatt",
+    "state": "Status",
+    "applied": "Ihr Kauf ist aktiv",
+    "confirm": "Beträge bestätigen",
+    "continue": "Zahlung fortsetzen",
+    "refresh": "Status aktualisieren",
+    "discount": "Rabatt (erste / nächste)",
+    "regular": "Regulärer Gesamtbetrag",
+    "discountLabel": "Rabatt",
+    "tax": "Steuer",
+    "total": "Gesamtbetrag",
+    "belowMinimum": "Der erste Betrag nach Rabatt liegt unter 50 ¥ und kann nicht bezahlt werden. Entfernen Sie den Gutschein und fordern Sie ein neues Angebot an.",
+    "ineligible": "Dieser Rabattcode gilt für diesen Kauf nicht. Prüfe die Bedingungen oder entferne den Code und fordere ein neues Angebot an.",
+    "states": {
+      "SETUP_REQUIRED": "Zahlungsmethode erforderlich",
+      "CONSENT_REQUIRED": "Bestätigung erforderlich",
+      "PAYMENT_REQUIRED": "Zahlung erforderlich",
+      "APPLIED": "Aktiviert",
+      "EXPIRED": "Abgelaufen",
+      "REVIEW": "Prüfung erforderlich",
+      "PENDING": "In Bearbeitung"
+    }
+  },
   "extended_scope": {
     "reloaded": "Die verfügbaren Funktionen haben sich geändert, daher wurde die Ansicht neu geladen. Bitte prüfen Sie den Inhalt und versuchen Sie es erneut.",
     "resynced_retry": "Die neuesten Daten wurden neu geladen. Bitte führen Sie den Vorgang erneut aus.",
@@ -4261,6 +4356,43 @@
     },
     "toast": {
       "read_only": "Speichern nicht möglich"
+    }
+  },
+  "moduleEvents": {
+    "title": "Ereignisse in Quarantäne",
+    "description": "Prüfen Sie Ereignisse mit angehaltener automatischer Wiederholung und setzen Sie einzelne Ereignisse mit dokumentiertem Grund fort.",
+    "safety": "Prüfen Sie vor dem Fortsetzen, ob die Ursache behoben ist und der Geschäftsvorgang sicher wiederholt werden kann. Setzen Sie nicht nur zum Löschen einer Warnung fort.",
+    "privateReason": "Beschreiben Sie die Prüfung der Fehlerbehebung. Geben Sie keine personenbezogenen Daten, Geheimnisse, Ereignisinhalte oder vollständigen Ausnahmetexte ein.",
+    "reason": "Grund für das Fortsetzen",
+    "reasonHint": "1 bis 500 Zeichen nach Entfernen führender und abschließender Leerzeichen.",
+    "reasonRequired": "Geben Sie einen Grund ein.",
+    "reasonMax": "Verwenden Sie höchstens 500 Zeichen.",
+    "resumeTitle": "Dieses Ereignis fortsetzen",
+    "resume": "Grund speichern und fortsetzen",
+    "cancel": "Abbrechen",
+    "recheck": "Liste erneut prüfen",
+    "noLongerListed": "Dieses Ereignis steht nicht mehr in der aktuellen Quarantäneliste. Prüfen Sie den Geschäftszustand und schließen Sie diesen Dialog.",
+    "accepted": "Anforderung zum Fortsetzen angenommen.",
+    "acceptedHint": "Dies bestätigt keine Wiederherstellung des Geschäftsvorgangs. Prüfen Sie nach der normalen Wiederholung Überwachung, Benachrichtigungen und das tatsächliche Ergebnis.",
+    "reload": "Liste neu laden",
+    "empty": "Keine Ereignisse in Quarantäne.",
+    "total": "Ereignisse in Quarantäne: {count}",
+    "unavailable": "Nicht erfasst",
+    "publicationId": "Veröffentlichungs-ID",
+    "eventType": "Ereignistyp",
+    "listenerId": "Listener-ID",
+    "failureCode": "Fehlercode",
+    "publicationDate": "Veröffentlicht am",
+    "lastAttemptAt": "Letzter Versuch",
+    "quarantinedAt": "In Quarantäne seit",
+    "retryCount": "Wiederholungsanzahl",
+    "failures": {
+      "400": "Prüfen Sie Grund und Eingaben. Prüfen Sie die Liste vor dem erneuten Senden.",
+      "401": "Die Authentifizierung konnte nicht bestätigt werden. Prüfen Sie Anmeldung und Liste vor einem weiteren Versuch.",
+      "403": "Sie dürfen dieses Ereignis nicht fortsetzen. Prüfen Sie Berechtigungen und Liste.",
+      "404": "Das Ereignis wurde nicht gefunden. Prüfen Sie Liste und Geschäftszustand erneut.",
+      "409": "Der Ereigniszustand hat sich geändert oder ein Konflikt ist aufgetreten. Prüfen Sie Liste und Geschäftszustand erneut.",
+      "unknown": "Die Annahme konnte nicht bestätigt werden. Senden Sie nicht wiederholt; prüfen Sie Liste und Geschäftszustand vor einem weiteren Versuch."
     }
   }
 }

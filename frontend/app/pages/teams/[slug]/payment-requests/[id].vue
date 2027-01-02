@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { PaymentRequestResponse, PaymentRequestStatus } from '~/types/paymentRequest'
 import { parseApiError } from '~/utils/apiError'
 import { b64urlToBuf, bufToB64url } from '~/utils/webauthn'
@@ -308,7 +309,7 @@ onUnmounted(() => {
         </div>
         <dl class="grid grid-cols-[auto_1fr] gap-x-4 gap-y-2 text-sm">
           <dt class="text-surface-500">{{ t('payment.membership.paymentRequest.due') }}</dt>
-          <dd>{{ request.dueDate || '-' }}</dd>
+          <dd>{{ formatNumericLocalDate(request.dueDate, locale) || '-' }}</dd>
           <dt class="text-surface-500">{{ t('payment.membership.paymentRequest.from') }}</dt>
           <dd>{{ request.organizationId || '-' }}</dd>
         </dl>

@@ -95,7 +95,7 @@ HTTP|com.mannschaft.app.auth.controller.UserController|10|12
 HTTP|com.mannschaft.app.auth.controller.UserOAuthLinkController|2|2
 HTTP|com.mannschaft.app.billing.api.BillingCancelResumeApprovalController|0|5
 HTTP|com.mannschaft.app.billing.api.BillingCheckoutApprovalController|0|5
-HTTP|com.mannschaft.app.billing.api.BillingCheckoutController|0|2
+HTTP|com.mannschaft.app.billing.api.BillingCheckoutController|0|4
 HTTP|com.mannschaft.app.billing.api.BillingContractCancelResumeController|0|2
 HTTP|com.mannschaft.app.billing.api.BillingContractController|0|9
 HTTP|com.mannschaft.app.billing.api.BillingContractPaymentMethodController|0|9
@@ -119,8 +119,10 @@ HTTP|com.mannschaft.app.billing.api.BillingScopePriceReconcileController|0|3
 HTTP|com.mannschaft.app.billing.api.PriceRevisionController|0|8
 HTTP|com.mannschaft.app.billing.api.PublicBillingCatalogController|0|1
 HTTP|com.mannschaft.app.billing.api.SystemAdminBillingController|0|15
+HTTP|com.mannschaft.app.billing.api.CampaignPurchaseApprovalController|0|5
 HTTP|com.mannschaft.app.billing.beta.api.BetaPerkController|0|3
 HTTP|com.mannschaft.app.billing.beta.api.SystemAdminBetaPerkController|0|9
+HTTP|com.mannschaft.app.billing.campaign.DiscountCampaignAdminController|0|7
 HTTP|com.mannschaft.app.billing.tax.SystemAdminTaxCodeController|0|4
 HTTP|com.mannschaft.app.budget.controller.BudgetAllocationController|0|2
 HTTP|com.mannschaft.app.budget.controller.BudgetCategoryController|0|5
@@ -382,7 +384,7 @@ HTTP|com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotif
 HTTP|com.mannschaft.app.notification.confirmable.controller.TeamConfirmableNotificationTemplateController|4|4
 HTTP|com.mannschaft.app.notification.confirmable.controller.TeamConfirmableRecipientGroupController|4|4
 HTTP|com.mannschaft.app.notification.controller.NotificationAdminController|1|1
-HTTP|com.mannschaft.app.notification.controller.NotificationController|6|6
+HTTP|com.mannschaft.app.notification.controller.NotificationController|5|5
 HTTP|com.mannschaft.app.notification.controller.NotificationPreferenceController|6|6
 HTTP|com.mannschaft.app.notification.controller.PushSubscriptionController|2|2
 HTTP|com.mannschaft.app.notification.credit.controller.NotificationCreditController|2|9
@@ -775,7 +777,7 @@ HTTP|com.mannschaft.app.tournament.controller.FixtureController|0|12
 HTTP|com.mannschaft.app.tournament.controller.OrganizationTournamentSummaryController|0|1
 HTTP|com.mannschaft.app.tournament.controller.ParticipantContactSpaceController|0|1
 HTTP|com.mannschaft.app.tournament.controller.PromotionController|0|3
-HTTP|com.mannschaft.app.tournament.controller.PublicTournamentController|0|6
+HTTP|com.mannschaft.app.tournament.controller.PublicTournamentController|0|9
 HTTP|com.mannschaft.app.tournament.controller.StandingsController|0|7
 HTTP|com.mannschaft.app.tournament.controller.SystemPresetController|0|5
 HTTP|com.mannschaft.app.tournament.controller.TournamentContactSpaceController|0|4
@@ -833,7 +835,7 @@ HTTP|com.mannschaft.app.weather.controller.WeatherController|2|2
 HTTP|com.mannschaft.app.webhook.controller.ApiKeyController|0|3
 HTTP|com.mannschaft.app.webhook.controller.IncomingWebhookController|0|4
 HTTP|com.mannschaft.app.webhook.controller.WebhookDeliveryController|0|2
-HTTP|com.mannschaft.app.webhook.controller.WebhookEndpointController|0|5
+HTTP|com.mannschaft.app.webhook.controller.WebhookEndpointController|0|6
 HTTP|com.mannschaft.app.workflow.controller.WorkflowApprovalController|0|1
 HTTP|com.mannschaft.app.workflow.controller.WorkflowCommentController|0|8
 HTTP|com.mannschaft.app.workflow.controller.WorkflowRequestController|0|7

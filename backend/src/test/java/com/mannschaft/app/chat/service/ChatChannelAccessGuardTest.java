@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -190,11 +191,25 @@ class ChatChannelAccessGuardTest {
         }
 
         @Test
-        @DisplayName("境界: メンバーシップ非依存種別（VILLAGE_LOBBY）は素通しし、メンバー照会もしない")
-        void 村ロビーは素通しする() {
+        @DisplayName("異常系: 村ロビー非メンバーは不在と同一の CHANNEL_NOT_FOUND")
+        void 村ロビー非メンバーは不在と同一() {
             ChatChannelEntity lobby = channel(ChannelType.VILLAGE_LOBBY, null, null);
+            UUID villageId = UUID.randomUUID();
+            ReflectionTestUtils.setField(lobby, "villageId", villageId);
+            given(postingIdentityService.isUserVillageMember(villageId, USER_ID)).willReturn(false);
 
-            assertThatCode(() -> guard.requireChannelMembership(lobby, USER_ID)).doesNotThrowAnyException();
+            assertDenied(() -> guard.requireChannelMembership(lobby, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+            verifyNoInteractions(memberRepository);
+        }
+
+        @Test
+        @DisplayName("異常系: イベント非参加者は不在と同一の CHANNEL_NOT_FOUND")
+        void イベント非参加者は不在と同一() {
+            ChatChannelEntity event = channel(ChannelType.EVENT_CHAT, null, null);
+            ReflectionTestUtils.setField(event, "sourceId", 77L);
+            given(eventScopeAccessGuard.isEventScopeMember(USER_ID, 77L)).willReturn(false);
+
+            assertDenied(() -> guard.requireChannelMembership(event, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
             verifyNoInteractions(memberRepository);
         }
 
@@ -345,22 +360,21 @@ class ChatChannelAccessGuardTest {
     class RequireChannelAdminAccess {
 
         @Test
-        @DisplayName("正常系: SYSTEM_ADMIN は短絡で通過し、スコープ判定もメンバー照会もしない")
-        void SYSTEM_ADMINは短絡で通過する() {
+        @DisplayName("異常系: 所属の無い SYSTEM_ADMIN は部外者と同じく CHANNEL_NOT_FOUND で、SYSTEM_ADMIN かどうかを見ない（CMP-261229-2358）")
+        void 所属の無いSYSTEM_ADMINはCHANNEL_NOT_FOUND() {
             ChatChannelEntity ch = channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null);
-            given(accessControlService.isSystemAdmin(USER_ID)).willReturn(true);
+            // SYSTEM_ADMIN である利用者（判定に使われないことを never で固定する）
+            lenient().when(accessControlService.isSystemAdmin(USER_ID)).thenReturn(true);
 
-            assertThatCode(() -> guard.requireChannelAdminAccess(ch, USER_ID)).doesNotThrowAnyException();
-
-            verify(accessControlService, never()).isAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
-            verifyNoInteractions(memberRepository);
+            assertDenied(() -> guard.requireChannelAdminAccess(ch, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+            verify(accessControlService, never()).isSystemAdmin(any());
         }
 
         @Test
         @DisplayName("正常系: チームチャンネルは当該チームの ADMIN 以上なら通過する")
         void チームADMINは通過する() {
             ChatChannelEntity ch = channel(ChannelType.TEAM_PRIVATE, TEAM_ID, null);
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT")).willReturn(true);
 
             assertThatCode(() -> guard.requireChannelAdminAccess(ch, USER_ID)).doesNotThrowAnyException();
             verifyNoInteractions(memberRepository);
@@ -389,7 +403,7 @@ class ChatChannelAccessGuardTest {
         @DisplayName("正常系: 組織チャンネル（teamId 無し）は組織スコープの ADMIN 判定に委ねる")
         void 組織チャンネルは組織ADMIN判定に委譲する() {
             ChatChannelEntity ch = channel(ChannelType.ORG_PRIVATE, null, ORG_ID);
-            given(accessControlService.isAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, ORG_ID, "ORGANIZATION", "MANAGE_CHAT")).willReturn(true);
 
             assertThatCode(() -> guard.requireChannelAdminAccess(ch, USER_ID)).doesNotThrowAnyException();
         }
@@ -442,7 +456,7 @@ class ChatChannelAccessGuardTest {
     // requireMessageDeletable（F04.2 §5 メッセージ削除権限）
     // ========================================
     @Nested
-    @DisplayName("requireMessageDeletable — 投稿者本人 / チャンネル OWNER・ADMIN / スコープ ADMIN / SYSTEM_ADMIN")
+    @DisplayName("requireMessageDeletable — 投稿者本人 / チャンネル OWNER・ADMIN / スコープ ADMIN")
     class RequireMessageDeletable {
 
         private ChatMessageEntity messageBy(Long senderId) {
@@ -472,24 +486,35 @@ class ChatChannelAccessGuardTest {
         @DisplayName("正常系: チーム ADMIN はチャンネル未参加でも削除できる")
         void チームADMINは削除できる() {
             given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, USER_ID)).willReturn(Optional.empty());
-            given(accessControlService.isAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT")).willReturn(true);
 
             assertThat(guard.requireMessageDeletable(
                     channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), messageBy(OTHER_USER_ID), USER_ID)).isTrue();
         }
 
         @Test
-        @DisplayName("異常系: チーム DEPUTY_ADMIN は MANAGE_CHAT 登録前（CMP-261107-2134）のため他人の投稿を削除できない")
+        @DisplayName("異常系: MANAGE_CHAT を持たないチーム DEPUTY_ADMIN は他人の投稿を削除できない")
         void チームDEPUTY_ADMINは削除できない() {
             given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, USER_ID)).willReturn(Optional.empty());
-            given(accessControlService.isAdmin(USER_ID, TEAM_ID, "TEAM")).willReturn(false);
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT")).willReturn(false);
             // DEPUTY_ADMIN はスコープ管理者なので存在を知り得る（拒否は 403）
             given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
 
             assertDenied(() -> guard.requireMessageDeletable(
                             channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), messageBy(OTHER_USER_ID), USER_ID),
                     ChatErrorCode.MESSAGE_DELETE_DENIED);
-            verify(accessControlService, never()).hasAdminOrPermissionInScope(any(), any(), any(), any());
+            verify(accessControlService).hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT");
+        }
+
+        @Test
+        @DisplayName("正常系: MANAGE_CHAT を持つチーム DEPUTY_ADMIN は他人の投稿を削除できる")
+        void MANAGE_CHAT保持者は削除できる() {
+            given(memberRepository.findByChannelIdAndUserId(CHANNEL_ID, USER_ID)).willReturn(Optional.empty());
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT"))
+                    .willReturn(true);
+
+            assertThat(guard.requireMessageDeletable(
+                    channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), messageBy(OTHER_USER_ID), USER_ID)).isTrue();
         }
 
         @Test
@@ -502,6 +527,17 @@ class ChatChannelAccessGuardTest {
             assertDenied(() -> guard.requireMessageDeletable(
                             channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), messageBy(OTHER_USER_ID), USER_ID),
                     ChatErrorCode.MESSAGE_DELETE_DENIED);
+        }
+
+        @Test
+        @DisplayName("異常系: 所属の無い SYSTEM_ADMIN は他人の投稿を消せず MESSAGE_NOT_FOUND で、SYSTEM_ADMIN かどうかを見ない（CMP-261229-2358）")
+        void 所属の無いSYSTEM_ADMINはMESSAGE_NOT_FOUND() {
+            lenient().when(accessControlService.isSystemAdmin(USER_ID)).thenReturn(true);
+
+            assertDenied(() -> guard.requireMessageDeletable(
+                            channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), messageBy(OTHER_USER_ID), USER_ID),
+                    ChatErrorCode.MESSAGE_NOT_FOUND);
+            verify(accessControlService, never()).isSystemAdmin(any());
         }
 
         @Test
@@ -536,7 +572,7 @@ class ChatChannelAccessGuardTest {
         void 非公開指定はADMIN以上を要求する() {
             guard.requireChannelCreationScope(ChannelType.TEAM_PUBLIC, TEAM_ID, null, true, USER_ID);
 
-            verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            verify(accessControlService).checkAdminOrHasPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT");
             verify(accessControlService, never()).checkMembership(USER_ID, TEAM_ID, "TEAM");
         }
 
@@ -545,7 +581,7 @@ class ChatChannelAccessGuardTest {
         void 非公開種別はADMIN以上を要求する() {
             guard.requireChannelCreationScope(ChannelType.TEAM_PRIVATE, TEAM_ID, null, false, USER_ID);
 
-            verify(accessControlService).checkAdminOrAbove(USER_ID, TEAM_ID, "TEAM");
+            verify(accessControlService).checkAdminOrHasPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT");
         }
 
         @Test
@@ -561,7 +597,7 @@ class ChatChannelAccessGuardTest {
         void 組織非公開チャンネルはADMIN以上を要求する() {
             guard.requireChannelCreationScope(ChannelType.ORG_PRIVATE, null, ORG_ID, false, USER_ID);
 
-            verify(accessControlService).checkAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION");
+            verify(accessControlService).checkAdminOrHasPermissionInScope(USER_ID, ORG_ID, "ORGANIZATION", "MANAGE_CHAT");
         }
 
         @Test
@@ -761,10 +797,15 @@ class ChatChannelAccessGuardTest {
         }
 
         @Test
-        @DisplayName("境界: 村ロビー等メンバーシップで判定しない種別は素通しする")
-        void 村ロビーは素通しする() {
-            assertThatCode(() -> guard.requireSelfJoinable(channel(ChannelType.VILLAGE_LOBBY, null, null), USER_ID))
-                    .doesNotThrowAnyException();
+        @DisplayName("境界: 村ロビー等メンバーシップで判定しない種別は、閲覧できる人だけが通る（CMP-261230-0000）")
+        void 村ロビーは村民だけが通る() {
+            ChatChannelEntity lobby = channel(ChannelType.VILLAGE_LOBBY, null, null);
+            java.util.UUID villageId = java.util.UUID.randomUUID();
+            ReflectionTestUtils.setField(lobby, "villageId", villageId);
+            given(postingIdentityService.isUserVillageMember(villageId, USER_ID)).willReturn(true, false);
+
+            assertThatCode(() -> guard.requireSelfJoinable(lobby, USER_ID)).doesNotThrowAnyException();
+            assertDenied(() -> guard.requireSelfJoinable(lobby, USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
             verifyNoInteractions(accessControlService);
         }
     }
@@ -773,13 +814,13 @@ class ChatChannelAccessGuardTest {
     // requireInquiryChannelAdmin（F10.7）
     // ========================================
     @Nested
-    @DisplayName("requireInquiryChannelAdmin — 当該チームの ADMIN / SYSTEM_ADMIN のみ")
+    @DisplayName("requireInquiryChannelAdmin — 当該チームの ADMIN / MANAGE_CHAT 保持者のみ")
     class RequireInquiryChannelAdmin {
 
         @Test
         @DisplayName("正常系: チーム ADMIN は通過する")
         void チームADMINは通過する() {
-            given(accessControlService.isAdminOrAbove(USER_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, TEAM_ID, "TEAM", "MANAGE_CHAT")).willReturn(true);
 
             assertThatCode(() -> guard.requireInquiryChannelAdmin(
                     channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), USER_ID)).doesNotThrowAnyException();
@@ -792,6 +833,16 @@ class ChatChannelAccessGuardTest {
 
             assertDenied(() -> guard.requireInquiryChannelAdmin(
                     channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), USER_ID), CommonErrorCode.COMMON_002);
+        }
+
+        @Test
+        @DisplayName("異常系: 所属の無い SYSTEM_ADMIN は部外者と同じく CHAT_001 で、SYSTEM_ADMIN かどうかを見ない（CMP-261229-2358）")
+        void 所属の無いSYSTEM_ADMINは不在と同一() {
+            lenient().when(accessControlService.isSystemAdmin(USER_ID)).thenReturn(true);
+
+            assertDenied(() -> guard.requireInquiryChannelAdmin(
+                    channel(ChannelType.TEAM_PUBLIC, TEAM_ID, null), USER_ID), ChatErrorCode.CHANNEL_NOT_FOUND);
+            verify(accessControlService, never()).isSystemAdmin(any());
         }
 
         @Test
@@ -1004,4 +1055,28 @@ class ChatChannelAccessGuardTest {
             org.mockito.Mockito.verify(scopeTypeGuard, org.mockito.Mockito.never()).requireInScope(org.mockito.ArgumentMatchers.any());
         }
     }
+    @Test
+    @DisplayName("未読queueは現在の参加行とACLを両方要求し、非参加者と権限喪失した残留行を除く")
+    void 未読queueは参加行と現在の村資格を一括候補から確認する() {
+        UUID village = UUID.randomUUID();
+        ChatChannelEntity channel = ChatChannelEntity.builder().channelType(ChannelType.VILLAGE_LOBBY)
+                .villageId(village).createdBy(USER_ID).build();
+        ReflectionTestUtils.setField(channel, "id", CHANNEL_ID);
+        given(channelRepository.findById(CHANNEL_ID)).willReturn(Optional.of(channel));
+        ChatChannelMemberEntity stale = ChatChannelMemberEntity.builder().channelId(CHANNEL_ID)
+                .userId(OTHER_USER_ID).build();
+        given(memberRepository.findByChannelIdAndUserIdIn(org.mockito.ArgumentMatchers.eq(CHANNEL_ID),
+                org.mockito.ArgumentMatchers.anyCollection())).willReturn(
+                        java.util.List.of(member(ChannelMemberRole.MEMBER), stale), java.util.List.of());
+        given(postingIdentityService.isUserVillageMember(village, USER_ID)).willReturn(true);
+        given(postingIdentityService.isUserVillageMember(village, OTHER_USER_ID)).willReturn(false);
+
+        assertThat(guard.filterUnreadQueueViewers(CHANNEL_ID, java.util.Set.of(USER_ID, OTHER_USER_ID, 300L)))
+                .containsExactly(USER_ID);
+        // 参加行を失った次のintentでは、古い許可を再利用しない。
+        assertThat(guard.filterUnreadQueueViewers(CHANNEL_ID, java.util.Set.of(USER_ID, OTHER_USER_ID, 300L))).isEmpty();
+        verify(postingIdentityService, never()).isUserVillageMember(village, 300L);
+        verify(postingIdentityService).isUserVillageMember(village, USER_ID);
+    }
+
 }

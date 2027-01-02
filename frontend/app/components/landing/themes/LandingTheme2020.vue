@@ -35,7 +35,7 @@ const features = [
     <!-- 機能セクション -->
     <section class="neo-features">
       <div class="neo-features__inner">
-        <h2 class="neo-features__heading">{{ t('landing.features.heading') }}</h2>
+        <h2 class="neo-features__heading">{{ t('landing.features.heading_main') }}{{ t('landing.features.heading_kamo') }}</h2>
         <div class="neo-features__grid">
           <div
             v-for="feature in features"

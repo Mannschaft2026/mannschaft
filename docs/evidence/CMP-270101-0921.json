@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-270101-0921",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 7118,
+    "sha": "0c2df0cf54b50c184521e9a54376db4e50546e6b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "参照分類の各入力と判定を保ち、13ケースを一度の構文解析にまとめる。",
+      "tests": [
+        {
+          "name": "全13ケースの解析出力が個別処理と一致し、逆順でも一致。ケースごとの検証を維持。対象試験はローカル3回の中央値4.53秒から0.38秒。関連58件合格。",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/0c2df0cf54b50c184521e9a54376db4e50546e6b/docs/features/early_release/scripts/test_scope_out_mentions.py"
+        },
+        {
+          "name": "参照分類のCIログ間隔は登録時約6.99秒、実装時約0.38秒。単発の比較。",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53076747472"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "ER図・OpenAPIの3点比較、operationId常時検査、全件生成の対象と標準ランナーを維持して初期取得を絞る。",
+      "tests": [
+        {
+          "name": "Gitの部分取得で変更333パスと比較元JSONの一致、全展開を確認。分岐・改名・判定不能を検証し、統合後Node 149件とactionlintに合格。",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/0c2df0cf54b50c184521e9a54376db4e50546e6b/scripts/ci-merge-group-workflows.test.mjs"
+        },
+        {
+          "name": "ER図の全展開と照合",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53076747485"
+        },
+        {
+          "name": "OpenAPIのoperationId照合と全展開後の生成・照合",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53076747481"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53076747472
+    },
+    {
+      "runId": 53076747485
+    },
+    {
+      "runId": 53076747481
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7118"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "GitHub Actions と検査スクリプトの試験のみで利用者向け画面の変更がない。"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "アプリの操作導線に影響せず、実GitとCIで検証する開発ツールの変更。"
+    }
+  },
+  "regressions": []
+}

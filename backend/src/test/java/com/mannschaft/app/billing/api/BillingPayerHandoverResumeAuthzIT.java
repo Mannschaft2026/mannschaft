@@ -9,7 +9,7 @@ import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingHandoverRevertApproval;
 import com.mannschaft.app.billing.BillingPaymentGateway;
-import com.mannschaft.app.billing.BillingPaymentGateway.CheckoutSessionInfo;
+import com.mannschaft.app.billing.LegacyHandoverTestFixture;
 import com.mannschaft.app.billing.BillingPayerHandoverActorOperations;
 import com.mannschaft.app.billing.BillingPayerHandoverRequestRepository;
 import com.mannschaft.app.billing.BillingPayerHandoverService;
@@ -51,15 +51,12 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -333,23 +330,17 @@ class BillingPayerHandoverResumeAuthzIT extends AbstractMySqlIntegrationTest {
     private ManualHandover prepareManualHandover(EntitlementScopeKind kind) {
         UUID contractId = createContract(kind, "sub_resume_old_" + UUID.randomUUID());
         UUID handoverId = service.requestHandover(kind, SCOPE_A, contractId, owner).handoverRequestId();
-        when(billingPaymentGateway.hasUsablePaymentMethod(candidate)).thenReturn(true);
-        when(billingPaymentGateway.findHandoverSubscriptionRef(candidate, handoverId)).thenReturn(Optional.empty());
-        when(billingPaymentGateway.createHandoverSubscriptionCheckout(
-                eq(candidate), eq(3800), anyString(), any(UUID.class), eq(contractId),
-                eq(handoverId), any(Instant.class), anyString(), anyString()))
-                .thenReturn(new CheckoutSessionInfo("cs_resume_authz", "https://checkout.stripe.test/resume"));
         // 正式な受付は既存TXを保持している呼び出しを拒否する。フィクスチャを先にコミットする。
         TestTransaction.flagForCommit();
         TestTransaction.end();
         fixtureCommitted = true;
-        var accepted = service.acceptHandover(kind, SCOPE_A, handoverId, candidate);
-        assertThat(accepted.status()).isEqualTo(PayerHandoverStatus.ACCEPTED);
+        UUID newContractId = LegacyHandoverTestFixture.recordAccepted(
+                actorOperations, kind, SCOPE_A, handoverId, candidate);
         String newSubscriptionRef = "sub_resume_new_" + UUID.randomUUID();
         service.onHandoverCheckoutCompleted(handoverId, newSubscriptionRef);
         assertThat(handoverTxService.markManualIntervention(handoverId)).isTrue();
         clearInvocations(billingPaymentGateway);
-        return new ManualHandover(handoverId, accepted.newContractId(), newSubscriptionRef);
+        return new ManualHandover(handoverId, newContractId, newSubscriptionRef);
     }
 
     private record ManualHandover(UUID handoverId, UUID newContractId, String newSubscriptionRef) { }

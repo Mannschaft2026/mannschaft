@@ -175,6 +175,10 @@ mannschaft:
   auth:
     mfa:
       email-method-enabled: ${MANNSCHAFT_AUTH_MFA_EMAIL_METHOD_ENABLED:false}
+  # F04.11 受信箱: ソース種別ごとに読む最大件数（お知らせは全スコープの合計）。異常な件数からメモリを守る安全弁で、
+  # 超えると警告ログを出し、応答の truncated=true で「全件ではない」ことを画面に知らせる（CMP-270101-0901）。
+  inbox:
+    max-items-per-source: ${MANNSCHAFT_INBOX_MAX_ITEMS_PER_SOURCE:20000}
   # F20.3 ベータ特典: 現在のベータ段階（1〜4）。/me の充足状況評価・自動付与バッチ（Phase 2）の対象フェーズ。
   # デプロイ設定変更で切り替える（頻度が低くマスタ表に持つ価値なし・設計書 F20.3 02 §3/§6）。
   beta:

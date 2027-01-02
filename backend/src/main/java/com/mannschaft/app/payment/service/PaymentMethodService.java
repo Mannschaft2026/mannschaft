@@ -20,13 +20,7 @@ import org.springframework.transaction.annotation.Transactional;
  *
  * <p>継続課金（subscribe・案b）は次サイクル以降を off_session（カード保持者不在）で課金するため、加入前に
  * SetupIntent でカードを保存し、payer の Stripe Customer の既定 PaymentMethod として焼き付ける必要がある。
- * 本サービスは 2 つの責務を持つ:</p>
- * <ol>
- *   <li>{@link #createSetupIntent(Long)} — 認証ユーザーの Customer を get-or-create し SetupIntent の
- *       {@code client_secret} を返す（FE が Stripe.js で confirm・カード直送・PCI SAQ-A）。</li>
- *   <li>{@link #confirmPaymentMethod(Long, String)} — FE で confirm 済みの {@code payment_method_id} を
- *       Customer へ attach＋既定設定し、{@code stripe_customers.default_payment_method} を更新する。</li>
- * </ol>
+ * 承認済みのカード登録と、他ドメイン向けの顧客情報の取得を支える。</p>
  *
  * <p><b>【残債2】email プレースホルダの根治（P1 既知負債の解消）:</b> Customer 新規作成時に Stripe へ渡す email は
  * 実決済開始後は Stripe の領収書送付先になるため、固定プレースホルダ {@code "user@example.com"} ではなく
@@ -59,42 +53,6 @@ public class PaymentMethodService implements SavedPaymentIdentityLock {
     private final StripePaymentProvider stripePaymentProvider;
     /** 【残債2】ユーザー実メール解決のため注入（payment ドメイン内・既存の凍結済み UserEntity 参照範囲）。 */
     private final MembershipSubscriptionService membershipSubscriptionService;
-
-    /**
-     * 認証ユーザーの Stripe Customer を get-or-create し、off_session 用 SetupIntent を作成する（設計書 02 §4.1）。
-     *
-     * @param userId 認証ユーザー ID（呼出側で SecurityUtils 解決）
-     * @return SetupIntent 情報（id / clientSecret / status）
-     */
-    @Transactional
-    public StripePaymentProvider.SetupIntentInfo createSetupIntent(Long userId) {
-        StripeCustomerEntity customer = getOrCreateStripeCustomer(userId);
-        StripePaymentProvider.SetupIntentInfo info =
-                stripePaymentProvider.createSetupIntent(customer.getStripeCustomerId());
-        log.info("SetupIntent 作成: userId={}, customer={}, setupIntentId={}",
-                userId, customer.getStripeCustomerId(), info.setupIntentId());
-        return info;
-    }
-
-    /**
-     * confirm 済みの PaymentMethod を attach＋既定設定し、{@code stripe_customers.default_payment_method} を更新する
-     * （設計書 02 §4.1）。
-     *
-     * @param userId          認証ユーザー ID（呼出側で SecurityUtils 解決）
-     * @param paymentMethodId FE で confirm 済みの PaymentMethod ID（{@code pm_xxx}）
-     * @return 更新後の Stripe Customer（default_payment_method に pm がセット済み）
-     */
-    @Transactional
-    public StripeCustomerEntity confirmPaymentMethod(Long userId, String paymentMethodId) {
-        StripeCustomerEntity customer = getOrCreateStripeCustomer(userId);
-        // Stripe 先（attach＋default 設定）・DB 後（default_payment_method 焼付）。
-        stripePaymentProvider.attachPaymentMethodAndSetDefault(customer.getStripeCustomerId(), paymentMethodId);
-        customer.setDefaultPaymentMethod(paymentMethodId);
-        StripeCustomerEntity saved = stripeCustomerRepository.save(customer);
-        log.info("PaymentMethod confirm（attach＋default 焼付）: userId={}, customer={}, pm={}",
-                userId, customer.getStripeCustomerId(), paymentMethodId);
-        return saved;
-    }
 
     /**
      * ユーザーの Stripe Customer を get-or-create し、その ID（{@code cus_xxx}）を返す
@@ -142,12 +100,6 @@ public class PaymentMethodService implements SavedPaymentIdentityLock {
                 .map(StripeCustomerEntity::getDefaultPaymentMethod)
                 .filter(pm -> !pm.isBlank())
                 .isPresent();
-    }
-
-    /** 認められた請求引継ぎで、候補者の保存先と現在の既定手段を照合する。 */
-    @Transactional(readOnly = true)
-    public java.util.Optional<SavedPaymentIdentity> findSavedPaymentIdentity(Long userId) {
-        return stripeCustomerRepository.findByUserId(userId).map(this::savedPaymentIdentity);
     }
 
     @Override

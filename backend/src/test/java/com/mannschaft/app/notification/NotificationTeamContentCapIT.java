@@ -3,6 +3,7 @@ package com.mannschaft.app.notification;
 import com.jayway.jsonpath.JsonPath;
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
 import com.mannschaft.app.notification.dto.NotificationInboxItemView;
+import com.mannschaft.app.notification.dto.NotificationInboxRowView;
 import com.mannschaft.app.notification.dto.NotificationResponse;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.repository.NotificationRepository;
@@ -254,9 +255,13 @@ class NotificationTeamContentCapIT extends AbstractMySqlIntegrationTest {
                 .contains(publicTeam.get(Actor.SUPPORTER), personal.get(Actor.SUPPORTER));
         assertThat(((Number) JsonPath.read(notices, "$.data.meta.total_count")).longValue()).isEqualTo(2L);
 
-        List<Long> inbox = inboxQueryService.findInboxWindow(uid, "INBOX_SNOOZE_REVIVAL", 50).stream()
-                .map(NotificationInboxItemView::id).toList();
+        List<Long> inbox = inboxQueryService.findInboxRows(uid, "INBOX_SNOOZE_REVIVAL", 50).stream()
+                .map(NotificationInboxRowView::id).toList();
         assertThat(inbox).doesNotContain(capped.get(Actor.SUPPORTER)).contains(publicTeam.get(Actor.SUPPORTER));
+        assertThat(inboxQueryService.findVisibleItems(uid,
+                List.of(capped.get(Actor.SUPPORTER), publicTeam.get(Actor.SUPPORTER))))
+                .as("2 段目（題名・本文）も同じ述語").extracting(NotificationInboxItemView::id)
+                .containsExactly(publicTeam.get(Actor.SUPPORTER));
         assertThat(inboxQueryService.isVisibleTo(uid, capped.get(Actor.SUPPORTER))).isFalse();
 
         Long member = fixture.user(Actor.MEMBER);

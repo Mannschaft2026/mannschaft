@@ -86,7 +86,7 @@ public class MemberPaymentApprovalService {
 
     public ConnectCheckoutResponse checkout(Long itemId, Long beneficiary, PaymentApprovalActor actor,
             UUID id, String idempotencyKey) {
-        return checkoutWithContext(itemId, beneficiary, actor, id, idempotencyKey, null);
+        return checkoutWithContext(itemId, beneficiary, actor, id, idempotencyKey, null, () -> null);
     }
 
     public Prepared prepareWithContext(Long itemId, Long beneficiary, PaymentApprovalActor actor, String context) {
@@ -114,11 +114,6 @@ public class MemberPaymentApprovalService {
     public void verifyEmailWithContext(Long itemId, Long beneficiary, PaymentApprovalActor actor, UUID id,
             String code, String context) {
         approvals.verifyEmail(id, quote(itemId, beneficiary, actor, null, context).binding(), code);
-    }
-
-    public ConnectCheckoutResponse checkoutWithContext(Long itemId, Long beneficiary, PaymentApprovalActor actor,
-            UUID id, String idempotencyKey, String context) {
-        return checkoutWithContext(itemId, beneficiary, actor, id, idempotencyKey, context, () -> context);
     }
 
     public ConnectCheckoutResponse checkoutWithContext(Long itemId, Long beneficiary, PaymentApprovalActor actor,

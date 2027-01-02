@@ -1,5 +1,6 @@
 package com.mannschaft.app.payment.service;
 
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.service.*;
 import com.mannschaft.app.common.*;
 import com.mannschaft.app.common.token.SecretTokenVault;
@@ -10,6 +11,8 @@ import com.mannschaft.app.payment.repository.*;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import org.junit.jupiter.api.*;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.mockito.*;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
@@ -84,6 +87,26 @@ class MemberRefundRecoveryTest {
         return new StripePaymentProvider.ExplicitRefundDetails("re_original", "succeeded", "pi_original", "ch_original",
                 Long.parseLong(amount), "jpy", "member-refund-" + attemptId, "30", refundedBy);
     }
+    @ParameterizedTest
+    @EnumSource(value = PaymentMethod.class, names = {"CASH", "BANK_TRANSFER", "MANUAL"})
+    void オフライン支払いの返金見積は拒否する(PaymentMethod method) {
+        when(payment.getPaymentMethod()).thenReturn(method);
+        assertThatThrownBy(() -> service.prepare(MemberRefundApprovalService.Scope.ORGANIZATION, 10L, 20L, 30L, actor))
+                .isInstanceOfSatisfying(BusinessException.class, error ->
+                        assertThat(error.getErrorCode()).isEqualTo(PaymentErrorCode.MANUAL_PAYMENT_NOT_REFUNDABLE));
+        verifyNoInteractions(stripe, approvals);
+    }
+
+    @ParameterizedTest
+    @EnumSource(value = PaymentStatus.class, names = {"PENDING", "REFUNDED", "CANCELLED"})
+    void 支払済み以外の返金見積は拒否する(PaymentStatus status) {
+        when(payment.getStatus()).thenReturn(status);
+        assertThatThrownBy(() -> service.prepare(MemberRefundApprovalService.Scope.ORGANIZATION, 10L, 20L, 30L, actor))
+                .isInstanceOfSatisfying(BusinessException.class, error ->
+                        assertThat(error.getErrorCode()).isEqualTo(PaymentApprovalErrorCode.REQUIRED));
+        verifyNoInteractions(stripe, approvals);
+    }
+
     @Test void 別セッションの同じ元実行者が同じStripe返金の再認証を準備できる() {
         var result = service.prepareRecovery(MemberRefundApprovalService.Scope.ORGANIZATION, 10L, 20L, 30L, null, actor);
         assertThat(result.transactionId()).isEqualTo(approvalId);

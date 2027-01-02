@@ -912,6 +912,9 @@
     "uploadVideo": "Subir video"
   },
   "blog": {
+    "leaveGuard": {
+      "pendingConfirm": "Hay operaciones que aún se están enviando. Si sales de esta página, es posible que no se completen o que no recibas el resultado. ¿Continuar?"
+    },
     "media": {
       "uploadImage": "Insertar imagen",
       "uploadVideo": "Insertar video",
@@ -954,6 +957,7 @@
       "loadFailed": "No se pudo cargar el artículo",
       "notFound": "No se encontró la publicación o no se puede mostrar",
       "scheduledPublishUnavailable": "La publicación programada no está disponible por ahora. Al publicar, la entrada se hace pública de inmediato.",
+      "sessionEnded": "Su sesión ha terminado, por lo que no se puede guardar. Copie lo que escribió y vuelva a iniciar sesión.",
       "versionConflict": "La entrada se actualizó en otro lugar, por lo que no se pudieron guardar sus cambios. Lo que escribió sigue en esta pantalla. El guardado automático se ha detenido.",
       "saveFailed": "No se pudo guardar. Lo que escribió sigue en esta pantalla. Espere un momento y vuelva a pulsar \"Guardar\".",
       "saveInvalid": "No se pudo guardar porque parte del contenido no se puede aceptar (título de hasta 200 caracteres y cuerpo de hasta 50.000). Lo que escribió sigue en esta pantalla.",
@@ -1329,8 +1333,9 @@
         "body": "Si no puedes atender una notificación ahora, pospónla con el icono del reloj. Volverá a aparecer a la hora que elijas.",
         "steps": {
           "step1": "Pulsa el icono del reloj situado a la derecha de la notificación",
-          "step2": "Elige cuándo debe volver a mostrarse: en 3 horas, esta noche, mañana por la mañana o la próxima semana",
-          "step3": "A la hora elegida, la notificación vuelve a aparecer en la lista"
+          "step2": "Elige cuándo debe volver a mostrarse: «En 3 horas», «Esta noche (21:00)», «Mañana por la mañana (09:00)» o «El próximo lunes (09:00)»",
+          "step3": "A la hora elegida, la notificación vuelve a aparecer en la lista",
+          "step4": "Encontrarás las notificaciones pospuestas en «Pospuestos», dentro de «Bandeja de entrada»; pulsa «Cancelar posposición» para recuperarlas al momento"
         }
       },
       "confirm": {
@@ -1373,6 +1378,8 @@
     "related_todo_open": "Abrir detalle de la tarea",
     "milestones": "Hitos",
     "no_milestones": "No hay hitos",
+    "milestone_complete_aria": "Finalización de «{title}»",
+    "milestone_complete_notice": "Solo los administradores y subadministradores pueden marcar los hitos como completados.",
     "due_date": "Fecha límite",
     "gate_progress": "Progreso de la puerta",
     "next_gate": "Próxima puerta",
@@ -1477,7 +1484,7 @@
         "personal_title": "Proyecto personal",
         "personal_desc": "Solo usted puede verlo y gestionarlo. Acceso desde 'Mi página' → 'Proyectos'.",
         "team_title": "Proyecto de equipo",
-        "team_desc": "Comparta y co-gestione con los miembros del equipo. Acceso desde la pestaña 'Proyectos' en la página del equipo."
+        "team_desc": "Todos los miembros del equipo pueden verlo. Solo los administradores y subadministradores del equipo pueden crear, modificar, eliminar o completar proyectos e hitos. Acceso desde la pestaña 'Proyectos' en la página del equipo."
       },
       "back_to_projects": "Volver a la lista de proyectos"
     },
@@ -4236,6 +4243,94 @@
       "autoApproveRestricted": "En las páginas restringidas siempre se requiere aprobación."
     }
   },
+  "campaigns": {
+    "title": "Campañas de descuento",
+    "viewConditions": "Ver condiciones",
+    "draftOnly": "Solo se pueden crear o editar borradores. La publicación aún no está disponible.",
+    "create": "Crear",
+    "loadFailed": "No se pudieron cargar las campañas",
+    "retry": "Reintentar",
+    "empty": "No hay campañas",
+    "name": "Nombre",
+    "status": "Estado",
+    "campaignStatus": {
+      "DRAFT": "Borrador",
+      "PUBLISHED": "Publicada",
+      "STOPPED": "Detenida"
+    },
+    "bps": "Descuento (bps)",
+    "actions": "Acciones",
+    "edit": "Editar",
+    "more": "Cargar más",
+    "draft": "Borrador",
+    "productKind": "Tipo de producto",
+    "productKey": "Clave de producto",
+    "scope": "Ámbito",
+    "startsAt": "Inicio (hora de Japón)",
+    "endsAt": "Fin (hora de Japón)",
+    "duration": "Duración",
+    "firstInvoice": "Primera factura",
+    "months": "Meses",
+    "limit": "Límite de uso (vacío: ilimitado)",
+    "cancel": "Cancelar",
+    "save": "Guardar",
+    "invalid": "Comprueba los datos",
+    "saved": "Guardado",
+    "saveFailed": "No se pudo confirmar el guardado. Recarga para comprobarlo.",
+    "addProduct": "Añadir producto",
+    "remove": "Quitar",
+    "retryHelp": "El resultado del guardado es desconocido. Reintenta la misma operación.",
+    "retrySame": "Reintentar la misma operación",
+    "refreshExact": "Actualizar esta campaña",
+    "latest": "Estado confirmado",
+    "lifecycleNotice": "Gestiona campañas que cumplen los requisitos de publicación.",
+    "lifecycleFailed": "No se pudo confirmar la operación. Reintenta la misma operación.",
+    "publishConfirm": "¿Publicar esta campaña?",
+    "stopConfirm": "¿Dejar de aceptar nuevos usos?",
+    "codeOnce": "El código se muestra una sola vez. Guárdalo de forma segura.",
+    "codeUnavailable": "El código no está disponible. Detén y publica una nueva revisión.",
+    "close": "Cerrar",
+    "publish": "Publicar",
+    "stop": "Detener",
+    "usages": "Uso",
+    "emptyUsages": "Sin usos",
+    "scopeId": "ID del ámbito",
+    "amount": "Importe",
+    "currency": "Moneda",
+    "createdAt": "Creado"
+  },
+  "campaignPurchase": {
+    "useCode": "Usar código de descuento",
+    "code": "Código de descuento",
+    "quote": "Obtener presupuesto",
+    "failed": "No se pudo completar la solicitud. Inténtalo de nuevo.",
+    "initial": "Total inicial",
+    "next": "Próximo total",
+    "expires": "Vence",
+    "setup": "Configurar método de pago",
+    "title": "Compra con descuento",
+    "state": "Estado",
+    "applied": "Tu compra está activa",
+    "confirm": "Confirmar importes",
+    "continue": "Continuar con el pago",
+    "refresh": "Actualizar estado",
+    "discount": "Descuento (inicial / siguiente)",
+    "regular": "Total habitual",
+    "discountLabel": "Descuento",
+    "tax": "Impuestos",
+    "total": "Total",
+    "belowMinimum": "El primer cargo con descuento es inferior a 50 ¥ y no se puede pagar. Quita el cupón y solicita un nuevo presupuesto.",
+    "ineligible": "Este código de descuento no se aplica a esta compra. Revisa sus condiciones o elimina el código y solicita un nuevo presupuesto.",
+    "states": {
+      "SETUP_REQUIRED": "Configurar pago",
+      "CONSENT_REQUIRED": "Confirmación requerida",
+      "PAYMENT_REQUIRED": "Pago requerido",
+      "APPLIED": "Aplicado",
+      "EXPIRED": "Caducado",
+      "REVIEW": "Revisión requerida",
+      "PENDING": "En proceso"
+    }
+  },
   "extended_scope": {
     "reloaded": "Las funciones disponibles han cambiado, así que se ha vuelto a cargar la pantalla. Revise el contenido e inténtelo de nuevo.",
     "resynced_retry": "Se han vuelto a cargar los datos más recientes. Repita la operación.",
@@ -4261,6 +4356,43 @@
     },
     "toast": {
       "read_only": "No se pudo guardar"
+    }
+  },
+  "moduleEvents": {
+    "title": "Eventos en cuarentena",
+    "description": "Revise los eventos cuya repetición automática está detenida y reanúdelos de uno en uno registrando un motivo.",
+    "safety": "Antes de reanudar, compruebe que la causa se ha corregido y que es seguro repetir la operación. No reanude solo para eliminar una alerta.",
+    "privateReason": "Describa la verificación de la corrección. No incluya datos personales, secretos, cargas de eventos ni el texto completo de excepciones.",
+    "reason": "Motivo de reanudación",
+    "reasonHint": "De 1 a 500 caracteres sin espacios iniciales ni finales.",
+    "reasonRequired": "Introduzca un motivo de reanudación.",
+    "reasonMax": "No supere los 500 caracteres.",
+    "resumeTitle": "Reanudar este evento",
+    "resume": "Registrar motivo y reanudar",
+    "cancel": "Cancelar",
+    "recheck": "Volver a comprobar la lista",
+    "noLongerListed": "Este evento ya no está en la lista de cuarentena actual. Compruebe el estado de la operación y cierre este diálogo.",
+    "accepted": "Solicitud de reanudación aceptada.",
+    "acceptedHint": "Esto no confirma la recuperación de la operación. Tras la repetición normal, compruebe la supervisión, las notificaciones y el resultado real.",
+    "reload": "Recargar lista",
+    "empty": "No hay eventos en cuarentena.",
+    "total": "Eventos en cuarentena: {count}",
+    "unavailable": "Sin registrar",
+    "publicationId": "ID de publicación",
+    "eventType": "Tipo de evento",
+    "listenerId": "ID del receptor",
+    "failureCode": "Código de fallo",
+    "publicationDate": "Fecha de publicación",
+    "lastAttemptAt": "Último intento",
+    "quarantinedAt": "Fecha de cuarentena",
+    "retryCount": "Número de reintentos",
+    "failures": {
+      "400": "Compruebe el motivo y los datos introducidos. Revise la lista antes de volver a enviar.",
+      "401": "No se pudo confirmar la autenticación. Compruebe su sesión y la lista antes de reintentar.",
+      "403": "No tiene permiso para reanudar. Compruebe sus permisos y la lista.",
+      "404": "No se encontró el evento. Compruebe de nuevo la lista y el estado de la operación.",
+      "409": "El estado del evento cambió o hubo un conflicto. Compruebe de nuevo la lista y el estado de la operación.",
+      "unknown": "No se pudo confirmar la aceptación. Evite enviar repetidamente; compruebe la lista y el estado de la operación antes de reintentar."
     }
   }
 }

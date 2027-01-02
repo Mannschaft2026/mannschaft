@@ -8,6 +8,7 @@ import com.mannschaft.app.event.dto.TimetableItemResponse;
 import com.mannschaft.app.event.dto.UpdateTimetableItemRequest;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import com.mannschaft.app.event.service.EventTimetableService;
+import com.mannschaft.app.event.service.EventTimetableWriteFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -41,6 +42,7 @@ import java.util.List;
 public class EventTimetableController {
 
     private final EventTimetableService timetableService;
+    private final EventTimetableWriteFacade timetableWrites;
     private final EventScopeAccessGuard eventScopeAccessGuard;
 
     /**
@@ -65,8 +67,7 @@ public class EventTimetableController {
     public ResponseEntity<ApiResponse<TimetableItemResponse>> createTimetableItem(
             @PathVariable Long eventId,
             @Valid @RequestBody CreateTimetableItemRequest request) {
-        eventScopeAccessGuard.requireAdminByEventId(SecurityUtils.getCurrentUserId(), eventId);
-        TimetableItemResponse response = timetableService.createTimetableItem(eventId, request);
+        TimetableItemResponse response = timetableWrites.create(SecurityUtils.getCurrentUserId(), eventId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -80,8 +81,7 @@ public class EventTimetableController {
             @PathVariable Long eventId,
             @PathVariable Long itemId,
             @Valid @RequestBody UpdateTimetableItemRequest request) {
-        eventScopeAccessGuard.requireAdminByEventId(SecurityUtils.getCurrentUserId(), eventId);
-        TimetableItemResponse response = timetableService.updateTimetableItem(eventId, itemId, request);
+        TimetableItemResponse response = timetableWrites.update(SecurityUtils.getCurrentUserId(), eventId, itemId, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -94,8 +94,7 @@ public class EventTimetableController {
     public ResponseEntity<Void> deleteTimetableItem(
             @PathVariable Long eventId,
             @PathVariable Long itemId) {
-        eventScopeAccessGuard.requireAdminByEventId(SecurityUtils.getCurrentUserId(), eventId);
-        timetableService.deleteTimetableItem(eventId, itemId);
+        timetableWrites.delete(SecurityUtils.getCurrentUserId(), eventId, itemId);
         return ResponseEntity.noContent().build();
     }
 
@@ -108,8 +107,7 @@ public class EventTimetableController {
     public ResponseEntity<ApiResponse<List<TimetableItemResponse>>> reorderTimetableItems(
             @PathVariable Long eventId,
             @Valid @RequestBody ReorderTimetableRequest request) {
-        eventScopeAccessGuard.requireAdminByEventId(SecurityUtils.getCurrentUserId(), eventId);
-        List<TimetableItemResponse> response = timetableService.reorderTimetableItems(eventId, request);
+        List<TimetableItemResponse> response = timetableWrites.reorder(SecurityUtils.getCurrentUserId(), eventId, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

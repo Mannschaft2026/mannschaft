@@ -1241,7 +1241,7 @@ public class MembershipSubscriptionService {
     }
 
     /**
-     * 操作者が所有する継続課金を引く（再開ゲート {@link PaymentItemAccessFacade#resume} の 1・2 段目）。
+     * 操作者が所有する継続課金を引く（再開ゲート {@link PaymentItemAccessFacade#requireResumeAllowed} の 1・2 段目）。
      *
      * <p>存在しない／論理削除済み、および払い手本人でも受益者の後見保護者でもない場合（払い手でない受益者本人を含む）は
      * どちらも 404 {@code SUBSCRIPTION_NOT_FOUND}（status・code・message が完全一致・CMP-261203-2305）。

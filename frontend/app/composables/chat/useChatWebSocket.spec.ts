@@ -387,3 +387,54 @@ describe('N2: 共有STOMPのユーザー隔離', () => {
     expect(ws.wsUnauthenticated.value).toBe(false)
   })
 })
+
+describe('CMP-261113-0111: 共有の未読更新購読', () => {
+  it('複数画面で1購読を共有し、最後の画面を破棄した後の通知は配送しない', async () => {
+    const ws = await freshChat()
+    const first = vi.fn()
+    const second = vi.fn()
+    const releaseFirst = ws.subscribeUnreadUpdates(first)
+    const releaseSecond = ws.subscribeUnreadUpdates(second)
+    await simulateConnect()
+    expect(first).toHaveBeenCalledTimes(1)
+    expect(second).toHaveBeenCalledTimes(1)
+    first.mockClear()
+    second.mockClear()
+    const subscriptions = subscribedSince(0).filter(
+      (s) => s.destination === '/user/queue/chat-unread',
+    )
+    expect(subscriptions).toHaveLength(1)
+    const receive = subscriptions[0]!.callback
+
+    releaseFirst()
+    receive({ body: '{}' })
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledTimes(1)
+    releaseSecond()
+    receive({ body: '{}' })
+
+    expect(second).toHaveBeenCalledTimes(1)
+  })
+
+  it('アカウント切替後は旧接続の通知と旧画面の解除で新しい購読を壊さない', async () => {
+    const ws = await freshChat()
+    const oldReceive = vi.fn()
+    const releaseOld = ws.subscribeUnreadUpdates(oldReceive)
+    await simulateConnect()
+    oldReceive.mockClear()
+    const oldCallback = subscribedSince(0)[0]!.callback
+
+    h.authStore.user = { id: 8 }
+    const received = vi.fn()
+    ws.subscribeUnreadUpdates(received)
+    await simulateConnect()
+    received.mockClear()
+    const nextCallback = subscribedSince(0)[0]!.callback
+    releaseOld()
+    oldCallback({ body: '{}' })
+    nextCallback({ body: '{}' })
+
+    expect(oldReceive).not.toHaveBeenCalled()
+    expect(received).toHaveBeenCalledTimes(1)
+  })
+})

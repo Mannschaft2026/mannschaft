@@ -1,5 +1,8 @@
 package com.mannschaft.app.billing.invoice;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.JsonNode;
 import com.mannschaft.app.billing.BillingContractEntity;
 import com.mannschaft.app.billing.BillingContractRepository;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
@@ -17,9 +20,12 @@ import com.mannschaft.app.billing.api.BillingInvoiceEntity;
 import com.mannschaft.app.billing.api.BillingInvoiceJpaRepository;
 import com.mannschaft.app.billing.api.BillingInvoiceLineEntity;
 import com.mannschaft.app.billing.api.BillingInvoiceLineJpaRepository;
+import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseEntity;
+import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceLineView;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
 import com.mannschaft.app.payment.service.StripeWebhookRetryableException;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -28,6 +34,8 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.time.ZoneId;
+import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -63,6 +71,7 @@ public class BillingInvoiceProjectionService {
 
     /** 投影を許す唯一の通貨（設計書 05 §8・非 JPY は fail-closed）。 */
     private static final String ALLOWED_CURRENCY = "JPY";
+    private static final ZoneId CAMPAIGN_ZONE = UserZoneLocalDateTimeParser.SERVER_ZONE;
 
     /** 税率の上限（100% = 10000 basis points。DDL の {@code chk_bil_tax} と一致）。 */
     private static final int MAX_TAX_BASIS_POINTS = 10_000;
@@ -76,6 +85,8 @@ public class BillingInvoiceProjectionService {
     private final StripeSubscriptionMetadataVerifier subscriptionMetadataVerifier;
     /** 部分 payload の全件取得と、同一秒・同一状態の同着裁定に使う（いずれも稀な経路）。 */
     private final StripeInvoiceRetriever invoiceRetriever;
+    private final CampaignPurchaseRepository campaignPurchaseRepository;
+    private final ObjectMapper objectMapper;
 
     /**
      * 請求書の発行者名（プラットフォーム＝運営）。請求先（利用者）の氏名ではない（AC-40）。
@@ -108,7 +119,7 @@ public class BillingInvoiceProjectionService {
 
         var scopeCustomer = billingCustomerRepository.findByPspCustomerRefAndDeletedAtIsNull(invoice.customerRef());
         if (scopeCustomer.isPresent()) {
-            return resolveScopeOwner(scopeCustomer.get(), subscriptionRef, known);
+            return resolveScopeOwner(scopeCustomer.get(), invoice, known);
         }
         if (known.isPresent() || subscriptionRef == null) {
             return Optional.empty();
@@ -145,9 +156,11 @@ public class BillingInvoiceProjectionService {
         return candidates.size() == 1 ? Optional.of(candidates.getFirst()) : Optional.empty();
     }
 
-    private Optional<BillingInvoiceOwner> resolveScopeOwner(BillingCustomerEntity customer, String subscriptionRef,
+    private Optional<BillingInvoiceOwner> resolveScopeOwner(BillingCustomerEntity customer, InvoiceView invoice,
                                                             Optional<BillingContractEntity> known) {
-        var contract = known.filter(value -> sameScope(value, customer));
+        String subscriptionRef = invoice.subscriptionRef();
+        var contract = subscriptionRef == null ? resolveCampaignContract(invoice, customer)
+                : known.filter(value -> sameScope(value, customer));
         if (contract.isEmpty() && subscriptionRef != null) {
             var metadata = subscriptionMetadataVerifier.resolveBillingContractId(subscriptionRef)
                     .flatMap(billingContractRepository::findByIdAndDeletedAtIsNull);
@@ -218,6 +231,43 @@ public class BillingInvoiceProjectionService {
                 && java.util.Objects.equals(contract.getScopeId(), customer.getScopeId());
     }
 
+    /**
+     * 単発請求は Subscription metadata を持たないため、確定済み購入のDB相関だけを使う。
+     * 同じCustomerの別商品や、未確定購入の契約へ請求を付け替えない。
+     */
+    private Optional<BillingContractEntity> resolveCampaignContract(InvoiceView invoice, BillingCustomerEntity customer) {
+        if (invoice.id() == null || invoice.id().isBlank()) {
+            return Optional.empty();
+        }
+        return campaignPurchaseRepository.findByStripeInvoiceId(invoice.id())
+                .filter(purchase -> "APPLIED".equals(purchase.getStatus()) && purchase.getContractId() != null)
+                .filter(purchase -> invoice.id().equals(purchase.getStripeInvoiceId())
+                        && customer.getScopeKind().name().equals(purchase.getScopeKind())
+                        && Objects.equals(customer.getScopeId(), purchase.getScopeId())
+                        && invoice.total() == purchase.getExpectedAmount()
+                        && invoice.currency() != null && invoice.currency().equalsIgnoreCase(purchase.getCurrency()))
+                .filter(purchase -> matchesCampaignCustomer(purchase, invoice.customerRef()))
+                .flatMap(purchase -> billingContractRepository.findByIdAndDeletedAtIsNull(purchase.getContractId())
+                        .filter(contract -> sameScope(contract, customer)
+                                && Objects.equals(customer.getId(), contract.getBillingCustomerId())
+                                && Objects.equals(invoice.customerRef(), contract.getPspCustomerRef())
+                                && contract.getContractKind().name().equals(purchase.getProductKind())
+                                && Objects.equals(purchase.getProductKey(), contract.getContractKind() == ContractKind.PLAN
+                                        ? contract.getPlanKey() : contract.getFeatureKey())));
+    }
+
+    private boolean matchesCampaignCustomer(CampaignPurchaseEntity purchase, String customerRef) {
+        if (purchase.getQuoteSnapshot() == null) {
+            return false;
+        }
+        try {
+            var snapshot = objectMapper.readTree(purchase.getQuoteSnapshot());
+            return snapshot != null && Objects.equals(customerRef, snapshot.path("customer").asText(null));
+        } catch (JsonProcessingException malformed) {
+            throw reject("キャンペーン購入の保存済み見積を確認できないため投影しない");
+        }
+    }
+
     /** payload から invoice を読む（呼び出し元の所有判定用）。 */
     public Optional<InvoiceView> readInvoice(String payload) {
         return parser.parseInvoice(payload);
@@ -286,7 +336,7 @@ public class BillingInvoiceProjectionService {
                                      long eventCreatedEpoch, boolean approvedCheckout) {
         // 明細に依存しないヘッダ検査（通貨・符号・金額恒等式）は repository に触れる前に済ませる。
         // ここを後ろへ動かすと「非 JPY を永続化を試みる前に拒否する」（AC-34）が崩れる。
-        validateHeader(incoming, approvedCheckout);
+        validateHeader(incoming, owner, approvedCheckout);
 
         if (owner.source() != ContractSource.SCOPE && billingContractRepository.lockDedicatedInvoiceProjection(
                 owner.contractId(), owner.billingCustomerId(), incoming.customerRef(), incoming.subscriptionRef()).isEmpty()) {
@@ -339,8 +389,8 @@ public class BillingInvoiceProjectionService {
         }
 
         // 以降は「全明細が揃い、検証を通った invoice」だけを扱う。
-        ResolvedInvoice completed = withCompleteLines(resolved);
-        final InvoiceView invoice = completed.invoice();
+        ResolvedInvoice completed = withCompleteLines(resolved, owner);
+        final InvoiceView invoice = completeCampaignTax(completed.invoice(), owner);
 
         if (owner.source() != ContractSource.SCOPE && (!Objects.equals(incoming.id(), invoice.id())
                 || !Objects.equals(incoming.customerRef(), invoice.customerRef())
@@ -349,7 +399,7 @@ public class BillingInvoiceProjectionService {
         }
 
         // 差し替え後のヘッダも検証する（下の Javadoc「二重に走らせる理由」を参照）。
-        validateHeader(invoice, approvedCheckout);
+        validateHeader(invoice, owner, approvedCheckout);
         // 明細に依存する検査（税の裏付け・line 税込合計 == total）は、全明細が揃ってから行う。
         validateLines(invoice);
         Map<String, UUID> verifiedBands = resolveRetiredContractBands(invoice, owner);
@@ -408,6 +458,104 @@ public class BillingInvoiceProjectionService {
         var ends = invoice.lines().stream().filter(line -> line.subscriptionItem() && !line.proration())
                 .map(InvoiceLineView::periodEndEpochSec).distinct().toList();
         return ends.size() == 1 ? ends.getFirst() : null;
+    }
+
+    /** Basilは税率IDだけを通知する。確定済みキャンペーン購入の不変条件が一致した場合だけ名称・率を補う。 */
+    private InvoiceView completeCampaignTax(InvoiceView invoice, BillingInvoiceOwner owner) {
+        if (invoice.lines().size() != 1) return invoice;
+        InvoiceLineView line = invoice.lines().getFirst();
+        if (line.taxAmount() == 0 || line.taxRateBasisPoints() != null && line.taxName() != null) return invoice;
+        var proof = campaignTaxSnapshot(invoice, owner);
+        if (proof.isEmpty()) return invoice;
+        JsonNode snapshot = proof.get();
+        var completed = new InvoiceLineView(line.id(), line.description(), line.quantity(), line.amount(),
+                line.discountAmount(), line.taxAmount(), line.taxInclusive(), line.proration(),
+                line.taxRateBasisPoints() == null ? snapshot.path("taxBps").intValue() : line.taxRateBasisPoints(),
+                line.taxName() == null ? snapshot.path("taxName").asText() : line.taxName(), line.priceRef(),
+                line.periodStartEpochSec(), line.periodEndEpochSec(), line.comparableNumbersPresent(),
+                line.subscriptionItem(), line.taxRateRef(), line.productRef());
+        return new InvoiceView(invoice.id(), invoice.customerRef(), invoice.subscriptionRef(), invoice.status(),
+                invoice.billingReason(), invoice.currency(), invoice.subtotal(), invoice.discount(), invoice.tax(),
+                invoice.total(), invoice.periodStartEpochSec(), invoice.periodEndEpochSec(), invoice.customerName(),
+                invoice.customerEmail(), invoice.customerAddressJson(), List.of(completed), true);
+    }
+
+    /** 生の税込額は書き換えず、完全な1明細とAPPLIED購入の所有者・税・商品・額を独立に照合する。 */
+    private Optional<JsonNode> campaignTaxSnapshot(InvoiceView invoice, BillingInvoiceOwner owner) {
+        if (owner == null || owner.contractId() == null || !invoice.lineListComplete() || invoice.lines().size() != 1) {
+            return Optional.empty();
+        }
+        InvoiceLineView line = invoice.lines().getFirst();
+        if (!line.comparableNumbersPresent() || line.quantity() == null
+                || line.quantity().compareTo(BigDecimal.ONE) != 0 || line.proration()) return Optional.empty();
+        if (resolveOwner(invoice).filter(owner::equals).isEmpty()) return Optional.empty();
+        boolean renewal = invoice.subscriptionRef() != null;
+        var purchase = renewal ? campaignPurchaseRepository.findByContractId(owner.contractId()).orElse(null)
+                : campaignPurchaseRepository.findByStripeInvoiceId(invoice.id()).orElse(null);
+        if (purchase == null || !"APPLIED".equals(purchase.getStatus())
+                || !owner.contractId().equals(purchase.getContractId())
+                || !owner.scopeKind().name().equals(purchase.getScopeKind())
+                || !Objects.equals(owner.scopeId(), purchase.getScopeId())) return Optional.empty();
+        if (renewal && !boundCampaignSubscription(invoice, owner, purchase)) return Optional.empty();
+        try {
+            var snapshot = objectMapper.readTree(purchase.getQuoteSnapshot());
+            var terms = snapshot.path("terms");
+            var expected = renewal ? renewalAmounts(invoice, line, snapshot) : snapshot.path("first");
+            if (expected == null || !Objects.equals(invoice.customerRef(), snapshot.path("customer").asText(null))) {
+                return Optional.empty();
+            }
+            String rate = terms.path("taxRate").asText(null);
+            String name = snapshot.path("taxName").asText(null);
+            if (rate == null || !rate.equals(line.taxRateRef()) || name == null || name.isBlank()
+                    || line.productRef() == null || !line.productRef().equals(terms.path("product").asText(null))
+                    || !snapshot.path("taxBps").isIntegralNumber() || !snapshot.path("taxBps").canConvertToInt()
+                    || snapshot.path("taxBps").asInt(-1) < 0 || snapshot.path("taxBps").asInt() > MAX_TAX_BASIS_POINTS
+                    || !terms.path("inclusive").isBoolean() || terms.path("inclusive").asBoolean() != line.taxInclusive()
+                    || expected.path("base").asLong(-1) != invoice.subtotal()
+                    || expected.path("discount").asLong(-1) != invoice.discount()
+                    || expected.path("tax").asLong(-1) != invoice.tax()
+                    || expected.path("total").asLong(-1) != invoice.total()
+                    || invoice.currency() == null || !invoice.currency().equalsIgnoreCase(expected.path("currency").asText())
+                    || line.amount() != invoice.subtotal() || line.discountAmount() != invoice.discount()
+                    || line.taxAmount() != invoice.tax()
+                    || line.taxInclusive() && expected.path("net").asLong(-1) != invoice.total() - invoice.tax()) {
+                return Optional.empty();
+            }
+            return Optional.of(snapshot);
+        } catch (JsonProcessingException | DateTimeParseException malformed) {
+            throw reject("キャンペーン購入の税スナップショットを確認できないため投影しない");
+        }
+    }
+
+    private boolean boundCampaignSubscription(InvoiceView invoice, BillingInvoiceOwner owner,
+            CampaignPurchaseEntity purchase) {
+        return purchase.getStripeScheduleId() != null
+                && billingContractRepository.findByPspSubscriptionRefAndDeletedAtIsNull(invoice.subscriptionRef())
+                        .filter(contract -> owner.contractId().equals(contract.getId())
+                                && owner.billingCustomerId().equals(contract.getBillingCustomerId())
+                                && invoice.customerRef().equals(contract.getPspCustomerRef())
+                                && contract.getContractKind().name().equals(purchase.getProductKind())
+                                && Objects.equals(purchase.getProductKey(), contract.getContractKind() == ContractKind.PLAN
+                                        ? contract.getPlanKey() : contract.getFeatureKey()))
+                        .isPresent();
+    }
+
+    /** Stripe の初回継続請求は請求書ヘッダの期間が同日になるため、対象月を購読明細の期間で照合する。 */
+    private JsonNode renewalAmounts(InvoiceView invoice, InvoiceLineView line, JsonNode snapshot) {
+        boolean firstRenewal = "subscription_create".equals(invoice.billingReason());
+        if ((!firstRenewal && !"subscription_cycle".equals(invoice.billingReason())) || !line.subscriptionItem()
+                || line.priceRef() == null || !line.priceRef().equals(snapshot.path("terms").path("price").asText(null))
+                || line.periodStartEpochSec() == null || line.periodEndEpochSec() == null
+                || !snapshot.path("renewal").isTextual() || !snapshot.path("normalRenewal").isTextual()) return null;
+        Instant renewal = Instant.parse(snapshot.path("renewal").textValue());
+        Instant normalRenewal = Instant.parse(snapshot.path("normalRenewal").textValue());
+        Instant lineStart = Instant.ofEpochSecond(line.periodStartEpochSec());
+        long months = java.time.temporal.ChronoUnit.MONTHS.between(renewal.atZone(CAMPAIGN_ZONE),
+                lineStart.atZone(CAMPAIGN_ZONE));
+        if (months < 0 || firstRenewal != (months == 0)
+                || !renewal.atZone(CAMPAIGN_ZONE).plusMonths(months).toInstant().equals(lineStart)
+                || lineStart.atZone(CAMPAIGN_ZONE).plusMonths(1).toEpochSecond() != line.periodEndEpochSec()) return null;
+        return snapshot.path(lineStart.isBefore(normalRenewal) ? "next" : "nextRegular");
     }
 
     /**
@@ -584,12 +732,12 @@ public class BillingInvoiceProjectionService {
      * 同一イベントで一体に成立させるべき契約遷移まで巻き添えで巻き戻る（設計書 05 §8）。</p>
      */
     void validate(InvoiceView invoice) {
-        validateHeader(invoice, false);
+        validateHeader(invoice, null, false);
         validateLines(invoice);
     }
 
     /**
-     * 明細に依存しないヘッダ検査（通貨・符号・金額恒等式）。
+     * ヘッダ検査（通貨・符号・金額恒等式）。キャンペーン内税だけ完全明細と購入所有者も照合する。
      *
      * <p><b>二重に走らせる理由</b>: {@link #project} はこれを 2 回呼ぶ。1 回目は webhook が運んできた
      * {@code incoming} に対して、repository に一切触れる前に——これは「非 JPY は DB の CHECK 制約では
@@ -599,7 +747,7 @@ public class BillingInvoiceProjectionService {
      * 取得結果が非 JPY・負数・ヘッダ金額恒等式違反であっても「元 payload が通ったから」という理由だけで
      * 永続化まで進み、クラスの fail-closed 契約が破れる。どちらか一方では足りず、両方が要る。</p>
      */
-    private void validateHeader(InvoiceView invoice, boolean approvedCheckout) {
+    private void validateHeader(InvoiceView invoice, BillingInvoiceOwner owner, boolean approvedCheckout) {
         if (invoice.currency() == null || !ALLOWED_CURRENCY.equalsIgnoreCase(invoice.currency())) {
             throw reject("非 JPY の invoice は投影しない: invoice=%s, currency=%s"
                     .formatted(invoice.id(), invoice.currency()));
@@ -607,9 +755,14 @@ public class BillingInvoiceProjectionService {
         if (invoice.subtotal() < 0 || invoice.discount() < 0 || invoice.tax() < 0 || invoice.total() < 0) {
             throw reject("金額が負の invoice は投影しない: invoice=%s".formatted(invoice.id()));
         }
-        long netSubtotal = invoice.subtotal() - invoice.discount();
-        if (netSubtotal + invoice.tax() != invoice.total()
-                && !(approvedCheckout && netSubtotal == invoice.total())) {
+        // 通常請求の恒等式は維持する。内税の例外は所有者と見積を確認したキャンペーン請求だけに限定する。
+        boolean regularTotals = invoice.subtotal() - invoice.discount() + invoice.tax() == invoice.total();
+        boolean campaignInclusive = !regularTotals && invoice.subtotal() - invoice.discount() == invoice.total()
+                && invoice.total() >= invoice.tax() && invoice.lines().size() == 1
+                && invoice.lines().getFirst().taxInclusive()
+                && campaignTaxSnapshot(invoice, owner).isPresent();
+        boolean approvedInclusive = approvedCheckout && invoice.subtotal() - invoice.discount() == invoice.total();
+        if (!regularTotals && !campaignInclusive && !approvedInclusive) {
             throw reject(("金額恒等式が破れているため投影しない: invoice=%s, subtotal=%d, discount=%d, tax=%d, total=%d")
                     .formatted(invoice.id(), invoice.subtotal(), invoice.discount(), invoice.tax(), invoice.total()));
         }
@@ -727,9 +880,22 @@ public class BillingInvoiceProjectionService {
      *
      * <p>取得できない場合は投げる。部分 payload で代用すると明細が欠けた請求書が確定してしまう。</p>
      */
-    private ResolvedInvoice withCompleteLines(ResolvedInvoice resolved) {
-        if (resolved.invoice().linesComplete()) {
+    private ResolvedInvoice withCompleteLines(ResolvedInvoice resolved, BillingInvoiceOwner owner) {
+        InvoiceView incoming = resolved.invoice();
+        if (incoming.linesComplete()) {
             return resolved;
+        }
+        if (incoming.lineListComplete() && owner.source() == ContractSource.SCOPE && owner.contractId() != null) {
+            var purchase = incoming.subscriptionRef() == null
+                    ? campaignPurchaseRepository.findByStripeInvoiceId(incoming.id())
+                    : campaignPurchaseRepository.findByContractId(owner.contractId());
+            if (purchase.isPresent()) {
+                InvoiceView completed = completeCampaignTax(incoming, owner);
+                if (!completed.linesComplete()) {
+                    throw reject("キャンペーン購入の税率を保存済み見積から確認できません");
+                }
+                return new ResolvedInvoice(completed, resolved.fromApi(), resolved.retrievedAt());
+            }
         }
         Instant retrievedAt = Instant.now();
         return invoiceRetriever.retrieve(resolved.invoice().id())

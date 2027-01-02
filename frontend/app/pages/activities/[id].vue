@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { ActivityDetailResponse } from '~/types/activity'
 import { activityDisplayFields } from '~/utils/activityDetail'
 
 definePageMeta({ middleware: 'auth' })
 const route = useRoute()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { getActivity, publishActivity, getActivityAttachments, getActivityAttachmentDownloadUrl } =
   useActivityApi()
 const { handleApiError } = useErrorHandler()
@@ -157,9 +158,9 @@ watch(() => route.params.id, load)
       </p>
       <SectionCard>
         <p data-testid="activity-datetime">
-          {{ record.activityDate }} {{ record.activityTimeStart }}
+          {{ formatNumericLocalDate(record.activityDate, locale) }} {{ record.activityTimeStart }}
           <template v-if="record.activityEndDate || record.activityTimeEnd"
-            >— {{ record.activityEndDate }} {{ record.activityTimeEnd }}</template
+            >— {{ formatNumericLocalDate(record.activityEndDate, locale) }} {{ record.activityTimeEnd }}</template
           >
         </p>
         <!-- 既存rendererはDOMPurifyでHTMLをsanitizeしてから返す。 -->

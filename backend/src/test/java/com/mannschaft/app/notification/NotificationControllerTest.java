@@ -5,7 +5,6 @@ import com.mannschaft.app.notification.controller.NotificationAdminController;
 import com.mannschaft.app.notification.controller.NotificationController;
 import com.mannschaft.app.notification.dto.NotificationResponse;
 import com.mannschaft.app.notification.dto.NotificationStatsResponse;
-import com.mannschaft.app.notification.dto.SnoozeRequest;
 import com.mannschaft.app.notification.dto.UnreadCountResponse;
 import com.mannschaft.app.notification.service.NotificationListQueryService;
 import com.mannschaft.app.notification.service.NotificationService;
@@ -32,8 +31,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -206,36 +203,6 @@ class NotificationControllerTest {
                 // When
                 ResponseEntity<ApiResponse<NotificationResponse>> result =
                         notificationController.markAsUnread(NOTIFICATION_ID);
-
-                // Then
-                assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);
-                assertThat(result.getBody().getData()).isNotNull();
-            }
-        }
-    }
-
-    // ========================================
-    // snoozeNotification
-    // ========================================
-
-    @Nested
-    @DisplayName("snoozeNotification")
-    class SnoozeNotification {
-
-        @Test
-        @DisplayName("スヌーズ_正常_200返却")
-        void スヌーズ_正常_200返却() {
-            try (MockedStatic<SecurityUtils> mocked = mockStatic(SecurityUtils.class)) {
-                // Given
-                mocked.when(SecurityUtils::getCurrentUserId).thenReturn(USER_ID);
-                SnoozeRequest request = new SnoozeRequest(OffsetDateTime.now(ZoneOffset.ofHours(9)).plusHours(1));
-                NotificationResponse resp = createNotificationResponse();
-                given(notificationService.snoozeNotification(USER_ID, NOTIFICATION_ID, request))
-                        .willReturn(resp);
-
-                // When
-                ResponseEntity<ApiResponse<NotificationResponse>> result =
-                        notificationController.snoozeNotification(NOTIFICATION_ID, request);
 
                 // Then
                 assertThat(result.getStatusCode()).isEqualTo(HttpStatus.OK);

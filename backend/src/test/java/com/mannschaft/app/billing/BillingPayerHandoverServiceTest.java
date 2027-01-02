@@ -1,12 +1,8 @@
 package com.mannschaft.app.billing;
 
-import com.mannschaft.app.billing.BillingPayerHandoverService.HandoverAcceptResult;
 import com.mannschaft.app.billing.BillingPayerHandoverService.HandoverRequestResult;
-import com.mannschaft.app.billing.BillingPayerHandoverTxService.AcceptTransition;
-import com.mannschaft.app.billing.BillingPayerHandoverTxService.AcceptValidation;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService.CheckoutCompletion;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService.SwitchContext;
-import com.mannschaft.app.billing.BillingPaymentGateway.CheckoutSessionInfo;
 import com.mannschaft.app.billing.BillingPaymentGateway.SubscriptionSnapshot;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.ErrorCode;
@@ -22,7 +18,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.mockito.junit.jupiter.MockitoSettings;
 import org.mockito.quality.Strictness;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -104,7 +99,6 @@ class BillingPayerHandoverServiceTest {
                 billingPaymentGateway, handoverTxService, actorOperations,
                 new BillingPayerHandoverCandidateResolver(roleService),
                 withdrawalStateQueryService, FIXED_CLOCK);
-        ReflectionTestUtils.setField(service, "appBaseUrl", "http://localhost:3000");
     }
 
     // ============================================================
@@ -348,244 +342,6 @@ class BillingPayerHandoverServiceTest {
             verify(handoverRequestRepository, never()).save(any());
             verify(handoverTxService, never()).publishHandoverRequested(
                     any(), any(), any(), any(), any());
-        }
-    }
-
-    // ============================================================
-    // acceptHandover
-    // ============================================================
-
-    @Nested
-    @DisplayName("acceptHandover（承諾・二段検証の1段目と回復経路）")
-    class AcceptHandover {
-
-        private AcceptValidation validation(String existingRef) {
-            return new AcceptValidation(handoverId, EntitlementScopeKind.TEAM, TEAM_ID,
-                    oldContractId, PayerHandoverStatus.REQUESTED, existingRef, null, null);
-        }
-
-        private AcceptTransition transition(String existingRef) {
-            return new AcceptTransition(handoverId, newContractId, NEW_PAYER, oldContractId,
-                    2000, "Mannschaft プラン: FULL", OLD_PERIOD_END_INSTANT, existingRef);
-        }
-
-        @Test
-        @DisplayName("AC-12: 対象行を FOR UPDATE でロックする経路（validateAcceptable）を必ず通る")
-        void ac12_locksRowBeforeStateDecision() {
-            given(actorOperations.validateAcceptable(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(validation(null));
-            given(billingPaymentGateway.hasUsablePaymentMethod(NEW_PAYER)).willReturn(true);
-            given(actorOperations.transitionToAccepted(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(transition(null));
-            given(billingPaymentGateway.findHandoverSubscriptionRef(NEW_PAYER, handoverId))
-                    .willReturn(Optional.empty());
-            given(billingPaymentGateway.createHandoverSubscriptionCheckout(
-                    any(), anyInt(), anyString(), any(), any(), any(), any(), any(), any()))
-                    .willReturn(new CheckoutSessionInfo("cs_1", "https://checkout.stripe.com/c/cs_1"));
-
-            service.acceptHandover(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER);
-
-            // 行ロック＋認可＋期限＋状態判定は validateAcceptable（FOR UPDATE 取得）に集約されている。
-            verify(actorOperations).validateAcceptable(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER);
-        }
-
-        @Test
-        @DisplayName("IDOR: 別スコープの handoverRequestId は HANDOVER_NOT_FOUND（404）で、状態は一切変化しない")
-        void crossScopeHandoverIdIsHiddenAs404() {
-            given(actorOperations.validateAcceptable(
-                    EntitlementScopeKind.TEAM, OTHER_TEAM_ID, handoverId, NEW_PAYER))
-                    .willThrow(new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND));
-
-            assertThatThrownBy(() -> service.acceptHandover(
-                    EntitlementScopeKind.TEAM, OTHER_TEAM_ID, handoverId, NEW_PAYER))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting(BillingPayerHandoverServiceTest::errorCodeOf)
-                    .isEqualTo(EntitlementErrorCode.HANDOVER_NOT_FOUND);
-
-            verify(actorOperations, never()).transitionToAccepted(any(), any(), any(), any());
-            verify(actorOperations, never()).transitionToRequiresPaymentMethod(any(), any(), any(), any());
-            verifyNoInteractions(billingPaymentGateway);
-        }
-
-        @Test
-        @DisplayName("P1-3: Checkout 作成が失敗したら承諾を REQUESTED へ巻き戻し、例外は握りつぶさず再送出する")
-        void checkoutCreationFailure_rollsBackAcceptanceAndRethrows() {
-            given(actorOperations.validateAcceptable(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(validation(null));
-            given(billingPaymentGateway.hasUsablePaymentMethod(NEW_PAYER)).willReturn(true);
-            given(actorOperations.transitionToAccepted(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(transition(null));
-            given(billingPaymentGateway.findHandoverSubscriptionRef(NEW_PAYER, handoverId))
-                    .willReturn(Optional.empty());
-            RuntimeException stripeDown = new IllegalStateException("stripe down");
-            given(billingPaymentGateway.createHandoverSubscriptionCheckout(
-                    any(), anyInt(), anyString(), any(), any(), any(), any(), any(), any()))
-                    .willThrow(stripeDown);
-
-            // 失敗は隠さずそのまま伝播する（症状隠し禁止）。
-            assertThatThrownBy(() -> service.acceptHandover(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .isSameAs(stripeDown);
-
-            // ACCEPTED のまま残すと再承諾の入口（REQUESTED / REQUIRES_PAYMENT_METHOD）に該当せず詰むため、
-            // 必ず巻き戻して再試行可能な状態へ戻す。
-            verify(handoverTxService).rollbackAcceptanceToRequested(eq(handoverId), eq(newContractId), anyString());
-        }
-
-        @Test
-        @DisplayName("P1(3巡目): List 照会失敗は「Stripe 上の作成有無が曖昧」なので REQUESTED へ巻き戻さない（二重サブスク防止）")
-        void subscriptionLookupFailure_doesNotRollBackToRequested() {
-            given(actorOperations.validateAcceptable(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(validation(null));
-            given(billingPaymentGateway.hasUsablePaymentMethod(NEW_PAYER)).willReturn(true);
-            given(actorOperations.transitionToAccepted(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(transition(null));
-            RuntimeException listFailed = new IllegalStateException("stripe list failed");
-            given(billingPaymentGateway.findHandoverSubscriptionRef(NEW_PAYER, handoverId))
-                    .willThrow(listFailed);
-
-            assertThatThrownBy(() -> service.acceptHandover(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .isSameAs(listFailed);
-
-            // ★巻き戻すと別 ADMIN B が承諾でき、B の Customer 限定の回復照会では A の Customer に
-            //   在るかもしれないサブスクを発見できず二重サブスク＝二重課金になる（設計書 §3.2 R3-P0）。
-            //   よって承諾者を A に固定したまま ACCEPTED に留め、A 本人の再試行で回収させる。
-            verify(handoverTxService, never()).rollbackAcceptanceToRequested(any(), any(), anyString());
-            // 照会に失敗している以上、Checkout を作ってはならない。
-            verify(billingPaymentGateway, never()).createHandoverSubscriptionCheckout(
-                    any(), anyInt(), anyString(), any(), any(), any(), any(), any(), any());
-        }
-
-        @Test
-        @DisplayName("P1-3: Checkout 作成が成功した通常経路では巻き戻しを行わない")
-        void checkoutCreationSuccess_doesNotRollBack() {
-            given(actorOperations.validateAcceptable(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(validation(null));
-            given(billingPaymentGateway.hasUsablePaymentMethod(NEW_PAYER)).willReturn(true);
-            given(actorOperations.transitionToAccepted(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(transition(null));
-            given(billingPaymentGateway.findHandoverSubscriptionRef(NEW_PAYER, handoverId))
-                    .willReturn(Optional.empty());
-            given(billingPaymentGateway.createHandoverSubscriptionCheckout(
-                    any(), anyInt(), anyString(), any(), any(), any(), any(), any(), any()))
-                    .willReturn(new CheckoutSessionInfo("cs_1", "https://checkout.stripe.com/c/cs_1"));
-
-            service.acceptHandover(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER);
-
-            verify(handoverTxService, never()).rollbackAcceptanceToRequested(any(), any(), anyString());
-        }
-
-        @Test
-        @DisplayName("AC-16: 支払い手段が無ければ REQUIRES_PAYMENT_METHOD を返し、旧契約に一切触れない")
-        void ac16_noPaymentMethod_fallsBackWithoutTouchingOldContract() {
-            given(actorOperations.validateAcceptable(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(validation(null));
-            given(billingPaymentGateway.hasUsablePaymentMethod(NEW_PAYER)).willReturn(false);
-
-            HandoverAcceptResult result = service.acceptHandover(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER);
-
-            // 例外ではなく結果の status で返す。
-            assertThat(result.status()).isEqualTo(PayerHandoverStatus.REQUIRES_PAYMENT_METHOD);
-            assertThat(result.newContractId()).isNull();
-            assertThat(result.checkoutUrl()).isNull();
-            verify(actorOperations).transitionToRequiresPaymentMethod(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER);
-
-            // ★旧契約は無傷: 新契約も作らず、旧サブスクの期末解約予約も差し戻しも行わない。
-            verify(actorOperations, never()).transitionToAccepted(any(), any(), any(), any());
-            verify(billingPaymentGateway, never()).scheduleCancelAtPeriodEndForHandover(any(), any());
-            verify(billingPaymentGateway, never()).revertCancelAtPeriodEndForHandover(any(), any());
-            verify(billingPaymentGateway, never()).createHandoverSubscriptionCheckout(
-                    any(), anyInt(), anyString(), any(), any(), any(), any(), any(), any());
-        }
-
-        @Test
-        @DisplayName("AC-7①: DB に psp_new_subscription_ref があれば新サブスクを作成しない（List 照会も不要）")
-        void ac7_dbRefPresent_skipsCreation() {
-            given(actorOperations.validateAcceptable(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(validation(NEW_SUB));
-            given(billingPaymentGateway.hasUsablePaymentMethod(NEW_PAYER)).willReturn(true);
-            given(actorOperations.transitionToAccepted(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(transition(NEW_SUB));
-
-            HandoverAcceptResult result = service.acceptHandover(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER);
-
-            assertThat(result.status()).isEqualTo(PayerHandoverStatus.ACCEPTED);
-            assertThat(result.newContractId()).isEqualTo(newContractId);
-            verify(billingPaymentGateway, never()).createHandoverSubscriptionCheckout(
-                    any(), anyInt(), anyString(), any(), any(), any(), any(), any(), any());
-            verify(billingPaymentGateway, never()).findHandoverSubscriptionRef(anyLong(), any());
-        }
-
-        @Test
-        @DisplayName("AC-7②/AC-25: DB は空でも List 照会でヒットすれば作成せず、その ID を DB へ書き戻す")
-        void ac7_listRecoveryHit_skipsCreationAndPersists() {
-            given(actorOperations.validateAcceptable(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(validation(null));
-            given(billingPaymentGateway.hasUsablePaymentMethod(NEW_PAYER)).willReturn(true);
-            given(actorOperations.transitionToAccepted(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(transition(null));
-            given(billingPaymentGateway.findHandoverSubscriptionRef(NEW_PAYER, handoverId))
-                    .willReturn(Optional.of(NEW_SUB));
-
-            HandoverAcceptResult result = service.acceptHandover(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER);
-
-            assertThat(result.status()).isEqualTo(PayerHandoverStatus.ACCEPTED);
-            verify(handoverTxService).persistNewSubscriptionRef(handoverId, NEW_SUB);
-            verify(billingPaymentGateway, never()).createHandoverSubscriptionCheckout(
-                    any(), anyInt(), anyString(), any(), any(), any(), any(), any(), any());
-        }
-
-        @Test
-        @DisplayName("AC-7③/AC-5: DB も List も空のときだけ作成し、trial_end は旧 current_period_end と同一 unix 秒")
-        void ac7_bothEmpty_createsWithTrialEndEqualToOldPeriodEnd() {
-            given(actorOperations.validateAcceptable(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(validation(null));
-            given(billingPaymentGateway.hasUsablePaymentMethod(NEW_PAYER)).willReturn(true);
-            given(actorOperations.transitionToAccepted(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER))
-                    .willReturn(transition(null));
-            given(billingPaymentGateway.findHandoverSubscriptionRef(NEW_PAYER, handoverId))
-                    .willReturn(Optional.empty());
-            given(billingPaymentGateway.createHandoverSubscriptionCheckout(
-                    any(), anyInt(), anyString(), any(), any(), any(), any(), any(), any()))
-                    .willReturn(new CheckoutSessionInfo("cs_1", "https://checkout.stripe.com/c/cs_1"));
-
-            HandoverAcceptResult result = service.acceptHandover(
-                    EntitlementScopeKind.TEAM, TEAM_ID, handoverId, NEW_PAYER);
-
-            assertThat(result.checkoutUrl()).isEqualTo("https://checkout.stripe.com/c/cs_1");
-
-            ArgumentCaptor<Instant> trialEnd = ArgumentCaptor.forClass(Instant.class);
-            verify(billingPaymentGateway).createHandoverSubscriptionCheckout(
-                    eq(NEW_PAYER), eq(2000), anyString(), eq(newContractId), eq(oldContractId),
-                    eq(handoverId), trialEnd.capture(), anyString(), anyString());
-
-            // ★AC-5: 旧期末と新 trial 終了が同一 unix 秒（隙間も重複も生じない）。
-            assertThat(trialEnd.getValue().getEpochSecond())
-                    .isEqualTo(OLD_PERIOD_END_INSTANT.getEpochSecond());
-            assertThat(trialEnd.getValue()).isEqualTo(OLD_PERIOD_END_INSTANT);
-            // trial_end は未来であること（過去だと Stripe が 400 を返す）。
-            assertThat(trialEnd.getValue()).isAfter(NOW);
         }
     }
 

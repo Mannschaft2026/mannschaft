@@ -1,0 +1,169 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261006-1342",
+  "scope": "app",
+  "implementation": {
+    "pr": 7068,
+    "sha": "f7b4c9fcebf83dde876c2af194d10084b8346885"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公式 Nuxt 4、DevTools 4 と互換 Vite のクリーンインストール、開発時の設定と optional 依存",
+      "tests": [
+        {
+          "name": "glibc / Alpine の依存整合性",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53038905663"
+        },
+        {
+          "name": "DevTools の無効設定と一時環境での起動",
+          "evidence": "docs/evidence/CMP-261006-1342/verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "DevTools の暫定補正の撤去、従来の依存監査、Nitro / MLly 補正の適用範囲",
+      "tests": [
+        {
+          "name": "既存の依存監査ゲート",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53038905616/job/164233230066"
+        },
+        {
+          "name": "Nitro 外部化と MLly 補正の回帰テスト",
+          "evidence": "frontend/scripts/patch-nitro-module-resolution.test.mjs"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "型検査、単体テスト、OpenAPI、SSR コンテナ、Windows、Lighthouse SPA",
+      "tests": [
+        {
+          "name": "フロントエンド CI と OpenAPI",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53038905616"
+        },
+        {
+          "name": "Windows ネイティブの SSR ビルドと起動",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53000072205"
+        },
+        {
+          "name": "Lighthouse",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53038905666"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "実 FE / BE の SSR・hydration・ロケール・CSP・認証と権限・通常操作・DevTools 非露出",
+      "tests": [
+        {
+          "name": "Chromium と実バックエンドを接続した正式実機",
+          "evidence": "docs/evidence/CMP-261006-1342/verification.md"
+        },
+        {
+          "name": "既存 UI の Smoke E2E 3 分割",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53038905682"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "移行前後の比較と正式実機の後の独立探索",
+      "tests": [
+        {
+          "name": "開発起動、初回 SSR、Docker ビルドの比較",
+          "evidence": "docs/evidence/CMP-261006-1342/verification.md"
+        },
+        {
+          "name": "独立した 3 コンテキストでの探索",
+          "evidence": "docs/evidence/CMP-261006-1342/exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53038905616
+    },
+    {
+      "runId": 53038905682
+    },
+    {
+      "runId": 53038905666
+    },
+    {
+      "runId": 53038905663
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261006-1342/verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261006-1342/verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261006-1342/exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "初期 Nuxt 4 候補の開発 SSR が Tailwind 処理の重複と Vite IPC のタイムアウトで失敗",
+      "test": "固定 Node による開発サーバーの /login SSR と Chromium の認証確認",
+      "redEvidence": "docs/evidence/CMP-261006-1342/verification.md",
+      "greenEvidence": "docs/evidence/CMP-261006-1342/verification.md"
+    },
+    {
+      "description": "Nuxt 4 の JSON-LD script 型と既存の children 指定の不一致",
+      "test": "app 型検査、Unhead SSR、公開チームの JSON-LD",
+      "redEvidence": "docs/evidence/CMP-261006-1342/verification.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53038905616"
+    },
+    {
+      "description": "移行候補で Unhead のテスト API と Nuxt request context の型が不一致",
+      "test": "LandingScopeClosure / teamBillingDocument の Vitest と unit-2 型検査",
+      "redEvidence": "docs/evidence/CMP-261006-1342/verification.md",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53038905616"
+    },
+    {
+      "description": "Nuxt 4 の開発用 SSE による閉鎖リンク巡回の networkidle タイムアウト",
+      "test": "閉鎖リンクの Smoke E2E と Chromium の SSE 切り分け",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53002977185/job/164113686424",
+      "greenEvidence": "docs/evidence/CMP-261006-1342/verification.md"
+    },
+    {
+      "description": "NuxtLink のインライン描画が Vue Test Utils のスタブを迂回し、既存の単体テストで未処理例外が発生",
+      "test": "ScopeDeniedEntry.cmp1128-alicization、shift-request、teams/[slug].cmp1128-focus、payments/subscribe の既存 167 件",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53002977262/job/164113764705",
+      "greenEvidence": "docs/evidence/CMP-261006-1342/verification.md"
+    },
+    {
+      "description": "ダッシュボードテストの不正な API 応答で Nuxt 4 のエラー表示が操作に干渉し、認証モックも再更新を繰り返した",
+      "test": "F22.1-11、INSIGHT-I5-HOME de、INSIGHT-I6-DOTS 3 幅",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53010883323/job/164140261355",
+      "greenEvidence": "docs/evidence/CMP-261006-1342/verification.md"
+    },
+    {
+      "description": "開発用エラー表示と招待作成ダイアログの role が重なり、モバイル招待の E2E で対象を特定できなかった",
+      "test": "日・独・英の招待、QR PDF とモバイル寸法の確認",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53019397953/job/164168734112",
+      "greenEvidence": "docs/evidence/CMP-261006-1342/verification.md"
+    },
+    {
+      "description": "Nuxt 4 の既存 import 重複警告を表示する開発用バッジが 360 px の組織ドットの操作領域を覆った",
+      "test": "INSIGHT-I6-DOTS 360・390・1024 px の操作と診断の HTTP 200",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53023762031/job/164183219852",
+      "greenEvidence": "docs/evidence/CMP-261006-1342/verification.md"
+    },
+    {
+      "description": "Nuxt 4 と Vite 8 のコンパイルとテスト環境の差により単体テスト 11 ファイルが失敗した",
+      "test": "コルクボード・認証タイマー・メンテナンス応答・エラー報告・招待 PDF の対象 144 件",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53029531679/job/164202437594",
+      "greenEvidence": "docs/evidence/CMP-261006-1342/verification.md"
+    }
+  ]
+}

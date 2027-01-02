@@ -9,9 +9,8 @@ import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.auth.service.PaymentApprovalStore.Binding;
 import com.mannschaft.app.auth.service.UserRowLockService;
 import com.mannschaft.app.support.test.RoleSeedSupport;
-import com.mannschaft.app.billing.BillingPaymentGateway.CheckoutSessionInfo;
 import com.mannschaft.app.billing.BillingPaymentGateway.SubscriptionSnapshot;
-import com.mannschaft.app.billing.BillingPayerHandoverService.HandoverAcceptResult;
+import com.mannschaft.app.billing.BillingPayerHandoverTxService.AcceptTransition;
 import com.mannschaft.app.billing.BillingPayerHandoverService.HandoverRequestResult;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.service.PaymentMethodService.SavedPaymentIdentity;
@@ -42,7 +41,6 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
-import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -58,7 +56,6 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
@@ -66,17 +63,14 @@ import static org.mockito.ArgumentMatchers.eq;
 /**
  * 柱③-B 請求担当引継（CMP-260901-1538・PR-2）: 引継状態機械を<b>実 MySQL</b>で検証する統合テスト。
  *
- * <p>本 IT が担うのは「モックでは嘘をつける DB 状態機械の遷移」だけである。Stripe の挙動そのもの・
- * 冪等キー文字列・List 全ページ走査は {@code BillingPayerHandoverServiceTest}（UT）が実測済みであり、
- * ここでは重複させない。{@link BillingPaymentGateway} は {@code @MockitoBean} で差し替え、
- * 返り値は設計書どおりの実値（{@code trial_end}＝旧 {@code current_period_end} 等）を用いる。</p>
+ * <p>旧Checkoutで承諾済みとなった保存状態はフィクスチャで用意し、Webhook・夜次照合・切替は
+ * 実装の入口を通す。外部Stripe呼び出しだけを {@link BillingPaymentGateway} のモックで隔離する。</p>
  *
  * <h2>検証範囲（設計書 {@code docs/architecture/billing_payer_handover_design.md}）</h2>
  * <ul>
  *   <li>AC-27: 切替TXで旧 pointer 削除と新 pointer 作成が同一 tx で確定する（{@code active_contract_pointers} 実測）</li>
  *   <li>§3.1 P0-4: 承諾直後の {@code PENDING_HANDOVER} 契約は pointer を持たない（{@code uk_acp_slot} と衝突しない）</li>
  *   <li>§4.2: 同一契約への非終端要求は1件のみ／終端化後は再要求が通る</li>
- *   <li>AC-12: 複数 ADMIN 同時承諾の直列化（実 MySQL の行ロック）</li>
  *   <li>AC-32: FAILED 経路で {@code old_cancel_scheduled_at} が NULL へ戻る</li>
  *   <li>{@code findSwitchDueHandoverIds} が期末到達行だけを返す</li>
  * </ul>
@@ -139,9 +133,7 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
             grantTeamAdminRole(adminAUserId);
             grantTeamAdminRole(adminBUserId);
 
-            // 秒未満を切り捨てる: MySQL の DATETIME は本フィクスチャの精度をそのまま保持しないため、
-            // 切り捨てずに投入すると DB 往復で値が変わり、AC-5 の trial_end 一致検証
-            // （stubGatewayForHappyPath の eq(oldEnd)）が実物と突合できなくなる。
+            // MySQL の DATETIME 往復後も、期末照合の基準値を同じ精度で扱う。
             oldPeriodEnd = LocalDateTime.now(clock).plusDays(30).truncatedTo(ChronoUnit.SECONDS);
             oldContractId = insertOldContract(ContractStatus.ACTIVE, oldPeriodEnd, OLD_SUBSCRIPTION_REF);
             insertPointerFor(oldContractId);
@@ -212,14 +204,13 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
     // ============================================================
 
     @Test
-    @DisplayName("§3.1 P0-4: 承諾直後のPENDING_HANDOVER新契約はpointerを持たず旧pointerが無傷で残る")
+    @DisplayName("旧承諾の保存状態ではPENDING_HANDOVER新契約にpointerがなく旧pointerが残る")
     void acceptHandover_doesNotCreatePointerForPendingHandoverContract() {
         HandoverRequestResult requested = handoverService.requestHandover(
                 EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId);
-        HandoverAcceptResult accepted = handoverService.acceptHandover(
+        AcceptTransition accepted = legacyAcceptanceFixture(
                 EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminAUserId);
 
-        assertThat(accepted.status()).isEqualTo(PayerHandoverStatus.ACCEPTED);
         assertThat(reloadContract(accepted.newContractId()).getStatus())
                 .as("新契約は PENDING_HANDOVER で先行作成される")
                 .isEqualTo(ContractStatus.PENDING_HANDOVER);
@@ -243,7 +234,7 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
         // oldPayerUserId は TEAM の ADMIN ロールを持つため requireCanManage は通過する。
         // それでも「引継先候補（他 ADMIN）」ではないので承諾は拒否されなければならない
         // （自己承諾を許すと支払担当が変わらないまま SWITCHING まで進んでしまう）。
-        assertThatThrownBy(() -> handoverService.acceptHandover(
+        assertThatThrownBy(() -> actorOperations.validateAcceptable(
                 EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), oldPayerUserId))
                 .isInstanceOf(BusinessException.class);
 
@@ -390,7 +381,7 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
     void rollbackAcceptance_allowsAnotherAdminToAcceptAgain() {
         HandoverRequestResult requested = handoverService.requestHandover(
                 EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId);
-        HandoverAcceptResult firstAccept = handoverService.acceptHandover(
+        AcceptTransition firstAccept = legacyAcceptanceFixture(
                 EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminAUserId);
         UUID abandonedContractId = firstAccept.newContractId();
 
@@ -412,10 +403,11 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
                 .as("pointer は旧契約を指したまま").isEqualTo(oldContractId);
 
         // 別の ADMIN が改めて承諾でき、新契約が新しい payer で作り直される。
-        HandoverAcceptResult secondAccept = handoverService.acceptHandover(
+        AcceptTransition secondAccept = legacyAcceptanceFixture(
                 EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminBUserId);
 
-        assertThat(secondAccept.status()).isEqualTo(PayerHandoverStatus.ACCEPTED);
+        assertThat(reloadHandover(requested.handoverRequestId()).getStatus())
+                .isEqualTo(PayerHandoverStatus.ACCEPTED);
         assertThat(secondAccept.newContractId())
                 .as("破棄した契約を使い回さず作り直す").isNotEqualTo(abandonedContractId);
         assertThat(reloadContract(secondAccept.newContractId()).getPayerUserId())
@@ -424,85 +416,9 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
                 .isEqualTo(adminBUserId);
     }
 
-    @Test
-    @DisplayName("P1(3巡目): Checkout作成失敗（照会は成功し不在確定）なら巻き戻り、別ADMINが承諾して自分のCustomerで照会できる")
-    void checkoutFailureRollsBackAndAnotherAdminCanAcceptWithOwnCustomerLookup() {
-        HandoverRequestResult requested = handoverService.requestHandover(
-                EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId);
-
-        // A の承諾: List 照会は成功して「不在」を確定させたうえで、Checkout 作成だけが失敗する。
-        // 照会が成功している＝Stripe 上に何も無いことが確定しているため、巻き戻しても回収漏れは起きない。
-        Mockito.when(billingPaymentGateway.createHandoverSubscriptionCheckout(
-                        anyLong(), anyInt(), anyString(), any(UUID.class), any(UUID.class), any(UUID.class),
-                        any(), anyString(), anyString()))
-                .thenThrow(new IllegalStateException("stripe checkout failed"));
-        assertThatThrownBy(() -> handoverService.acceptHandover(
-                EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminAUserId))
-                .isInstanceOf(IllegalStateException.class);
-
-        BillingPayerHandoverRequestEntity rolledBack = reloadHandover(requested.handoverRequestId());
-        assertThat(rolledBack.getStatus())
-                .as("不在が確定しているので REQUESTED へ巻き戻す").isEqualTo(PayerHandoverStatus.REQUESTED);
-        assertThat(rolledBack.getNewPayerUserId()).isNull();
-
-        // 別 ADMIN B が承諾できる。B の回復照会は B 自身の Customer に対して行われる。
-        Mockito.reset(billingPaymentGateway);
-        stubGatewayForHappyPath();
-        HandoverAcceptResult accepted = handoverService.acceptHandover(
-                EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminBUserId);
-
-        assertThat(accepted.status()).isEqualTo(PayerHandoverStatus.ACCEPTED);
-        assertThat(accepted.checkoutUrl()).as("Bのために新しい Checkout が発行される").isNotNull();
-        assertThat(reloadContract(accepted.newContractId()).getPayerUserId()).isEqualTo(adminBUserId);
-        // 回復照会が B の Customer を対象に走ったことを実測する（A の Customer ではない）。
-        Mockito.verify(billingPaymentGateway)
-                .findHandoverSubscriptionRef(adminBUserId, requested.handoverRequestId());
-        assertThat(planPointerContractId()).as("旧 pointer は終始無傷").isEqualTo(oldContractId);
-    }
-
     // ============================================================
     // Stripe 作成有無が曖昧なまま残った承諾（Codex検分3巡目 P1）
     // ============================================================
-
-    @Test
-    @DisplayName("P1(3巡目): List照会失敗で曖昧に残ったACCEPTEDは、承諾者本人だけが再試行でき別ADMINは承諾できない")
-    void ambiguousAcceptedIsRetryableOnlyByTheSameAcceptor() {
-        HandoverRequestResult requested = handoverService.requestHandover(
-                EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId);
-
-        // A の承諾中に List 照会が落ちる（Stripe に作られたかどうか不明な状態で ACCEPTED が残る）。
-        Mockito.when(billingPaymentGateway.findHandoverSubscriptionRef(eq(adminAUserId), any(UUID.class)))
-                .thenThrow(new IllegalStateException("stripe list failed"));
-        assertThatThrownBy(() -> handoverService.acceptHandover(
-                EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminAUserId))
-                .isInstanceOf(IllegalStateException.class);
-
-        BillingPayerHandoverRequestEntity ambiguous = reloadHandover(requested.handoverRequestId());
-        assertThat(ambiguous.getStatus())
-                .as("曖昧な間は REQUESTED へ戻さない（戻すと別ADMINが承諾でき二重サブスクの窓が開く）")
-                .isEqualTo(PayerHandoverStatus.ACCEPTED);
-        assertThat(ambiguous.getNewPayerUserId()).as("承諾者はAに固定される").isEqualTo(adminAUserId);
-        UUID contractOfA = ambiguous.getNewContractId();
-        assertThat(contractOfA).isNotNull();
-
-        // 別 ADMIN B は承諾できない（B の Customer 限定の照会では A のサブスクを発見できないため）。
-        assertThatThrownBy(() -> handoverService.acceptHandover(
-                EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminBUserId))
-                .isInstanceOf(BusinessException.class);
-        assertThat(reloadHandover(requested.handoverRequestId()).getNewPayerUserId())
-                .as("Bの試行で承諾者が奪われない").isEqualTo(adminAUserId);
-
-        // A 本人は再試行でき、同じ Customer を照会して回収できる。今度は照会が成功する。
-        Mockito.reset(billingPaymentGateway);
-        stubGatewayForHappyPath();
-        HandoverAcceptResult retry = handoverService.acceptHandover(
-                EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminAUserId);
-
-        assertThat(retry.status()).isEqualTo(PayerHandoverStatus.ACCEPTED);
-        assertThat(retry.newContractId())
-                .as("新契約は作り直さず再利用する（冪等）").isEqualTo(contractOfA);
-        assertThat(planPointerContractId()).as("旧 pointer は終始無傷").isEqualTo(oldContractId);
-    }
 
     @Test
     @DisplayName("P1(4巡目): Aが戻らず期限超過した曖昧ACCEPTEDは、Stripe不在確定ならEXPIREDで終端化され再要求が通る")
@@ -627,13 +543,13 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
     void staleExpiredDoesNotRollBackTheCurrentAcceptance() {
         HandoverRequestResult requested = handoverService.requestHandover(
                 EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId);
-        HandoverAcceptResult firstAccept = handoverService.acceptHandover(
+        AcceptTransition firstAccept = legacyAcceptanceFixture(
                 EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminAUserId);
         UUID staleContractId = firstAccept.newContractId();
 
         // 承諾 A が巻き戻り、別 ADMIN の承諾 B が成立する。
         handoverService.onHandoverCheckoutExpired(requested.handoverRequestId(), staleContractId);
-        HandoverAcceptResult secondAccept = handoverService.acceptHandover(
+        AcceptTransition secondAccept = legacyAcceptanceFixture(
                 EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminBUserId);
 
         // ここで承諾 A の Checkout の expired が遅れて届く（イベント元は破棄済みの staleContractId）。
@@ -701,61 +617,8 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
     }
 
     // ============================================================
-    // AC-12: 複数 ADMIN 同時承諾の直列化（実 MySQL 行ロック）
+    // 旧 Checkout 完了と夜間照合の競合
     // ============================================================
-
-    @Test
-    @DisplayName("AC-12: 2人のADMINが同時に承諾しても成功は1回だけで状態は二重遷移しない")
-    void acceptHandover_concurrentAdminsSerializeToSingleSuccess() throws Exception {
-        HandoverRequestResult requested = handoverService.requestHandover(
-                EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId);
-        UUID handoverId = requested.handoverRequestId();
-
-        CountDownLatch start = new CountDownLatch(1);
-        ExecutorService executor = Executors.newFixedThreadPool(2);
-        try {
-            Future<HandoverAcceptResult> a = executor.submit(() -> {
-                start.await(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                return handoverService.acceptHandover(
-                        EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId);
-            });
-            Future<HandoverAcceptResult> b = executor.submit(() -> {
-                start.await(TIMEOUT_SECONDS, TimeUnit.SECONDS);
-                return handoverService.acceptHandover(
-                        EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminBUserId);
-            });
-            start.countDown();
-
-            List<HandoverAcceptResult> succeeded = new ArrayList<>();
-            List<Throwable> failed = new ArrayList<>();
-            for (Future<HandoverAcceptResult> future : List.of(a, b)) {
-                try {
-                    succeeded.add(future.get(TIMEOUT_SECONDS, TimeUnit.SECONDS));
-                } catch (java.util.concurrent.ExecutionException e) {
-                    failed.add(e.getCause());
-                }
-            }
-
-            assertThat(succeeded).as("AC-12: 承諾の成功はちょうど1回").hasSize(1);
-            assertThat(failed).as("もう一方は業務例外で弾かれる").hasSize(1);
-            assertThat(failed.get(0)).isInstanceOf(BusinessException.class);
-
-            BillingPayerHandoverRequestEntity handover = reloadHandover(handoverId);
-            assertThat(handover.getStatus()).isEqualTo(PayerHandoverStatus.ACCEPTED);
-            assertThat(handover.getNewPayerUserId())
-                    .as("新 payer は勝者1名に確定する")
-                    .isIn(adminAUserId, adminBUserId);
-            assertThat(handover.getNewContractId())
-                    .as("新契約は1本だけ作られる（勝者の結果と一致）")
-                    .isEqualTo(succeeded.get(0).newContractId());
-            assertThat(contractCountByHandoverRequestId(handoverId))
-                    .as("PENDING_HANDOVER 契約が二重に作られていない").isEqualTo(1L);
-            assertThat(planPointerCount()).as("承諾段階では pointer は旧のまま1件").isEqualTo(1L);
-        } finally {
-            executor.shutdownNow();
-            assertThat(executor.awaitTermination(TIMEOUT_SECONDS, TimeUnit.SECONDS)).isTrue();
-        }
-    }
 
     @Test
     @DisplayName("checkout完了と夜間照合が重なっても旧予約と引継状態が整合する")
@@ -763,7 +626,7 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
         HandoverRequestResult requested = handoverService.requestHandover(
                 EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId);
         UUID handoverId = requested.handoverRequestId();
-        HandoverAcceptResult accepted = handoverService.acceptHandover(
+        AcceptTransition accepted = legacyAcceptanceFixture(
                 EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId);
         assertThat(reloadHandover(handoverId).getStatus()).isEqualTo(PayerHandoverStatus.ACCEPTED);
 
@@ -1012,7 +875,7 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
             billingContractRepository.save(contract);
         });
 
-        assertThatThrownBy(() -> handoverService.acceptHandover(
+        assertThatThrownBy(() -> actorOperations.validateAcceptable(
                 EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminAUserId))
                 .as("猶予不足の承諾は拒否されること")
                 .isInstanceOf(BusinessException.class);
@@ -1033,7 +896,7 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
     private UUID requestAndAcceptAndComplete(Long newPayerUserId) {
         HandoverRequestResult requested = handoverService.requestHandover(
                 EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId);
-        handoverService.acceptHandover(
+        legacyAcceptanceFixture(
                 EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), newPayerUserId);
         handoverService.onHandoverCheckoutCompleted(requested.handoverRequestId(), NEW_SUBSCRIPTION_REF);
         assertThat(reloadHandover(requested.handoverRequestId()).getStatus())
@@ -1049,14 +912,8 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
      */
     private void stubGatewayForHappyPath() {
         Instant oldEnd = oldPeriodEndInstant();
-        Mockito.when(billingPaymentGateway.hasUsablePaymentMethod(anyLong())).thenReturn(true);
         Mockito.when(billingPaymentGateway.findHandoverSubscriptionRef(anyLong(), any(UUID.class)))
                 .thenReturn(Optional.empty());
-        Mockito.when(billingPaymentGateway.createHandoverSubscriptionCheckout(
-                        anyLong(), anyInt(), anyString(), any(UUID.class), any(UUID.class), any(UUID.class),
-                        eq(oldEnd), anyString(), anyString()))
-                .thenReturn(new CheckoutSessionInfo(
-                        "cs_test_handover_it", "https://checkout.stripe.test/cs_test_handover_it"));
         Mockito.when(billingPaymentGateway.scheduleCancelAtPeriodEndForHandover(
                 eq(OLD_SUBSCRIPTION_REF), any(UUID.class))).thenReturn(oldEnd);
         // 新サブスク: trial 中・SCA 解決済み（pending_setup_intent なし）。
@@ -1075,14 +932,13 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
     private UUID createAmbiguousAcceptance() {
         HandoverRequestResult requested = handoverService.requestHandover(
                 EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId);
-        Mockito.when(billingPaymentGateway.findHandoverSubscriptionRef(eq(adminAUserId), any(UUID.class)))
-                .thenThrow(new IllegalStateException("stripe list failed"));
-        assertThatThrownBy(() -> handoverService.acceptHandover(
-                EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminAUserId))
-                .isInstanceOf(IllegalStateException.class);
-        assertThat(reloadHandover(requested.handoverRequestId()).getStatus())
-                .isEqualTo(PayerHandoverStatus.ACCEPTED);
+        legacyAcceptanceFixture(EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminAUserId);
         return requested.handoverRequestId();
+    }
+
+    /** 旧 Checkout の応答が不明なまま保存された行を再現する。Stripe は呼び出さない。 */
+    private AcceptTransition legacyAcceptanceFixture(EntitlementScopeKind kind, Long scopeId, UUID id, Long actor) {
+        return actorOperations.transitionToAccepted(kind, scopeId, id, actor);
     }
 
     @Test
@@ -1093,7 +949,7 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
                 EntitlementScopeKind.TEAM, TEAM_ID, oldContractId, oldPayerUserId);
         expireHandoverRow(requested.handoverRequestId());
 
-        assertThatThrownBy(() -> handoverService.acceptHandover(
+        assertThatThrownBy(() -> actorOperations.validateAcceptable(
                 EntitlementScopeKind.TEAM, TEAM_ID, requested.handoverRequestId(), adminAUserId))
                 .isInstanceOfSatisfying(BusinessException.class, e ->
                         assertThat(e.getErrorCode()).isEqualTo(EntitlementErrorCode.HANDOVER_EXPIRED));
@@ -1114,10 +970,8 @@ class BillingPayerHandoverStateMachineIT extends AbstractMySqlIntegrationTest {
         UUID handoverId = createAmbiguousAcceptance();
         expireHandoverRow(handoverId);
 
-        // 本人の再試行は状態検証を通り（期限切れで EXPIRED に化けない）、Stripe 照会の失敗がそのまま出る。
-        assertThatThrownBy(() -> handoverService.acceptHandover(
-                EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId))
-                .isInstanceOf(IllegalStateException.class);
+        // 状態検証では Stripe 照合が必要な ACCEPTED を EXPIRED に変えない。
+        actorOperations.validateAcceptable(EntitlementScopeKind.TEAM, TEAM_ID, handoverId, adminAUserId);
 
         assertThat(reloadHandover(handoverId).getStatus())
                 .as("Stripe に新サブスクがありうる ACCEPTED を EXPIRED に確定しない")

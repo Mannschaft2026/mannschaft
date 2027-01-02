@@ -11,6 +11,7 @@ import com.mannschaft.app.cms.Visibility;
 import com.mannschaft.app.cms.dto.AutoSaveRequest;
 import com.mannschaft.app.cms.dto.BlogPostResponse;
 import com.mannschaft.app.cms.dto.BlogPreviewTokenResponse;
+import com.mannschaft.app.cms.dto.BlogPreviewTokenRevokeResponse;
 import com.mannschaft.app.cms.dto.BulkActionRequest;
 import com.mannschaft.app.cms.dto.BulkActionResponse;
 import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
@@ -30,6 +31,7 @@ import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
 import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.organization.service.OrganizationService;
@@ -51,6 +53,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
@@ -296,7 +299,7 @@ public class BlogPostService {
      * FOLLOWERS_ONLY を選べるのは実名の個人ブログ記事だけ（CMP-261008-1704 §2.1・AC-11）。
      * チーム・組織の記事と、匿名名義（social_profile_id あり）の記事は 400。
      */
-    private static void assertFollowersOnlyAllowed(Visibility visibility, Long teamId, Long organizationId,
+    static void assertFollowersOnlyAllowed(Visibility visibility, Long teamId, Long organizationId,
                                                    Long socialProfileId) {
         if (visibility == Visibility.FOLLOWERS_ONLY
                 && (teamId != null || organizationId != null || socialProfileId != null)) {
@@ -397,22 +400,11 @@ public class BlogPostService {
     @Transactional
     @RetryOnAutoSlugConflict
     public BlogPostResponse createPost(Long userId, CreateBlogPostRequest request) {
-        PostType postType = request.getPostType() != null
-                ? EnumInputParser.parse(PostType.class, request.getPostType(), "postType") : PostType.BLOG;
-        PostPriority priority = request.getPriority() != null
-                ? EnumInputParser.parse(PostPriority.class, request.getPriority(), "priority") : PostPriority.NORMAL;
-
-        short readingTime = calculateReadingTime(request.getBody());
-
-        // teamId / organizationId の文字列（UUID or Long文字列）を内部Long IDに解決する
+        PostType postType = createPostType(request);
+        PostPriority priority = createPriority(request);
         Long resolvedTeamId = request.getTeamId() != null ? resolveTeamId(request.getTeamId()) : null;
         Long resolvedOrgId = request.getOrganizationId() != null ? resolveOrganizationId(request.getOrganizationId()) : null;
-        Long slugUserId = resolvedTeamId == null && resolvedOrgId == null ? userId : null;
-        Visibility visibility = request.getVisibility() != null
-                ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility")
-                : slugUserId != null ? Visibility.PRIVATE : Visibility.MEMBERS_ONLY;
-
-        assertFollowersOnlyAllowed(visibility, resolvedTeamId, resolvedOrgId, request.getSocialProfileId());
+        Visibility visibility = createVisibility(request, resolvedTeamId, resolvedOrgId, userId);
 
         // チーム・組織のブログへ直接書けるのはスコープ管理者（ADMIN、MANAGE_CONTENT を持つ DEPUTY_ADMIN）だけ
         // （掲載申請モデル。CMP-261207-0832。MEMBER・MANAGE_CONTENT の無い DEPUTY_ADMIN・SUPPORTER・非所属・
@@ -424,10 +416,7 @@ public class BlogPostService {
             requireScopeManager(userId, resolvedOrgId, "ORGANIZATION");
         }
 
-        // slug 決定: 明示指定は重複なら 409（CMS_005）、自動生成は同一スコープで一意になるまで連番を付与する
-        String slug = request.getSlug() != null
-                ? requireUniqueSlug(resolvedTeamId, resolvedOrgId, slugUserId, request.getSlug(), null)
-                : uniqueSlug(resolvedTeamId, resolvedOrgId, slugUserId, generateSlug(request.getTitle()));
+        String slug = createSlug(userId, request, resolvedTeamId, resolvedOrgId);
 
         // F19.1 Phase 2: チーム/組織が REAL_NAME モードの場合に投稿者本名スナップショットを取得する（§4.7 非対称切替ルール対応）
         String authorRealNameSnapshot;
@@ -439,6 +428,33 @@ public class BlogPostService {
             authorRealNameSnapshot = null;
         }
 
+        var prepared = new CreateState(resolvedTeamId, resolvedOrgId, postType, priority, visibility,
+                authorRealNameSnapshot);
+        return persistCreatedPost(userId, request, prepared, slug);
+    }
+
+    record CreateState(Long teamId, Long organizationId, PostType postType, PostPriority priority,
+                       Visibility visibility, String authorRealNameSnapshot) {
+    }
+
+    /** 記事のスコープを認可し、親の共通行をロックした書き込み取引で保存する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    BlogPostResponse createResolvedPost(Long userId, CreateBlogPostRequest request, CreateState state) {
+        String slug = createSlug(userId, request, state.teamId(), state.organizationId());
+        return persistCreatedPost(userId, request, state, slug);
+    }
+
+    private String createSlug(Long userId, CreateBlogPostRequest request, Long teamId, Long organizationId) {
+        Long slugUserId = teamId == null && organizationId == null ? userId : null;
+        return request.getSlug() != null
+                ? requireUniqueSlug(teamId, organizationId, slugUserId, request.getSlug(), null)
+                : uniqueSlug(teamId, organizationId, slugUserId, generateSlug(request.getTitle()));
+    }
+
+    private BlogPostResponse persistCreatedPost(Long userId, CreateBlogPostRequest request, CreateState state,
+            String slug) {
+        Long resolvedTeamId = state.teamId();
+        Long resolvedOrgId = state.organizationId();
         BlogPostEntity entity = BlogPostEntity.builder()
                 .teamId(resolvedTeamId)
                 .organizationId(resolvedOrgId)
@@ -450,16 +466,16 @@ public class BlogPostService {
                 .body(request.getBody())
                 .excerpt(request.getExcerpt())
                 .coverImageUrl(request.getCoverImageUrl())
-                .postType(postType)
-                .visibility(visibility)
-                .priority(priority)
+                .postType(state.postType())
+                .visibility(state.visibility())
+                .priority(state.priority())
                 .publishedAt(request.getPublishedAt())
                 .archiveAt(request.getArchiveAt())
                 .crossPostToTimeline(request.getCrossPostToTimeline() != null && request.getCrossPostToTimeline())
-                .readingTimeMinutes(readingTime)
+                .readingTimeMinutes(calculateReadingTime(request.getBody()))
                 .seriesId(request.getSeriesId())
                 .seriesOrder(request.getSeriesOrder())
-                .authorRealNameSnapshot(authorRealNameSnapshot)
+                .authorRealNameSnapshot(state.authorRealNameSnapshot())
                 .build();
 
         BlogPostEntity saved = saveAndFlushSlug(entity, request.getSlug() == null);
@@ -475,6 +491,24 @@ public class BlogPostService {
 
         log.info("記事作成: postId={}, slug={}", saved.getId(), saved.getSlug());
         return cmsMapper.toBlogPostResponse(saved);
+    }
+
+    static PostType createPostType(CreateBlogPostRequest request) {
+        return request.getPostType() != null
+                ? EnumInputParser.parse(PostType.class, request.getPostType(), "postType") : PostType.BLOG;
+    }
+
+    static PostPriority createPriority(CreateBlogPostRequest request) {
+        return request.getPriority() != null
+                ? EnumInputParser.parse(PostPriority.class, request.getPriority(), "priority") : PostPriority.NORMAL;
+    }
+
+    static Visibility createVisibility(CreateBlogPostRequest request, Long teamId, Long organizationId, Long userId) {
+        Visibility visibility = request.getVisibility() != null
+                ? EnumInputParser.parse(Visibility.class, request.getVisibility(), "visibility")
+                : teamId == null && organizationId == null && userId != null ? Visibility.PRIVATE : Visibility.MEMBERS_ONLY;
+        assertFollowersOnlyAllowed(visibility, teamId, organizationId, request.getSocialProfileId());
+        return visibility;
     }
 
     /**
@@ -516,6 +550,22 @@ public class BlogPostService {
         BlogPostEntity entity = postRepository.findForPublicationUpdate(id)
                 .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
+        return updateAuthorizedPost(entity, id, userId, request);
+    }
+
+    /** 親の共通行の後で従来どおり記事行を排他取得し、version の比較とリビジョン保存を直列化する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    BlogPostResponse updateScopedPost(Long id, Long userId, UpdateBlogPostRequest request,
+            ScopeLifecycleKind kind, Long scopeId) {
+        BlogPostEntity entity = postRepository.findForPublicationUpdate(id)
+                .orElseThrow(() -> new BusinessException(CmsErrorCode.POST_NOT_FOUND));
+        requireSameWriteScope(entity, kind, scopeId);
+        BlogPostViewAccessGuard.assertNotPublicationCopy(entity);
+        return updateAuthorizedPost(entity, id, userId, request);
+    }
+
+    private BlogPostResponse updateAuthorizedPost(BlogPostEntity entity, Long id, Long userId,
+            UpdateBlogPostRequest request) {
         // 認可の門の後・書込（リビジョン保存・更新・タグ再紐付け）の前に、読み込んだ entity との比較だけで照合する
         assertVersionMatches(entity, request.getVersion());
 
@@ -602,10 +652,33 @@ public class BlogPostService {
     public void deletePost(Long id, Long userId) {
         BlogPostEntity entity = findPostOrThrow(id);
         BlogPostViewAccessGuard.assertWritableOrHide(contentVisibilityChecker, accessControlService, entity, userId);
+        softDeletePost(entity, id);
+        cascadeIfPublicationSource(List.of(entity));
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    void deleteScopedPost(Long id, ScopeLifecycleKind kind, Long scopeId) {
+        BlogPostEntity entity = findPostOrThrow(id);
+        requireSameWriteScope(entity, kind, scopeId);
+        BlogPostViewAccessGuard.assertNotPublicationCopy(entity);
+        // チーム・組織の記事は掲載元にならないため、個人記事の連動処理は不要。
+        softDeletePost(entity, id);
+    }
+
+    private void softDeletePost(BlogPostEntity entity, Long id) {
         entity.softDelete();
         postRepository.save(entity);
-        cascadeIfPublicationSource(List.of(entity));
         log.info("記事削除: postId={}", id);
+    }
+
+    private static void requireSameWriteScope(BlogPostEntity entity, ScopeLifecycleKind kind, Long scopeId) {
+        boolean matches = switch (kind) {
+            case TEAM -> scopeId.equals(entity.getTeamId()) && entity.getOrganizationId() == null;
+            case ORGANIZATION -> scopeId.equals(entity.getOrganizationId()) && entity.getTeamId() == null;
+        };
+        if (!matches) {
+            throw new BusinessException(CmsErrorCode.POST_NOT_FOUND);
+        }
     }
 
     /**
@@ -717,8 +790,8 @@ public class BlogPostService {
      * プレビュートークンを無効化する（{@link BlogPostShareService} へ委譲。認可判定も委譲先で実施）。
      */
     @Transactional
-    public void revokePreviewToken(Long id, Long userId) {
-        shareService.revokePreviewToken(id, userId);
+    public BlogPreviewTokenRevokeResponse revokePreviewToken(Long id, Long userId) {
+        return shareService.revokePreviewToken(id, userId);
     }
 
     /**
@@ -1231,12 +1304,7 @@ public class BlogPostService {
      * @throws BusinessException チームが見つからない場合（CMS_024）
      */
     private Long resolveTeamId(String idStr) {
-        try {
-            return Long.parseLong(idStr);
-        } catch (NumberFormatException e) {
-            return teamService.findIdBySlug(idStr)
-                    .orElseThrow(() -> new BusinessException(CmsErrorCode.TEAM_NOT_FOUND));
-        }
+        return BlogPostScopeSlugResolver.resolveTeamId(idStr, teamService);
     }
 
     /**
@@ -1251,12 +1319,7 @@ public class BlogPostService {
      * @throws BusinessException 組織が見つからない場合（CMS_025）
      */
     private Long resolveOrganizationId(String idStr) {
-        try {
-            return Long.parseLong(idStr);
-        } catch (NumberFormatException e) {
-            return organizationService.findIdBySlug(idStr)
-                    .orElseThrow(() -> new BusinessException(CmsErrorCode.ORG_NOT_FOUND));
-        }
+        return BlogPostScopeSlugResolver.resolveOrganizationId(idStr, organizationService);
     }
 
     /**

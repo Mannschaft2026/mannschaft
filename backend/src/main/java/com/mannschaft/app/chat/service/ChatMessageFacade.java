@@ -69,7 +69,7 @@ public class ChatMessageFacade {
         ChatChannelMutationScope.Snapshot snapshot = channelLifecycleAccess.capture(channel);
         channelAccessGuard.checkChannelPostAccess(channel, senderId, ChatErrorCode.CHANNEL_NOT_FOUND);
         channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND);
-        return channelWriteTransaction.execute(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND,
+        return channelWriteTransaction.executeUnread(snapshot, ChatErrorCode.CHANNEL_NOT_FOUND,
                 () -> messageService.sendMessage(channelId, request, senderId));
     }
 
@@ -82,7 +82,7 @@ public class ChatMessageFacade {
         channelAccessGuard.requireScopeOpenForMessageActor(channel, message, userId);
         channelAccessGuard.requireMessageOwner(channel, message, userId);
         channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.MESSAGE_NOT_FOUND);
-        MessageResponse response = channelWriteTransaction.execute(snapshot, ChatErrorCode.MESSAGE_NOT_FOUND,
+        MessageResponse response = channelWriteTransaction.executeUnread(snapshot, ChatErrorCode.MESSAGE_NOT_FOUND,
                 () -> messageService.editMessage(messageId, request, userId));
         inviteCardPreviewRefresher.refresh(snapshot);
         return response;
@@ -90,7 +90,7 @@ public class ChatMessageFacade {
 
     /**
      * メッセージを削除する（F04.2 §5: 投稿者本人 / チャンネル OWNER・ADMIN /
-     * スコープ ADMIN / SYSTEM_ADMIN。DEPUTY_ADMIN は MANAGE_CHAT 登録後の CMP-261107-2134 で広げる）。
+     * スコープ ADMIN、または MANAGE_CHAT を明示付与された DEPUTY_ADMIN。所属の無い SYSTEM_ADMIN は部外者と同一の 404）。
      */
     public void deleteMessage(Long messageId, Long userId) {
         ChatMessageEntity message = messageService.findMessageOrThrow(messageId);
@@ -99,7 +99,7 @@ public class ChatMessageFacade {
         channelAccessGuard.requireScopeOpenForMessageActor(channel, message, userId);
         boolean moderation = channelAccessGuard.requireMessageDeletable(channel, message, userId);
         channelLifecycleAccess.requireParentPresent(snapshot, ChatErrorCode.MESSAGE_NOT_FOUND);
-        channelWriteTransaction.execute(snapshot, ChatErrorCode.MESSAGE_NOT_FOUND, () -> {
+        channelWriteTransaction.executeUnread(snapshot, ChatErrorCode.MESSAGE_NOT_FOUND, () -> {
             messageService.deleteMessage(messageId, userId);
             return null;
         });

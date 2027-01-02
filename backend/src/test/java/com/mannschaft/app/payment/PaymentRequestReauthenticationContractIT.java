@@ -93,7 +93,7 @@ class PaymentRequestReauthenticationContractIT extends AbstractMySqlIntegrationT
     @Test void 決済フィクスチャはコミット済みでStripe起票へ到達できる() {
         var result = charges.chargePaymentRequest(new MembershipChargeCommand(10000L, payee, "cus_request_contract",
                 fx.user(Actor.ADMIN), fx.teamId, fx.parentOrgId, "fixture-control", null, null, false,
-                null, java.util.Map.of("fixture", "control")));
+                null, java.util.Map.of("fixture", "control")), () -> { });
         org.assertj.core.api.Assertions.assertThat(result.paymentIntentId()).isEqualTo("pi_request_contract");
         verify(stripe).createDestinationPaymentIntent(anyLong(), eq("JPY"), eq("cus_request_contract"),
                 anyLong(), eq("acct_request_contract"), any(), eq("fixture-control"), anyMap());

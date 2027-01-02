@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * F17.1 村機能 — 練習試合・募集タブ 一覧コンポーネント
  *
@@ -39,7 +40,7 @@ const emit = defineEmits<{
   (e: 'select', recruit: VillageMatchRecruitResponse): void
 }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const categoryFilterModel = computed({
   get: () => props.categoryFilter,
@@ -136,7 +137,7 @@ function severityForStatus(
         <span class="font-semibold truncate">{{ r.title }}</span>
         <div class="text-xs text-surface-500 flex items-center gap-3 flex-wrap">
           <span v-if="r.matchDate">
-            <i class="pi pi-calendar mr-1" />{{ r.matchDate }}
+            <i class="pi pi-calendar mr-1" />{{ formatNumericLocalDate(r.matchDate, locale) }}
             <span v-if="r.matchTimeStart"> {{ r.matchTimeStart }}</span>
             <span v-if="r.matchTimeEnd"> - {{ r.matchTimeEnd }}</span>
           </span>

@@ -86,6 +86,9 @@ class InboxControllerTest {
     private InboxTriageService triageService;
 
     @MockitoBean
+    private com.mannschaft.app.inbox.service.InboxSnoozeService snoozeService;
+
+    @MockitoBean
     private InboxLabelService labelService;
 
     @MockitoBean
@@ -164,7 +167,7 @@ class InboxControllerTest {
         @Test
         @DisplayName("正常系: 200・data.{items,page,size,totalEstimated,hasMore} 形で返る")
         void getInbox_200_responseShape() throws Exception {
-            InboxPageResponse page = new InboxPageResponse(List.of(sampleItem()), 0, 20, 1L, false);
+            InboxPageResponse page = new InboxPageResponse(List.of(sampleItem()), 0, 20, 1L, false, false);
             given(aggregationService.getInbox(eq(USER_ID), any(), any(), any(), any(), eq(0), eq(20)))
                     .willReturn(page);
 
@@ -184,7 +187,7 @@ class InboxControllerTest {
         void getInbox_passesQueryParams() throws Exception {
             given(aggregationService.getInbox(any(), any(), any(), any(), any(), org.mockito.ArgumentMatchers.anyInt(),
                     org.mockito.ArgumentMatchers.anyInt()))
-                    .willReturn(new InboxPageResponse(List.of(), 2, 10, 0L, false));
+                    .willReturn(new InboxPageResponse(List.of(), 2, 10, 0L, false, false));
 
             mockMvc.perform(get("/api/v1/inbox")
                             .param("state", "ARCHIVED")
@@ -229,7 +232,7 @@ class InboxControllerTest {
             InboxSummaryResponse summary = new InboxSummaryResponse(
                     Map.of("INBOX", 12L, "SNOOZED", 3L),
                     Map.of("URGENT", 2L, "HIGH", 5L),
-                    Map.of("NOTIFICATION", 4L));
+                    Map.of("NOTIFICATION", 4L), false);
             given(aggregationService.getSummary(USER_ID)).willReturn(summary);
 
             mockMvc.perform(get("/api/v1/inbox/summary"))
@@ -251,7 +254,7 @@ class InboxControllerTest {
         @Test
         @DisplayName("正常系: 未来時刻 → 200・更新後 InboxItem が返る")
         void snooze_200() throws Exception {
-            given(triageService.snooze(eq(USER_ID), eq(InboxSourceType.NOTIFICATION), eq(123L), any()))
+            given(snoozeService.snooze(eq(USER_ID), eq(InboxSourceType.NOTIFICATION), eq(123L), any()))
                     .willReturn(sampleItem());
 
             String body = objectMapper.writeValueAsString(Map.of(
@@ -298,7 +301,7 @@ class InboxControllerTest {
         @Test
         @DisplayName("異常系: サービスが INBOX_SOURCE_NOT_FOUND → 404")
         void snooze_sourceNotFound_404() throws Exception {
-            given(triageService.snooze(eq(USER_ID), any(), any(), any()))
+            given(snoozeService.snooze(eq(USER_ID), any(), any(), any()))
                     .willThrow(new BusinessException(InboxErrorCode.INBOX_SOURCE_NOT_FOUND));
 
             String body = objectMapper.writeValueAsString(Map.of(

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { components } from '~/types/generated'
 import type { ShiftRequestResponse } from '~/types/shift'
 import { preferenceToColor, preferenceToI18nKey } from '~/utils/shiftPreference'
@@ -57,6 +58,7 @@ onMounted(() => {
   void load()
   void loadSwaps()
 })
+const { locale } = useI18n()
 </script>
 
 <template>
@@ -80,7 +82,7 @@ onMounted(() => {
     <div v-else class="flex flex-col gap-3">
       <SectionCard v-for="s in shifts" :key="s.id" :data-testid="`my-shift-request-${s.id}`">
         <div class="flex items-center justify-between">
-          <h3 class="text-sm font-semibold">{{ s.slotDate }}</h3>
+          <h3 class="text-sm font-semibold">{{ formatNumericLocalDate(s.slotDate, locale) }}</h3>
           <span
             :class="preferenceToColor(s.preference)"
             class="rounded border px-2 py-0.5 text-xs font-medium"

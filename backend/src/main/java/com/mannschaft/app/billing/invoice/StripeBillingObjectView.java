@@ -53,7 +53,17 @@ public final class StripeBillingObjectView {
              * 投影を全置換すると、載らなかった明細が恒久的に消える。完全性が確認できないときは
              * false とし、投影側は削除を行わない（更新と追加のみ）。</p>
              */
-            boolean linesComplete) {
+            boolean linesComplete,
+            /** 全明細が届いたか。税参照の展開が完了したかとは独立して扱う。 */
+            boolean lineListComplete) {
+        public InvoiceView(String id, String customerRef, String subscriptionRef, String status,
+                           String billingReason, String currency, long subtotal, long discount, long tax, long total,
+                           Long periodStartEpochSec, Long periodEndEpochSec, String customerName, String customerEmail,
+                           String customerAddressJson, List<InvoiceLineView> lines, boolean linesComplete) {
+            this(id, customerRef, subscriptionRef, status, billingReason, currency, subtotal, discount, tax, total,
+                    periodStartEpochSec, periodEndEpochSec, customerName, customerEmail, customerAddressJson, lines,
+                    linesComplete, linesComplete);
+        }
     }
 
     /** Stripe Invoice の明細行。 */
@@ -72,7 +82,19 @@ public final class StripeBillingObjectView {
             Long periodStartEpochSec,
             Long periodEndEpochSec,
             boolean comparableNumbersPresent,
-            boolean subscriptionItem) {
+            boolean subscriptionItem,
+            String taxRateRef,
+            String productRef) {
+        public InvoiceLineView(String id, String description, BigDecimal quantity, long amount,
+                long discountAmount, long taxAmount, boolean taxInclusive, boolean proration,
+                Integer taxRateBasisPoints, String taxName, String priceRef,
+                Long periodStartEpochSec, Long periodEndEpochSec, boolean comparableNumbersPresent,
+                boolean subscriptionItem) {
+            this(id, description, quantity, amount, discountAmount, taxAmount, taxInclusive, proration,
+                    taxRateBasisPoints, taxName, priceRef, periodStartEpochSec, periodEndEpochSec,
+                    comparableNumbersPresent, subscriptionItem, null, null);
+        }
+
         public InvoiceLineView(String id, String description, BigDecimal quantity, long amount,
                 long discountAmount, long taxAmount, boolean taxInclusive, boolean proration,
                 Integer taxRateBasisPoints, String taxName, String priceRef,

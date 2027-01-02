@@ -273,35 +273,6 @@ public class MemberPaymentService {
     }
 
     /**
-     * 全額返金を実行する。
-     */
-    @Transactional
-    public MemberPaymentResponse refundPayment(Long paymentItemId, Long paymentId, Long refundedBy) {
-        MemberPaymentEntity entity = memberPaymentRepository.findByIdAndPaymentItemId(paymentId, paymentItemId)
-                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
-
-        // STRIPE（オンライン決済）以外は返金不可（CASH/BANK_TRANSFER/MANUAL のオフライン記録は取り消しで運用）。
-        if (entity.getPaymentMethod() != PaymentMethod.STRIPE) {
-            throw new BusinessException(PaymentErrorCode.MANUAL_PAYMENT_NOT_REFUNDABLE);
-        }
-        if (entity.getStatus() == PaymentStatus.REFUNDED || entity.getStatus() == PaymentStatus.CANCELLED) {
-            throw new BusinessException(PaymentErrorCode.ALREADY_REFUNDED);
-        }
-        if (entity.getStatus() == PaymentStatus.PENDING) {
-            throw new BusinessException(PaymentErrorCode.PENDING_PAYMENT_NOT_REFUNDABLE);
-        }
-
-        // Stripe 先、DB 後
-        String refundId = stripePaymentProvider.createRefund(
-                entity.getStripePaymentIntentId(), paymentId, refundedBy);
-
-        entity.markAsRefunded(refundId);
-        MemberPaymentEntity saved = memberPaymentRepository.save(entity);
-        log.info("返金実行: id={}, refundId={}", paymentId, refundId);
-        return enrichUserName(paymentMapper.toMemberPaymentResponse(saved));
-    }
-
-    /**
      * Stripe Checkout セッションを作成する。
      */
     @Transactional

@@ -180,9 +180,13 @@ class StripeHandoverFirstInvoiceGatewayTest {
 
             assertThat(gateway.reconcile(CHARGE, OLD_END, OLD_END.plusSeconds(1)).status())
                     .isEqualTo(Status.RECONCILIATION_REQUIRED);
-            assertThat(gateway.collect(CHARGE, OLD_END, OLD_END.plusSeconds(23 * 3600)).status())
+            assertThat(gateway.collect(CHARGE, OLD_END, Clock.fixed(OLD_END.plusSeconds(23 * 3600), ZoneOffset.UTC), () -> {
+                throw new AssertionError("期限切れでは送信を予約しない");
+            }).status())
                     .isEqualTo(Status.RECONCILIATION_REQUIRED);
-            assertThat(gateway.collect(CHARGE, null, OLD_END.plusSeconds(7 * 86400)).status())
+            assertThat(gateway.collect(CHARGE, null, Clock.fixed(OLD_END.plusSeconds(7 * 86400), ZoneOffset.UTC), () -> {
+                throw new AssertionError("期限切れでは送信を予約しない");
+            }).status())
                     .isEqualTo(Status.EXPIRED);
             stripeSubscriptions.verify(() -> Subscription.create(any(SubscriptionCreateParams.class),
                     any(RequestOptions.class)), never());

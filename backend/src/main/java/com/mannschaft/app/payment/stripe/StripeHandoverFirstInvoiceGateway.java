@@ -25,7 +25,6 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -153,14 +152,6 @@ public class StripeHandoverFirstInvoiceGateway {
             LOG.warn("引継ぎ初回請求のStripe再照合を保留 approvalId={}", command.approvalId());
         }
         return CollectionResult.of(Status.RECONCILIATION_REQUIRED);
-    }
-
-    public CollectionResult collect(ApprovedCharge command, Instant firstSubmittedAt, Instant now) {
-        return collect(command, firstSubmittedAt, Clock.fixed(now, ZoneOffset.UTC));
-    }
-
-    public CollectionResult collect(ApprovedCharge command, Instant firstSubmittedAt, Clock clock) {
-        return collect(command, firstSubmittedAt, clock, () -> null);
     }
 
     /**

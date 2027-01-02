@@ -50,6 +50,7 @@ public class BillingPurgeEventListener {
     private final BillingContractService billingContractService;
     private final BillingPaymentGateway billingPaymentGateway;
     private final BillingPayerHandoverTxService handoverTxService;
+    private final CampaignPreStartCancelService campaignPreStartCancelService;
     /**
      * gdpr ドメインの完了報告サービス（残債1・ArchUnit D-3 是正）。
      * gdpr の Repository/Entity へ直接依存すると凍結 ArchUnit
@@ -76,6 +77,10 @@ public class BillingPurgeEventListener {
     public void onAccountPurged(AccountPurgedEvent event) {
         Long userId = event.getUserId();
         boolean handoverDataPurged = purgeHandoverPersonalData(userId);
+        if (!campaignPreStartCancelService.cancelUserSchedulesForPurge(userId)) {
+            log.warn("退会 billing purge はキャンペーン課金の照合待ち userId={}", userId);
+            return;
+        }
         List<String> paidSubscriptionRefs;
         try {
             // DB 遷移（REQUIRES_NEW の独立 tx）: CANCELLED＋pointer DELETE＋revoke＋evict。
@@ -169,6 +174,8 @@ public class BillingPurgeEventListener {
      */
     public boolean retryPurge(Long userId) {
         boolean dbCancelFailed = !purgeHandoverPersonalData(userId);
+        if (!campaignPreStartCancelService.cancelUserSchedulesForPurge(userId)) return false;
+
         Set<String> subscriptionRefs = new LinkedHashSet<>();
         try {
             subscriptionRefs.addAll(billingContractService.cancelAllUserContractsForPurge(userId));

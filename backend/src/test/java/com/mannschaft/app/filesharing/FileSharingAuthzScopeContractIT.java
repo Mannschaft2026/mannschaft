@@ -423,6 +423,18 @@ class FileSharingAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
         }
 
         @Test
+        @DisplayName("FileLinkController#deleteLink: 親 fileId と linkId の組み合わせ不一致は404秘匿（リンクは残る）")
+        void 親ファイル不一致は404秘匿() throws Exception {
+            setAuth(teamAdminId);
+            mockMvc.perform(delete("/api/v1/files/{fileId}/links/{linkId}", personalFileId, teamLinkId))
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("FILE_SHARING_007"))
+                    .andExpect(jsonPath("$.error.message").value("共有リンクが見つかりません"));
+
+            assertThat(linkRepository.findById(teamLinkId)).isPresent();
+        }
+
+        @Test
         @DisplayName("正常系 FileLinkController#deleteLink: 個人フォルダ所有者本人は204で削除できる")
         void 個人フォルダ所有者は204() throws Exception {
             setAuth(personalOwnerId);

@@ -206,11 +206,11 @@ public class StripeBillingPayloadParser {
         // lines list が存在し、かつ has_more=false のときだけ「全明細を受け取った」と言える。
         // list そのものが無い payload は完全性を主張できないので不完全として扱う（fail-safe）。
         // Basil の line.taxes は税率 ID のみを返す。正規の再取得経路で税率・名称まで揃える。
-        boolean linesComplete = linesNode.isObject() && !linesNode.path("has_more").asBoolean(false)
-                && lines.stream().noneMatch(line -> line.taxAmount() != 0L
+        boolean lineListComplete = linesNode.isObject() && !linesNode.path("has_more").asBoolean(false);
+        boolean linesComplete = lineListComplete && lines.stream().noneMatch(line -> line.taxAmount() != 0L
                         && (line.taxRateBasisPoints() == null || line.taxName() == null));
         Long legacyTax = longOrNull(node, "tax");
-        long tax = legacyTax == null ? sumAmounts(node.path("total_taxes")) : legacyTax;
+        long tax = legacyTax == null ? sumAmounts(taxArray(node, "total_tax_amounts", "total_taxes")) : legacyTax;
         Long subtotalExcludingTax = longOrNull(node, "subtotal_excluding_tax");
         long subtotal = tax != 0L && subtotalExcludingTax != null
                 ? subtotalExcludingTax : node.path("subtotal").asLong(0L);
@@ -233,7 +233,8 @@ public class StripeBillingPayloadParser {
                 text(node, "customer_email"),
                 addressJson,
                 lines,
-                linesComplete);
+                linesComplete,
+                lineListComplete);
     }
 
     private String invoiceSubscriptionRef(JsonNode node) {
@@ -243,28 +244,34 @@ public class StripeBillingPayloadParser {
         if (parent.isMissingNode() || parent.isNull()) {
             return legacy;
         }
-        if (!"subscription_details".equals(text(parent, "type"))) {
+        JsonNode details = parent.path("subscription_details");
+        String parentType = text(parent, "type");
+        if (!details.isObject() || parentType != null && !"subscription_details".equals(parentType)) {
             return null;
         }
-        JsonNode nestedRef = parent.path("subscription_details").path("subscription");
-        String nested = nestedRef.isTextual() && !nestedRef.textValue().isBlank() ? nestedRef.textValue() : null;
+        String nested = reference(details.path("subscription"));
+        if (nested != null && nested.isBlank()) nested = null;
         return legacy == null || legacy.equals(nested) ? nested : null;
     }
 
     private InvoiceLineView toLine(JsonNode l) {
-        JsonNode taxAmounts = l.path("tax_amounts");
-        JsonNode taxes = l.path("taxes");
-        boolean legacyTaxes = taxAmounts.isArray();
-        long taxAmount = sumAmounts(legacyTaxes ? taxAmounts : taxes);
-        boolean inclusive = legacyTaxes ? !taxAmounts.isEmpty()
-                && taxAmounts.get(0).path("inclusive").asBoolean(false)
-                : taxes.isArray() && !taxes.isEmpty() && "inclusive".equals(text(taxes.get(0), "tax_behavior"));
+        JsonNode taxAmounts = taxArray(l, "tax_amounts", "taxes");
+        long taxAmount = sumAmounts(taxAmounts);
+        boolean inclusive = taxAmounts.isArray() && !taxAmounts.isEmpty()
+                && (taxAmounts.get(0).path("inclusive").asBoolean(false)
+                    || "inclusive".equals(text(taxAmounts.get(0), "tax_behavior")));
+
+        JsonNode taxRate = taxAmounts.isArray() && taxAmounts.size() == 1
+                ? taxAmounts.get(0).path("tax_rate") : objectMapper.missingNode();
+        if (taxRate.isMissingNode() && taxAmounts.isArray() && taxAmounts.size() == 1) {
+            taxRate = taxAmounts.get(0).path("tax_rate_details").path("tax_rate");
+        }
 
         Integer basisPoints = null;
         String taxName = null;
         JsonNode taxRates = l.path("tax_rates");
-        if (taxRates.isArray() && !taxRates.isEmpty()) {
-            JsonNode rate = taxRates.get(0);
+        if (taxRates.isArray() && !taxRates.isEmpty() || taxRate.isObject()) {
+            JsonNode rate = taxRates.isArray() && !taxRates.isEmpty() ? taxRates.get(0) : taxRate;
             String percentage = text(rate, "percentage");
             if (percentage != null) {
                 // percentage は「10.00」のような百分率。basis points は 100 倍（10% = 1000bp）。
@@ -299,7 +306,20 @@ public class StripeBillingPayloadParser {
                 longOrNull(l.path("period"), "end"),
                 l.path("amount").isIntegralNumber() && l.path("amount").canConvertToLong()
                         && l.path("quantity").isIntegralNumber() && l.path("quantity").canConvertToLong(),
-                "subscription_item_details".equals(parentType) || "subscription".equals(text(l, "type")));
+                "subscription_item_details".equals(parentType) || "subscription".equals(text(l, "type")),
+                reference(taxRate),
+                l.path("price").isObject() ? reference(l.path("price").path("product"))
+                        : reference(l.path("pricing").path("price_details").path("product")));
+    }
+
+    /** API版が変わっても同じ税を二重加算せず、一方の集計だけを読む。 */
+    private JsonNode taxArray(JsonNode node, String legacy, String current) {
+        JsonNode value = node.path(legacy);
+        return value.isArray() && !value.isEmpty() ? value : node.path(current);
+    }
+
+    private static String reference(JsonNode node) {
+        return node.isObject() ? text(node, "id") : node.isTextual() ? node.asText() : null;
     }
 
     private long sumAmounts(JsonNode arrayNode) {

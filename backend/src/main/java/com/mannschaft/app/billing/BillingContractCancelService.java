@@ -149,10 +149,6 @@ public class BillingContractCancelService {
      * @param actorUserId     操作者
      * @return 撤回後の見え方
      */
-    public CancelView resumeCancel(UUID contractId, Long expectedVersion, Long actorUserId) {
-        return resumeCancel(contractId, expectedVersion, actorUserId, null, () -> {});
-    }
-
     public CancelView resumeCancel(UUID contractId, Long expectedVersion, Long actorUserId, String requestHash,
             Runnable validateBeforeSend) {
         BillingContractEntity contract = loadPaidContract(contractId);

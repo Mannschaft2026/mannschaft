@@ -190,7 +190,7 @@ class PhotoAlbumVisibilityResolverTest {
     }
 
     @Test
-    @DisplayName("ADMIN_ONLY アルバムは管理者ロール所持者のみ見られる")
+    @DisplayName("ADMIN_ONLY アルバムは管理者ロール所持者が見られる")
     void canView_admin_only_visible_to_admin() {
         PhotoAlbumVisibilityProjection p = projection(
                 2L, 100L, null, 99L, AlbumVisibility.ADMIN_ONLY);
@@ -202,6 +202,21 @@ class PhotoAlbumVisibilityResolverTest {
                         Map.of(), Set.of(), Set.of()));
 
         assertThat(resolver.canView(2L, 10L)).isTrue();
+    }
+
+    @Test
+    @DisplayName("ADMIN_ONLY アルバムは副管理者にも見える（F06.2・CMP-261230-0622）")
+    void canView_admin_only_visible_to_deputy_admin() {
+        PhotoAlbumVisibilityProjection p = projection(
+                2L, 100L, null, 99L, AlbumVisibility.ADMIN_ONLY);
+        when(photoAlbumRepository.findVisibilityProjectionsByIdIn(any()))
+                .thenReturn(List.of(p));
+        when(membershipBatchQueryService.snapshotForUser(eq(11L), anySet(), anySet()))
+                .thenReturn(new UserScopeRoleSnapshot(false,
+                        Map.of(new ScopeKey("TEAM", 100L), "DEPUTY_ADMIN"),
+                        Map.of(), Set.of(), Set.of()));
+
+        assertThat(resolver.canView(2L, 11L)).isTrue();
     }
 
     @Test

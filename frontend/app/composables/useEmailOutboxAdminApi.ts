@@ -7,7 +7,7 @@
  * 提供メソッド:
  *  - {@code fetchList(params)} — 一覧取得（フィルタ・ページネーション）
  *  - {@code fetchMetrics()} — メトリクス取得
- *  - {@code fetchDetail(id)} — 詳細取得（PII 復号済み）
+ *  - {@code fetchDetail(id)} — 詳細取得（本文は返らず、宛先はマスク済み）
  *  - {@code retryDeadLetter(id)} — DEAD_LETTER → PENDING（204）
  *  - {@code cancelPending(id)} — PENDING → CANCELLED（204）
  */
@@ -32,6 +32,7 @@ export interface EmailOutboxSummary {
   sourceDomain: string
   sourceEventId: string | null
   locale: string
+  payloadState: EmailOutboxPayloadState
   retryCount: number
   createdAt: string
   nextAttemptAt: string | null
@@ -39,11 +40,12 @@ export interface EmailOutboxSummary {
   lastError: string | null
 }
 
+/** 本文（テンプレート変数）を保持中か、消去済みか。本文そのものは API から返らない。 */
+export type EmailOutboxPayloadState = 'PRESENT' | 'PURGED'
+
 export interface EmailOutboxDetail extends EmailOutboxSummary {
-  toAddress: string
-  payloadVars: Record<string, string>
+  maskedToAddress: string | null
   sesMessageId: string | null
-  bodyPurgedAt: string | null
 }
 
 export interface EmailOutboxMetrics {
@@ -61,6 +63,8 @@ export interface EmailOutboxListParams {
   sourceDomain?: string
   fromDate?: string
   toDate?: string
+  /** 宛先の完全一致（大文字小文字を区別） */
+  toAddress?: string
   page?: number
   size?: number
 }
@@ -71,6 +75,12 @@ export interface EmailOutboxListParams {
 export type { PageMeta, PagedResponse } from '~/types/api'
 
 export type EmailOutboxListResponse = { data: SpringPage<EmailOutboxSummary> }
+
+/** 本文が消去済みのため再送できない（409）ことを表すエラーかを判定する。 */
+export function isPayloadPurgedError(err: unknown): boolean {
+  const code = (err as { data?: { error?: { code?: string } } })?.data?.error?.code
+  return code === 'EMAIL_OUTBOX_PAYLOAD_PURGED'
+}
 
 export function useEmailOutboxAdminApi() {
   const api = useApi()
@@ -88,6 +98,7 @@ export function useEmailOutboxAdminApi() {
     if (params.sourceDomain) query.set('sourceDomain', params.sourceDomain)
     if (params.fromDate) query.set('fromDate', params.fromDate)
     if (params.toDate) query.set('toDate', params.toDate)
+    if (params.toAddress) query.set('toAddress', params.toAddress)
     if (params.page !== undefined) query.set('page', String(params.page))
     if (params.size !== undefined) query.set('size', String(params.size))
     const qs = query.toString()
@@ -104,7 +115,7 @@ export function useEmailOutboxAdminApi() {
   }
 
   /**
-   * 指定 ID のメール送信キュー詳細を取得する（PII 復号済み）。
+   * 指定 ID のメール送信キュー詳細を取得する（本文は返らず、宛先はマスク済み）。
    *
    * @param id - 対象レコードの UUID
    */

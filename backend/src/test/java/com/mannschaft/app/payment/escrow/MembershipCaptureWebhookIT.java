@@ -149,8 +149,9 @@ class MembershipCaptureWebhookIT extends AbstractMySqlIntegrationTest {
                 {"itemId":%d,"payerId":%d,"beneficiaryId":%d,"customerId":"%s",
                  "fee":{"chargeAmount":1025},"charge":{"stripeAccountId":"acct_%s"}}
                 """.formatted(itemId, PAYER, BENEFICIARY, customerId, nonce);
-        attempts.reserve(new MembershipApprovalAttemptStore.Attempt(attemptId, UUID.randomUUID(), "SUBSCRIBE",
-                itemId, BENEFICIARY, PAYER, "a".repeat(64), snapshot, "RESERVED", null, null));
+        attempts.prepare(new MembershipApprovalAttemptStore.Attempt(attemptId, UUID.randomUUID(), "SUBSCRIBE",
+                itemId, BENEFICIARY, PAYER, "a".repeat(64), snapshot, "PREPARED", null, null));
+        assertThat(attempts.advance(attemptId, "PREPARED", "RESERVED", null, null)).isTrue();
         assertThat(attempts.advance(attemptId, "RESERVED", "CONSUMING", null, null)).isTrue();
         assertThat(attempts.advance(attemptId, "CONSUMING", "AUTHORIZED", null, null)).isTrue();
         assertThat(attempts.advance(attemptId, "AUTHORIZED", "STARTED", null, null)).isTrue();

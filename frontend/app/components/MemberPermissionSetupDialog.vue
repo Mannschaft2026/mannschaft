@@ -177,6 +177,7 @@ onMounted(checkInitialSetup)
         </div>
         <ToggleSwitch
           v-model="permission.enabled"
+          class="shrink-0"
           :disabled="saving"
           :aria-label="t(`memberPermissions.permissions.${permission.name}`)"
         />

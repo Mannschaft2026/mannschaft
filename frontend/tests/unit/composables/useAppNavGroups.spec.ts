@@ -395,11 +395,11 @@ describe('useAppNavGroups', () => {
   })
 
   describe('Phase2 AC-21: 受信箱バッジ — inboxStore.inboxCount が inbox 項目の badgeCount に結線される', () => {
-    it('inboxStore.summaryByState.INBOX 件数が inbox 項目の badgeCount に反映される', () => {
+    it('未読数（summaryByState.UNREAD）が inbox 項目の badgeCount に反映される', () => {
       const navSettingsStore = useNavSettingsStore()
       navSettingsStore.features = [makeFeature({ key: 'inbox', path: '/inbox' })]
       const inboxStore = useInboxStore()
-      inboxStore.summaryByState = { INBOX: 7 }
+      inboxStore.summaryByState = { UNREAD: 7, READ: 3 }
 
       const { groups } = useAppNavGroups()
       const groupedItems = groups.value.flatMap((g) => g.items)

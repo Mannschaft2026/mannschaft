@@ -92,8 +92,9 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *   <li>チャンネル ID 指定系: 越境・不在とも 404 CHAT_001。存在を知り得る利用者
  *       （公開チャンネルのスコープ所属者・スコープ管理者・チャンネルメンバー）の権限不足は 403。</li>
  *   <li>メッセージ ID 指定系: 越境・不在とも 404 CHAT_002（子リソースの不在コード）。</li>
- *   <li>メッセージ削除: 投稿者本人 / チャンネル OWNER・ADMIN / スコープ ADMIN / SYSTEM_ADMIN は許可、
- *       チャンネルの一般メンバーは 403 CHAT_007。</li>
+ *   <li>メッセージ削除: 投稿者本人 / チャンネル OWNER・ADMIN / スコープ ADMIN は許可、
+ *       チャンネルの一般メンバーは 403 CHAT_007。所属の無い SYSTEM_ADMIN は部外者と同一の 404 CHAT_002
+ *       （CMP-261229-2358、docs/security/03 §3.6）。</li>
  * </ul>
  */
 @AutoConfigureMockMvc(addFilters = false)
@@ -724,6 +725,241 @@ class ChatExistenceConcealmentContractIT extends AbstractMySqlIntegrationTest {
                 () -> assertThat(admin).as("SYSTEM_ADMIN の実在IDと不在ID").isEqualTo(adminMissing),
                 () -> assertThat(admin.path("status").asInt()).as("status").isEqualTo(404),
                 () -> assertThat(admin.path("code").asText()).as("error.code").isEqualTo("CHAT_001"));
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // CMP-261229-2358: 所属の無い SYSTEM_ADMIN のチャンネル管理・他人のメッセージ削除も部外者と同一
+    // （docs/security/03 §3.6。拒否は書き込み tx より前なので、DB も監査ログも一切動かない）
+    // ═════════════════════════════════════════════════════════════════════
+
+    private enum SysAdminAdminOperation { UPDATE, DELETE, ARCHIVE, UNARCHIVE, CONVERT_TO_GROUP, INQUIRY }
+
+    private enum HiddenMessage { TEAM_PUBLIC, DM }
+
+    /** 部長（未参加のチーム ADMIN）・チャンネル OWNER・一般所属者の既存の応答（AC-6・AC-7 の回帰）。 */
+    private enum AdminOpRegression {
+        TEAM_ADMIN_UPDATE_PRIVATE(200, null),
+        TEAM_ADMIN_ARCHIVE_PRIVATE(200, null),
+        TEAM_ADMIN_UNARCHIVE_PRIVATE(200, null),
+        TEAM_ADMIN_INQUIRY_PRIVATE(200, null),
+        DM_OWNER_UPDATE(200, null),
+        TEAM_MEMBER_UPDATE_PUBLIC(403, "COMMON_002"),
+        TEAM_MEMBER_INQUIRY_PUBLIC(403, "COMMON_002"),
+        DM_NON_OWNER_UPDATE(403, "CHAT_005");
+
+        private final int status;
+        private final String code;
+
+        AdminOpRegression(int status, String code) {
+            this.status = status;
+            this.code = code;
+        }
+    }
+
+    static Stream<Arguments> sysAdminAdminCases() {
+        return Stream.of(SysAdminAdminOperation.values())
+                .flatMap(op -> Stream.of(HiddenChannel.values())
+                        // グループ変換は DM だけの操作
+                        .filter(c -> op != SysAdminAdminOperation.CONVERT_TO_GROUP || c == HiddenChannel.DM)
+                        .map(c -> Arguments.of(op, c)));
+    }
+
+    @ParameterizedTest(name = "{0} × {1}")
+    @MethodSource("sysAdminAdminCases")
+    @DisplayName("CMP-261229-2358 AC-1・AC-2・AC-5: 所属なし SYSTEM_ADMIN のチャンネル管理は部外者・不在IDと完全一致"
+            + "（404 CHAT_001）で、チャンネル行は不変")
+    void システム管理者のチャンネル管理は部外者と同一(SysAdminAdminOperation operation, HiddenChannel hidden)
+            throws Exception {
+        Long channelId = hiddenChannelId(hidden);
+        if (operation == SysAdminAdminOperation.UNARCHIVE) {
+            archiveChannelRow(channelId); // 解除が成功しうる状態にしておく（成功すれば行の変化で検出する）
+        }
+        String before = adminOpChannelState(channelId);
+
+        setAuthentication(systemAdminId);
+        JsonNode admin = summarize(mockMvc.perform(sysAdminAdminRequest(operation, channelId))
+                .andReturn().getResponse());
+        String afterAdmin = adminOpChannelState(channelId);
+        setAuthentication(systemAdminId);
+        JsonNode adminMissing = summarize(mockMvc.perform(sysAdminAdminRequest(operation, MISSING_ID))
+                .andReturn().getResponse());
+        JsonNode outsider = assertSameAsMissing(id -> sysAdminAdminRequest(operation, id), channelId);
+
+        assertAll(
+                () -> assertThat(admin).as("SYSTEM_ADMIN と部外者").isEqualTo(outsider),
+                () -> assertThat(admin).as("SYSTEM_ADMIN の実在IDと不在ID").isEqualTo(adminMissing),
+                () -> assertThat(admin.path("status").asInt()).as("status").isEqualTo(404),
+                () -> assertThat(admin.path("code").asText()).as("error.code").isEqualTo("CHAT_001"),
+                () -> assertThat(afterAdmin)
+                        .as("name|is_archived|deleted_at|channel_type|is_inquiry_channel は不変")
+                        .isEqualTo(before));
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(HiddenMessage.class)
+    @DisplayName("CMP-261229-2358 AC-3・AC-5: 所属なし SYSTEM_ADMIN の他人のメッセージ削除は部外者・不在IDと完全一致"
+            + "（404 CHAT_002）で、削除されず監査ログも出ない")
+    void システム管理者の他人のメッセージ削除は部外者と同一(HiddenMessage hidden) throws Exception {
+        Long messageId = hidden == HiddenMessage.DM ? dmMessageId : memberMessageId;
+        LongFunction<MockHttpServletRequestBuilder> request = id -> delete("/api/v1/chat/messages/{id}", id);
+
+        JsonNode admin;
+        JsonNode adminMissing;
+        Object deletedAtAfterAdmin;
+        List<String> auditLogs;
+        try (ModerationAuditLog audit = ModerationAuditLog.attach()) {
+            setAuthentication(systemAdminId);
+            admin = summarize(mockMvc.perform(request.apply(messageId)).andReturn().getResponse());
+            deletedAtAfterAdmin = messageDeletedAt(messageId);
+            setAuthentication(systemAdminId);
+            adminMissing = summarize(mockMvc.perform(request.apply(MISSING_ID)).andReturn().getResponse());
+            auditLogs = audit.messages();
+        }
+        JsonNode outsider = assertSameAsMissing(request, messageId);
+
+        assertAll(
+                () -> assertThat(admin).as("SYSTEM_ADMIN と部外者").isEqualTo(outsider),
+                () -> assertThat(admin).as("SYSTEM_ADMIN の実在IDと不在ID").isEqualTo(adminMissing),
+                () -> assertThat(admin.path("status").asInt()).as("status").isEqualTo(404),
+                () -> assertThat(admin.path("code").asText()).as("error.code").isEqualTo("CHAT_002"),
+                () -> assertThat(deletedAtAfterAdmin).as("chat_messages.deleted_at は NULL のまま").isNull(),
+                () -> assertThat(auditLogs).as("CHAT_MESSAGE_DELETED_BY_ADMIN ログは出ない").isEmpty());
+    }
+
+    @ParameterizedTest(name = "{0}")
+    @EnumSource(AdminOpRegression.class)
+    @DisplayName("CMP-261229-2358 AC-6・AC-7: 部長・DM の OWNER・一般所属者の管理操作の応答は従来どおり")
+    void チャンネル管理の既存の応答は不変(AdminOpRegression scenario) throws Exception {
+        Long actor = switch (scenario) {
+            case TEAM_ADMIN_UPDATE_PRIVATE, TEAM_ADMIN_ARCHIVE_PRIVATE, TEAM_ADMIN_UNARCHIVE_PRIVATE,
+                    TEAM_ADMIN_INQUIRY_PRIVATE -> teamAdminId;
+            case DM_OWNER_UPDATE -> ownerId;
+            case TEAM_MEMBER_UPDATE_PUBLIC, TEAM_MEMBER_INQUIRY_PUBLIC -> plainMemberId;
+            case DM_NON_OWNER_UPDATE -> dmPartnerId;
+        };
+        SysAdminAdminOperation operation = switch (scenario) {
+            case TEAM_ADMIN_ARCHIVE_PRIVATE -> SysAdminAdminOperation.ARCHIVE;
+            case TEAM_ADMIN_UNARCHIVE_PRIVATE -> SysAdminAdminOperation.UNARCHIVE;
+            case TEAM_ADMIN_INQUIRY_PRIVATE, TEAM_MEMBER_INQUIRY_PUBLIC -> SysAdminAdminOperation.INQUIRY;
+            default -> SysAdminAdminOperation.UPDATE;
+        };
+        Long channelId = switch (scenario) {
+            case DM_OWNER_UPDATE, DM_NON_OWNER_UPDATE -> dmChannelId;
+            case TEAM_MEMBER_UPDATE_PUBLIC, TEAM_MEMBER_INQUIRY_PUBLIC -> teamPublicChannelId;
+            default -> teamPrivateChannelId;
+        };
+        if (operation == SysAdminAdminOperation.UNARCHIVE) {
+            archiveChannelRow(channelId);
+        }
+
+        setAuthentication(actor);
+        JsonNode response = summarize(mockMvc.perform(sysAdminAdminRequest(operation, channelId))
+                .andReturn().getResponse());
+
+        assertAll(
+                () -> assertThat(response.path("status").asInt()).as("status: %s", response).isEqualTo(scenario.status),
+                () -> assertThat(response.path("code").isNull() ? null : response.path("code").asText())
+                        .as("error.code").isEqualTo(scenario.code));
+    }
+
+    @Test
+    @DisplayName("CMP-261229-2358 AC-6: 部長（未参加のチーム ADMIN）は非公開チャンネルの他人の投稿を削除でき（204）、監査ログが出る")
+    void 部長は非公開チャンネルの他人の投稿を削除できる() throws Exception {
+        Long messageId = saveMessage(teamPrivateChannelId, ownerId, "非公開チャンネルの投稿");
+        em.flush();
+        em.clear();
+        int status;
+        List<String> auditLogs;
+        try (ModerationAuditLog audit = ModerationAuditLog.attach()) {
+            setAuthentication(teamAdminId);
+            status = mockMvc.perform(delete("/api/v1/chat/messages/{id}", messageId)).andReturn().getResponse().getStatus();
+            auditLogs = audit.messages();
+        }
+        Object deletedAt = messageDeletedAt(messageId);
+        assertAll(
+                () -> assertThat(status).as("status").isEqualTo(204),
+                () -> assertThat(deletedAt).as("deleted_at").isNotNull(),
+                // ログ採取の仕組みが働いていること（SYSTEM_ADMIN 側の「0 件」を偽 green にしない）
+                () -> assertThat(auditLogs).as("CHAT_MESSAGE_DELETED_BY_ADMIN ログ").hasSize(1));
+    }
+
+    private Long hiddenChannelId(HiddenChannel hidden) {
+        return switch (hidden) {
+            case DM -> dmChannelId;
+            case TEAM_PRIVATE -> teamPrivateChannelId;
+            case TEAM_PUBLIC -> teamPublicChannelId;
+        };
+    }
+
+    private MockHttpServletRequestBuilder sysAdminAdminRequest(SysAdminAdminOperation operation, long id) {
+        return switch (operation) {
+            case UPDATE -> patch("/api/v1/chat/channels/{id}", id)
+                    .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("name", "乗っ取り")));
+            case DELETE -> delete("/api/v1/chat/channels/{id}", id);
+            case ARCHIVE -> post("/api/v1/chat/channels/{id}/archive", id);
+            case UNARCHIVE -> delete("/api/v1/chat/channels/{id}/archive", id);
+            case CONVERT_TO_GROUP -> post("/api/v1/chat/channels/{id}/convert-to-group", id);
+            case INQUIRY -> patch("/api/v1/chat/channels/{id}/inquiry", id)
+                    .contentType(MediaType.APPLICATION_JSON).content(json(Map.of("is_inquiry_channel", true)));
+        };
+    }
+
+    private void archiveChannelRow(Long channelId) {
+        em.flush();
+        em.createNativeQuery("UPDATE chat_channels SET is_archived = 1 WHERE id = :id")
+                .setParameter("id", channelId).executeUpdate();
+        em.clear();
+    }
+
+    /** name|is_archived|deleted_at|channel_type|is_inquiry_channel（管理操作で動きうる列）。 */
+    private String adminOpChannelState(Long channelId) {
+        em.flush();
+        em.clear();
+        return em.createNativeQuery("SELECT CAST(CONCAT_WS('|', IFNULL(name, '-'), is_archived + 0, "
+                        + "IFNULL(deleted_at, '-'), channel_type, is_inquiry_channel + 0) AS CHAR) "
+                        + "FROM chat_channels WHERE id = :id")
+                .setParameter("id", channelId).getSingleResult().toString();
+    }
+
+    private Object messageDeletedAt(Long messageId) {
+        em.flush();
+        em.clear();
+        return em.createNativeQuery("SELECT deleted_at FROM chat_messages WHERE id = :id")
+                .setParameter("id", messageId).getSingleResult();
+    }
+
+    /** {@code ChatMessageFacade} の CHAT_MESSAGE_DELETED_BY_ADMIN 監査ログを採取する。 */
+    private static final class ModerationAuditLog implements AutoCloseable {
+        private final ch.qos.logback.classic.Logger logger;
+        private final ch.qos.logback.classic.Level originalLevel;
+        private final ch.qos.logback.core.read.ListAppender<ch.qos.logback.classic.spi.ILoggingEvent> appender =
+                new ch.qos.logback.core.read.ListAppender<>();
+
+        private ModerationAuditLog() {
+            logger = (ch.qos.logback.classic.Logger) org.slf4j.LoggerFactory.getLogger(
+                    com.mannschaft.app.chat.service.ChatMessageFacade.class);
+            originalLevel = logger.getLevel();
+            logger.setLevel(ch.qos.logback.classic.Level.INFO);
+            appender.start();
+            logger.addAppender(appender);
+        }
+
+        static ModerationAuditLog attach() {
+            return new ModerationAuditLog();
+        }
+
+        List<String> messages() {
+            return appender.list.stream().map(ch.qos.logback.classic.spi.ILoggingEvent::getFormattedMessage)
+                    .filter(message -> message.startsWith("CHAT_MESSAGE_DELETED_BY_ADMIN"))
+                    .toList();
+        }
+
+        @Override
+        public void close() {
+            logger.detachAppender(appender);
+            appender.stop();
+            logger.setLevel(originalLevel);
+        }
     }
 
     private void assertEventChatSameAsOutsider(EventChatScope scope) throws Exception {

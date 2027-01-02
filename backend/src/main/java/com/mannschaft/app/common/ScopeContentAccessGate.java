@@ -2,6 +2,7 @@ package com.mannschaft.app.common;
 
 import com.mannschaft.app.auth.service.ParentalConsentService;
 import com.mannschaft.app.family.service.CareLinkService;
+import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -69,6 +70,7 @@ public class ScopeContentAccessGate {
     private final AccessControlService accessControlService;
     private final MembersOnlyTeamQuery membersOnlyTeamQuery;
     private final TeamRecipientAccessQuery teamRecipientAccessQuery;
+    private final MembershipScopeQueryService membershipScopeQueryService;
 
     private final OrganizationMembershipService organizationMembershipService;
     private final ParentalConsentService parentalConsentService;
@@ -77,25 +79,37 @@ public class ScopeContentAccessGate {
     @Autowired
     public ScopeContentAccessGate(AccessControlService accessControlService, MembersOnlyTeamQuery membersOnlyTeamQuery,
                                   TeamRecipientAccessQuery teamRecipientAccessQuery,
+                                  MembershipScopeQueryService membershipScopeQueryService,
                                   OrganizationMembershipService organizationMembershipService,
                                   ParentalConsentService parentalConsentService, CareLinkService careLinkService) {
         this.accessControlService = accessControlService;
         this.membersOnlyTeamQuery = membersOnlyTeamQuery;
         this.teamRecipientAccessQuery = teamRecipientAccessQuery;
+        this.membershipScopeQueryService = membershipScopeQueryService;
         this.organizationMembershipService = organizationMembershipService;
         this.parentalConsentService = parentalConsentService;
         this.careLinkService = careLinkService;
     }
 
-    /** 決済の受益者・後見判定を使わない単体テスト用。 */
     public ScopeContentAccessGate(AccessControlService accessControlService, MembersOnlyTeamQuery membersOnlyTeamQuery,
-                                  TeamRecipientAccessQuery teamRecipientAccessQuery) {
-        this(accessControlService, membersOnlyTeamQuery, teamRecipientAccessQuery, null, null, null);
+                                  TeamRecipientAccessQuery teamRecipientAccessQuery,
+                                  MembershipScopeQueryService membershipScopeQueryService) {
+        this(accessControlService, membersOnlyTeamQuery, teamRecipientAccessQuery, membershipScopeQueryService,
+                null, null, null);
     }
 
-    /** 宛先の一括判定（{@link #filterAccessibleUserIdsInTeam}）を使わない構成（単体テスト等）用。 */
+    /** 決済の受益者・後見判定だけを使う構成（単体テスト等）用。 */
+    public ScopeContentAccessGate(AccessControlService accessControlService, MembersOnlyTeamQuery membersOnlyTeamQuery,
+                                  TeamRecipientAccessQuery teamRecipientAccessQuery,
+                                  OrganizationMembershipService organizationMembershipService,
+                                  ParentalConsentService parentalConsentService, CareLinkService careLinkService) {
+        this(accessControlService, membersOnlyTeamQuery, teamRecipientAccessQuery, null,
+                organizationMembershipService, parentalConsentService, careLinkService);
+    }
+
+    /** 宛先・所属の一括判定（{@link #filterAccessibleUserIdsInTeam}・{@link #findContentScopesWithoutExemption}）を使わない構成（単体テスト等）用。 */
     public ScopeContentAccessGate(AccessControlService accessControlService, MembersOnlyTeamQuery membersOnlyTeamQuery) {
-        this(accessControlService, membersOnlyTeamQuery, null);
+        this(accessControlService, membersOnlyTeamQuery, null, null);
     }
 
     /**
@@ -216,6 +230,38 @@ public class ScopeContentAccessGate {
         // 非公開チーム: AccessControlService#isRegularMemberOrAbove と同じ規則を、読んだ在籍の種別に当てはめる。
         boolean regular = kinds.contains("MEMBER") || accessControlService.isAdminOrAbove(userId, scopeId, scopeType);
         return new ContentEnrollment(regular, supporter);
+    }
+
+    /**
+     * {@link #findContentScopesWithoutExemption} の結果。
+     *
+     * @param regular   正式メンバー以上の所（{@link #isScopeRegularMemberOrAbove} が真）
+     * @param supporter 正式メンバー以上ではないが中身を見られる所（{@link #canAccessScopeContentWithoutExemption} だけが真）
+     */
+    public record ContentScopes(Set<Long> regular, Set<Long> supporter) {
+    }
+
+    /**
+     * 利用者が在籍するスコープを、立場ごとに分けて一括で返す（CMP-261230-1946。マイページの集約の検索条件用）。
+     *
+     * <p>区分 (b)（SYSTEM_ADMIN の免除なし）。各スコープの判定は {@link #isScopeRegularMemberOrAbove} と
+     * {@link #canAccessScopeContentWithoutExemption} に一致する。照会は、在籍の 1 本と、MEMBER 種別でない在籍があるときだけ
+     * 管理者ロール・利用者の状態・非公開チームの一定本数で、所属数に比例しない。</p>
+     */
+    public ContentScopes findContentScopesWithoutExemption(Long userId, String scopeType) {
+        Set<Long> regular = new LinkedHashSet<>();
+        Set<Long> supporter = new LinkedHashSet<>();
+        membershipScopeQueryService.findCurrentRoleKindsByScope(userId, ScopeType.valueOf(scopeType)).forEach(
+                (scopeId, kinds) -> (kinds.contains("MEMBER") ? regular : supporter).add(scopeId));
+        if (!supporter.isEmpty() && accessControlService.isActiveUser(userId)) {
+            Set<Long> managed = accessControlService.findAdminOrAboveScopeIds(userId, scopeType);
+            supporter.stream().filter(managed::contains).forEach(regular::add);
+            supporter.removeAll(managed);
+        }
+        if (!supporter.isEmpty() && TEAM.equals(scopeType)) {
+            supporter.removeAll(membersOnlyTeamQuery.findMembersOnlyTeamIds(supporter));
+        }
+        return new ContentScopes(regular, supporter);
     }
 
     /**
@@ -826,6 +872,19 @@ public class ScopeContentAccessGate {
             return Set.of();
         }
         return teamRecipientAccessQuery.findActiveMemberKindMembers(teamId, userIds);
+    }
+
+    /**
+     * {@link #filterActiveMemberKindMembers} の組織版（CMP-261217-1436。募集管理の門の在籍確認をチームと同じ基準に揃える）。
+     * 在籍条件は同じ（在籍中・在籍のアーカイブなし・SUPPORTER 行なし・未削除かつ ACTIVE）。
+     * {@link TeamRecipientAccessQuery#findActiveMemberKindOrganizationMembers} へ 1 回で委譲する。
+     * 組織 ID が null・利用者が空なら照会せずに空集合。トランザクションを開かない。
+     */
+    public Set<Long> filterActiveMemberKindOrganizationMembers(Long organizationId, Collection<Long> userIds) {
+        if (organizationId == null || userIds == null || userIds.isEmpty()) {
+            return Set.of();
+        }
+        return teamRecipientAccessQuery.findActiveMemberKindOrganizationMembers(organizationId, userIds);
     }
 
     /**

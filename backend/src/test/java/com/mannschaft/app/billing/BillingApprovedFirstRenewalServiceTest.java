@@ -1,6 +1,8 @@
 package com.mannschaft.app.billing;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.billing.api.BillingCheckoutRecoveryRenewal;
+import com.mannschaft.app.billing.api.CampaignCheckoutService;
 import com.mannschaft.app.billing.api.BillingCustomerJpaRepository;
 import com.mannschaft.app.billing.invoice.BillingInvoiceOwner;
 import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService;
@@ -27,6 +29,7 @@ import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.transaction.support.TransactionTemplate;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -58,6 +61,9 @@ class BillingApprovedFirstRenewalServiceTest {
     @Mock private ApplicationEventPublisher events;
     @Mock private BillingCustomerJpaRepository billingCustomers;
     @Mock private BillingContractPriceReconcileRequestRecorder priceReconcileRequests;
+    @Mock private BillingCheckoutRecoveryRenewal checkoutRecoveryRenewal;
+    @Mock private CampaignCheckoutService campaignCheckout;
+    @Mock private TransactionTemplate transactions;
     private StripeBillingPayloadParser parser;
     private BillingSubscriptionWebhookService service;
 
@@ -70,7 +76,8 @@ class BillingApprovedFirstRenewalServiceTest {
     private BillingSubscriptionWebhookService serviceWithClock(Clock serviceClock) {
         return new BillingSubscriptionWebhookService(stripe, idempotency, contracts, contractRows,
                 projection, new BillingWebhookEventGate(idempotency, parser), parser, handover, recovery,
-                planChanges, serviceClock, events, billingCustomers, priceReconcileRequests, org.mockito.Mockito.mock(com.mannschaft.app.billing.api.BillingCheckoutRecoveryRenewal.class));
+                planChanges, serviceClock, events, billingCustomers, priceReconcileRequests,
+                checkoutRecoveryRenewal, campaignCheckout, transactions);
     }
 
     private BillingSubscriptionWebhookEventInfo event(String id) {
