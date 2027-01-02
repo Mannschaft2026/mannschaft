@@ -1,9 +1,10 @@
 <script setup lang="ts">
-import type {
-  EmailOutboxSummary,
-  EmailOutboxMetrics,
-  EmailOutboxStatus,
-  PageMeta,
+import {
+  isPayloadPurgedError,
+  type EmailOutboxSummary,
+  type EmailOutboxMetrics,
+  type EmailOutboxStatus,
+  type PageMeta,
 } from '~/composables/useEmailOutboxAdminApi'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
@@ -13,6 +14,7 @@ const { fetchList, fetchMetrics, retryDeadLetter, cancelPending } = useEmailOutb
 const { error: showError, success: showSuccess } = useNotification()
 const { formatDateTime } = useDatetime()
 const router = useRouter()
+const confirmCancel = useEmailOutboxCancelConfirm()
 
 // ===== フィルタ状態 =====
 
@@ -21,6 +23,7 @@ interface FilterState {
   sourceDomain: string
   fromDate: string
   toDate: string
+  toAddress: string
 }
 
 const filters = ref<FilterState>({
@@ -28,6 +31,7 @@ const filters = ref<FilterState>({
   sourceDomain: '',
   fromDate: '',
   toDate: '',
+  toAddress: '',
 })
 
 const statusOptions = computed(() => [
@@ -69,6 +73,7 @@ async function load() {
       sourceDomain: filters.value.sourceDomain || undefined,
       fromDate: filters.value.fromDate || undefined,
       toDate: filters.value.toDate || undefined,
+      toAddress: filters.value.toAddress.trim() || undefined,
       page: currentPage.value,
       size: pageSize.value,
     })
@@ -117,6 +122,7 @@ function clearFilters() {
     sourceDomain: '',
     fromDate: '',
     toDate: '',
+    toAddress: '',
   }
   currentPage.value = 0
   void load()
@@ -148,7 +154,9 @@ async function onRetry(item: EmailOutboxSummary) {
     void load()
   } catch (err: unknown) {
     const status = (err as { statusCode?: number })?.statusCode
-    if (status === 409) {
+    if (isPayloadPurgedError(err)) {
+      showError(t('email_outbox.retry_purged'))
+    } else if (status === 409) {
       showError(t('email_outbox.retry_conflict'))
     } else {
       showError(t('email_outbox.load_failed'))
@@ -158,7 +166,11 @@ async function onRetry(item: EmailOutboxSummary) {
   }
 }
 
-async function onCancel(item: EmailOutboxSummary) {
+function onCancel(item: EmailOutboxSummary) {
+  confirmCancel(() => cancelItem(item))
+}
+
+async function cancelItem(item: EmailOutboxSummary) {
   actionLoading.value = item.id
   try {
     await cancelPending(item.id)
@@ -285,6 +297,20 @@ onMounted(() => {
           <label class="text-sm font-medium">{{ t('email_outbox.filter.to_date') }}</label>
           <InputText v-model="filters.toDate" type="date" class="w-40" />
         </div>
+        <!-- 宛先（完全一致） -->
+        <div class="flex flex-col gap-1">
+          <label for="email-outbox-to-address" class="text-sm font-medium">{{
+            t('email_outbox.filter.to_address')
+          }}</label>
+          <InputText
+            id="email-outbox-to-address"
+            v-model="filters.toAddress"
+            type="email"
+            autocomplete="off"
+            class="w-72"
+            @keyup.enter="applyFilters"
+          />
+        </div>
         <!-- ボタン -->
         <div class="flex gap-2">
           <Button
@@ -366,7 +392,7 @@ onMounted(() => {
                 <td class="px-4 py-3" @click.stop>
                   <div class="flex gap-2">
                     <Button
-                      v-if="item.status === 'DEAD_LETTER'"
+                      v-if="item.status === 'DEAD_LETTER' && item.payloadState !== 'PURGED'"
                       :label="t('email_outbox.action.retry')"
                       icon="pi pi-refresh"
                       size="small"
@@ -383,6 +409,12 @@ onMounted(() => {
                       :loading="actionLoading === item.id"
                       @click="onCancel(item)"
                     />
+                    <span
+                      v-if="item.status === 'DEAD_LETTER' && item.payloadState === 'PURGED'"
+                      class="max-w-xs text-xs text-surface-500"
+                    >
+                      {{ t('email_outbox.retry_unavailable_purged') }}
+                    </span>
                   </div>
                 </td>
               </tr>

@@ -6,6 +6,7 @@ const route = useRoute()
 const orgSlug = String(route.params.slug)
 const advertiserApi = useAdvertiserApi()
 const { t } = useI18n()
+const { formatDate } = useDatetime()
 const { success, error: showError } = useNotification()
 
 const requests = ref<CreditLimitRequestResponse[]>([])
@@ -81,7 +82,7 @@ onMounted(load)
       </Column>
       <Column field="reviewNote" :header="t('advertising.teams_page.credit_limit_requests.column_review_note')" />
       <Column field="createdAt" :header="t('advertising.teams_page.credit_limit_requests.column_created_at')">
-        <template #body="{ data }">{{ data.createdAt?.substring(0, 10) }}</template>
+        <template #body="{ data }">{{ formatDate(data.createdAt) }}</template>
       </Column>
     </DataTable>
 

@@ -1094,6 +1094,31 @@ class PublicApiRateLimitFilterTest {
     }
 
     // ────────────────────────────────────────────────────────────
+    // CMP-261216-1827: 公開大会ページの新 3 経路（部門・参加チーム = TOURNAMENT_LIST、節 = TOURNAMENT_AGGREGATE）
+    // ────────────────────────────────────────────────────────────
+
+    @Test
+    @DisplayName("AC-15: 公開部門一覧 GET .../tournaments/{id}/divisions は TOURNAMENT_LIST zone")
+    void ac15_publicDivisions_isTournamentListZone() throws Exception {
+        assertRateLimited("/api/v1/public/organizations/77/tournaments/500/divisions",
+                "198.51.100.227", "public-api:TOURNAMENT_LIST", 60);
+    }
+
+    @Test
+    @DisplayName("AC-15: 公開参加チーム一覧 GET .../divisions/{id}/participants は TOURNAMENT_LIST zone")
+    void ac15_publicParticipants_isTournamentListZone() throws Exception {
+        assertRateLimited("/api/v1/public/organizations/77/tournaments/500/divisions/9/participants",
+                "198.51.100.228", "public-api:TOURNAMENT_LIST", 60);
+    }
+
+    @Test
+    @DisplayName("AC-15: 公開節一覧 GET .../divisions/{id}/matchdays は未ログイン 20 回で 429（TOURNAMENT_AGGREGATE zone）")
+    void ac15_publicMatchdays_isTournamentAggregateZone() throws Exception {
+        assertAggregate20PerMinute(
+                "/api/v1/public/organizations/77/tournaments/500/divisions/9/matchdays", "198.51.100.229");
+    }
+
+    // ────────────────────────────────────────────────────────────
     // 公開網漏れ是正: 低リスク静的・準静的系（MISC_LOW・未認証 30/min）
     // ────────────────────────────────────────────────────────────
 

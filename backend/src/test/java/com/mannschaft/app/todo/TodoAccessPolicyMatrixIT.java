@@ -341,7 +341,9 @@ class TodoAccessPolicyMatrixIT extends AbstractMySqlIntegrationTest {
                 .name("進行中" + marker).bucket(TodoStatusBucket.IN_PROGRESS).color("#112233").sortOrder(1).build();
         em.persist(label);
         scope.labelId = label.getId();
+        // 「公開」にして、サポーターが断られる理由を TODO の可否だけにする（「メンバーのみ」はプロジェクトの側で 404 になる）
         ProjectEntity project = ProjectEntity.builder().scopeType(type).scopeId(scope.id)
+                .visibility(ProjectVisibility.PUBLIC)
                 .title("企画" + marker).createdBy(scope.users.get(Actor.ADMIN)).build();
         em.persist(project);
         scope.projectId = project.getId();

@@ -6,33 +6,34 @@ import { fileURLToPath } from 'node:url'
 import { describe, expect, it } from 'vitest'
 import { createI18n } from 'vue-i18n'
 
-// 登録mainの元JSONを基準とする。Git blobは一次資料の識別子、意味hashは名前空間を
+// CMP-261230-2247 の確定版（元の54キーから cron・匿名メンバーの4キーを削除し、設定画面の21キーを追加。
+// 残る50キーの文言は不変）を基準とする。Git blobは一次資料の識別子、意味hashは名前空間を
 // 外した辞書のキーと文言を固定する。JSONの改行やindentだけでは保全判定を変えない。
-const BASELINE_SOURCE = '45b4931291866cd1cf5c2fa775a8da42bd48ddf1'
+const BASELINE_SOURCE = 'CMP-261230-2247'
 const BASELINE = {
   ja: {
-    gitBlob: 'ffa3de3f0b06121eb9faea53eda692ad72884d11',
-    semanticSha256: 'e81796cfe907f5fc6b3d7f4058250dae364bdc0ffc2e1d5e06ee3090309b5d6d',
+    gitBlob: 'f01fb4cc74438908567f549ffdccab478f7af186',
+    semanticSha256: 'd18d3c94e1fbac33e22b352903d847dfae63c2ae702a81c105f34acf07474bb6',
   },
   en: {
-    gitBlob: 'bba0b6900b6df1c11fe043d2c1dbbcc33d3bf8aa',
-    semanticSha256: '717a8812eaa92dd573f4ae177e9acde561734fb2943eddf446c231ff7d116b1f',
+    gitBlob: '38c5910576c8321bd01f0d0cd8c857fe38ef902b',
+    semanticSha256: 'da49a0060aaa8fc5687b0f3fe6b3a21e1a3eb97507e829d439af18a66e807fe4',
   },
   zh: {
-    gitBlob: '6dd997d3829d15366539bb8b78dc2ae094f7b85b',
-    semanticSha256: 'bce4e96453ab2a74d24aee83a49ec99f3a2312edafa58836abe27e0dda27677c',
+    gitBlob: '20ac7aaf9c4cce6fb92c315308b223f6566583ed',
+    semanticSha256: 'a31a54be50cfa4d1ab0ba6ac7863ed5dbcc25635be314430da7d8a852a9ac5b8',
   },
   ko: {
-    gitBlob: '80a5978ff4b2ffd35e12de4d23d9cfe92690fbb2',
-    semanticSha256: '1ea9f9c7c23fc13eab3af3ec2127153c6b5b46487a696551e9f214075e8b9c55',
+    gitBlob: 'dd96ab75c4cae45974f0301639e95024664f45a4',
+    semanticSha256: '7945d7e349e9df4d8b06eb54d1d47b1c4aa7645b6f7173607f75e022cf4c9ed3',
   },
   es: {
-    gitBlob: 'f2d14984c7cb809ef0df2c44753099359591456f',
-    semanticSha256: 'bd7c21193aa8a1c0cb860a3939d603c437cabce115d37d2c232f9dbbefca5c67',
+    gitBlob: '64929320c26ad296c1bc8958202c05c4e52b3a00',
+    semanticSha256: '799591a58e0ddf81704e12f6204e86301c6056b776fbb4a468a6334bed45faad',
   },
   de: {
-    gitBlob: '452f7953ce7744914cb2b6146af9e7a97415f9ee',
-    semanticSha256: 'd51b8ccb55fdca1d2da355d28cd075b046dcea362f9dcd8f9109fa1f28464211',
+    gitBlob: '72429fe8b30c1a02b2c76bf548891501f307e42e',
+    semanticSha256: 'd99621b10baf22fe470b39671170cb1809f7ca32d054249e05aaabd9d16431d5',
   },
 } as const
 
@@ -66,7 +67,7 @@ function semanticHash(messages: Record<string, string>) {
 
 describe('CMP-261108-0254 ダイジェストの実ロケール解決', () => {
   it.each(['ja', 'en', 'zh', 'ko', 'es', 'de'] as const)(
-    '%s は既存54キーと文言を保持して名前空間付き翻訳を解決する',
+    '%s は確定した71キーと文言を保持して名前空間付き翻訳を解決する',
     (locale) => {
       const messages = localeMessages[locale]
       // 実loaderと同じくJSONをrootへ渡す。ファイル名で名前空間を補ったり、tをmockしない。
@@ -85,7 +86,7 @@ describe('CMP-261108-0254 ダイジェストの実ロケール解決', () => {
         if (typeof namespace !== 'object' || namespace === null) {
           throw new Error('timeline_digest namespace is missing')
         }
-        expect(Object.keys(namespace)).toHaveLength(54)
+        expect(Object.keys(namespace)).toHaveLength(71)
         expect(
           semanticHash(namespace),
           `${BASELINE_SOURCE}:${BASELINE[locale].gitBlob} のキーと文言を保持する`,

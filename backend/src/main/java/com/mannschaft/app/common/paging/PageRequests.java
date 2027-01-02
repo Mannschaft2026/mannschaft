@@ -43,6 +43,7 @@ public final class PageRequests {
     /** 訳キー（messages_{lang}.properties）。 */
     public static final String INVALID_PAGE_KEY = "validation.paging.invalid_page";
     public static final String INVALID_SIZE_KEY = "validation.paging.invalid_size";
+    public static final String SIZE_TOO_LARGE_KEY = "validation.paging.size_too_large";
     public static final String INVALID_LIMIT_KEY = "validation.paging.invalid_limit";
     public static final String PAGE_OUT_OF_RANGE_KEY = "validation.paging.page_out_of_range";
     public static final String INVALID_CURSOR_KEY = "validation.paging.invalid_cursor";
@@ -50,6 +51,7 @@ public final class PageRequests {
     /** ja の正本文言。 */
     static final String INVALID_PAGE_MESSAGE = "0 以上の整数を指定してください";
     static final String INVALID_SIZE_MESSAGE = "1 以上の整数を指定してください";
+    static final String SIZE_TOO_LARGE_MESSAGE = "100 以下の整数を指定してください";
     static final String INVALID_LIMIT_MESSAGE = "1 以上の整数を指定してください";
     static final String PAGE_OUT_OF_RANGE_MESSAGE = "ページ番号が大きすぎます";
     static final String INVALID_CURSOR_MESSAGE = "カーソルの形式が正しくありません";
@@ -75,6 +77,17 @@ public final class PageRequests {
     /** SQL の OFFSET（{@code page * 丸め後 size}）を long で返す。不正値・桁あふれは 400。 */
     public static long offset(int page, int size) {
         return of(page, size).getOffset();
+    }
+
+    /**
+     * {@link #offset} の、上限（{@link CommonConstants#MAX_PAGE_SIZE}）を超える size を丸めずに 400 にする版。
+     * 丸めた size を応答に返さない API（受け取った size をそのまま返し、次のページもその値で数える API）で使う。
+     */
+    public static long offsetRejectingLargeSize(int page, int size) {
+        if (size > CommonConstants.MAX_PAGE_SIZE) {
+            throw invalid(SIZE_FIELD, SIZE_TOO_LARGE_KEY, SIZE_TOO_LARGE_MESSAGE);
+        }
+        return offset(page, size);
     }
 
     /**

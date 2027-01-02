@@ -1,0 +1,187 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261113-0111",
+  "scope": "app",
+  "implementation": {
+    "pr": 7114,
+    "sha": "5a7d23813c3162a63358afa2f2c74c3a96bf388f"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "通常投稿・スレッド返信の削除で未読が減り、全件を削除すると0になる",
+      "tests": [
+        {
+          "name": "実 MySQL の投稿削除・返信削除と件数の照合",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatMessageUnreadCountIntegrationTest.java"
+        },
+        {
+          "name": "別セッションの一覧と通知ベル",
+          "evidence": "frontend/tests/e2e/real/chat-unread-delete.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "対象外の投稿を除き、参加・再参加・既読の境界と予約配信を維持する",
+      "tests": [
+        {
+          "name": "本人・既読済みの投稿は削除で件数が変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatMessageUnreadCountIntegrationTest.java"
+        },
+        {
+          "name": "参加前の投稿と再参加時の境界",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatUnreadBoundaryTransactionContractIT.java"
+        },
+        {
+          "name": "予約作成時と配信・再配信後の件数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatScheduledUnreadContractIT.java"
+        },
+        {
+          "name": "対象外の種類を混在させた実 MySQL の計測",
+          "evidence": "docs/evidence/CMP-261113-0111-verification.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "同秒および重なる送信・既読・設定更新でも順序と既読境界を維持する",
+      "tests": [
+        {
+          "name": "同秒・古い管理行・異なるトランザクションの契約",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatUnreadBoundaryTransactionContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "削除のロールバックとコミットを区別し、確定後に別セッションへ通知する",
+      "tests": [
+        {
+          "name": "コミット・ロールバックと通知の観測",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatUnreadBoundaryTransactionContractIT.java"
+        },
+        {
+          "name": "実 broker と実 Valkey を通る二ノード配送",
+          "evidence": "backend/src/test/java/com/mannschaft/app/websocket/relay/WebSocketRelayCoreIntegrationTest.java"
+        },
+        {
+          "name": "元のコミットを待たせない本文・未読通知とrollback時の未投入",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatUnreadNotificationConnectionTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "参加者の閲覧範囲を守り、別チームと失効済み参加者への通知を防ぐ",
+      "tests": [
+        {
+          "name": "別チームからの直接URL",
+          "evidence": "frontend/tests/e2e/real/chat-unread-delete.real.spec.ts"
+        },
+        {
+          "name": "現在の参加行・閲覧権限による配信先の選別",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatChannelAccessGuardTest.java"
+        },
+        {
+          "name": "内部宛先の購読拒否",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/websocket/StompDestinationPolicyInterceptorTest.java"
+        },
+        {
+          "name": "退出後の旧画面に新規投稿が表示されず、URL再訪問を拒否",
+          "evidence": "docs/evidence/CMP-261113-0111-verification.md"
+        },
+        {
+          "name": "WebSocket宛先の範囲分類と本人向けの配信先",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/websocket/WebSocketTeamDestinationCoverageTest.java"
+        },
+        {
+          "name": "公開ハブの連絡先情報秘匿を維持",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/ContactRelationConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "旧分の暫定再集計と不変な切替境界を検証する",
+      "tests": [
+        {
+          "name": "旧 V317 から V318 への移行と旧writer防壁",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/migration/FlywayExistingDataChatUnreadCutoverMigrationTest.java"
+        },
+        {
+          "name": "旧分のNULL境界と最初の既読",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatMessageUnreadCountIntegrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "一括集計の件数と問い合わせ本数、MySQLの実行計画と書き込み待ちを確認する",
+      "tests": [
+        {
+          "name": "切替済みハブの1室・12室でのSQL本数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/dashboard/service/ChatHubCutoverUnreadN1IT.java"
+        },
+        {
+          "name": "長期履歴と二接続の実 MySQL 計測",
+          "evidence": "docs/evidence/CMP-261113-0111-verification.md"
+        },
+        {
+          "name": "5本を使用する同時読み取りで二本目を要求しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/repository/ChatUnreadConnectionReuseTest.java"
+        },
+        {
+          "name": "8入口のprimary指定と既存replica読み取り経路",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/repository/ChatUnreadPrimaryRoutingTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "別利用者の削除に対し、未開封の一覧・再接続・画面復帰で未読表示が収束する",
+      "tests": [
+        {
+          "name": "共有購読、画面復帰、再取得競合",
+          "evidence": "frontend/app/components/chat/ChatChannelList.unreadSync.spec.ts"
+        },
+        {
+          "name": "別会員の削除と通信切断後の再接続",
+          "evidence": "frontend/tests/e2e/real/chat-unread-delete.real.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53123557994
+    },
+    {
+      "runId": 53123558001
+    },
+    {
+      "runId": 53123558070
+    },
+    {
+      "runId": 53123558081
+    },
+    {
+      "runId": 53123558009
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261113-0111-verification.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261113-0111-verification.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261113-0111-verification.md"
+    }
+  },
+  "regressions": []
+}

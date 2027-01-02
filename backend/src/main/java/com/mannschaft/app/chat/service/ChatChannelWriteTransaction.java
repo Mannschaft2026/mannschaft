@@ -31,6 +31,13 @@ class ChatChannelWriteTransaction {
         return write.get();
     }
 
+    /** 未読writerだけ、ロック待ち前の親確認snapshotをロック後へ持ち越さない。 */
+    @Transactional(isolation = org.springframework.transaction.annotation.Isolation.READ_COMMITTED)
+    <T> T executeUnread(ChatChannelMutationScope.Snapshot snapshot, ErrorCode notFound, Supplier<T> write) {
+        // 両入口とも同じTXで実行する。隔離レベルを変えるための自己呼出しではない。
+        return execute(snapshot, notFound, write);
+    }
+
     /** チャットと他の親を同時に更新する場合も、共通の順序でまとめて取得する。 */
     @Transactional
     <T> T executeWithAdditionalParents(ChatChannelMutationScope.Snapshot source, ErrorCode sourceNotFound,

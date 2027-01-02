@@ -1,10 +1,13 @@
 package com.mannschaft.app.admin.dto;
 
 import java.time.LocalDateTime;
-import java.util.Map;
 import java.util.UUID;
 
-/** メール outbox 詳細 API のレスポンス DTO。payload が復号されている (設計書 §6.2)。 */
+/**
+ * メール outbox 詳細 API のレスポンス DTO (設計書 §6.2)。
+ *
+ * <p>payload の中身（再設定 URL・OTP 等の秘密）と宛先の平文は返さない（CMP-261230-1648）。</p>
+ */
 public record EmailOutboxDetailResponse(
         UUID id,
         String status,
@@ -12,12 +15,16 @@ public record EmailOutboxDetailResponse(
         String sourceDomain,
         String sourceEventId,
         String locale,
-        String toAddress,           // 復号済メールアドレス
-        Map<String, String> payloadVars, // 復号・パース済 payload JSON (null = 30日後パージ済)
+        String maskedToAddress,     // マスク済宛先 (null = 匿名化済)
+        String payloadState,        // "PRESENT" / "PURGED"
         int retryCount,
         String sesMessageId,
         LocalDateTime createdAt,
         LocalDateTime nextAttemptAt,
         LocalDateTime sentAt,
         String lastError
-) {}
+) {
+
+    public static final String PAYLOAD_PRESENT = "PRESENT";
+    public static final String PAYLOAD_PURGED = "PURGED";
+}

@@ -5,6 +5,7 @@ import com.mannschaft.app.bulletin.dto.ReplyResponse;
 import com.mannschaft.app.bulletin.dto.UpdateReplyRequest;
 import com.mannschaft.app.bulletin.service.BulletinTournamentScopeAccessGuard;
 import com.mannschaft.app.bulletin.service.BulletinReplyService;
+import com.mannschaft.app.bulletin.service.BulletinReplyWriteFacade;
 import com.mannschaft.app.bulletin.service.BulletinReplyWritePrecheck;
 import com.mannschaft.app.bulletin.service.BulletinReplyResponseEnricher;
 import com.mannschaft.app.common.ApiResponse;
@@ -59,6 +60,7 @@ import org.springframework.web.bind.annotation.RestController;
 public class GlobalBulletinReplyController {
 
     private final BulletinReplyService replyService;
+    private final BulletinReplyWriteFacade replyWrites;
     private final BulletinReplyWritePrecheck replyPrecheck;
     private final BulletinReplyResponseEnricher responseEnricher;
     /** 大会/ディビジョン連絡スペースの存在秘匿つき認可（取引外・D-3T 回避。CMP-261116-0726）。 */
@@ -102,9 +104,12 @@ public class GlobalBulletinReplyController {
             @PathVariable Long threadId,
             @Valid @RequestBody GlobalCreateReplyRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        var scope = replyWrites.captureThread(threadId);
         tournamentScopeAccessGuard.checkThreadPost(threadId, currentUserId);
         ReplyResponse author = responseEnricher.enrich(replyPrecheck.precheckCreateGlobal(threadId, null, currentUserId));
-        ReplyResponse saved = replyService.createReplyGlobal(threadId, null, currentUserId, request.getBody());
+        ReplyResponse saved = scope.isPresent()
+                ? replyWrites.create(scope.get(), null, currentUserId, request.getBody())
+                : replyService.createReplyGlobal(threadId, null, currentUserId, request.getBody());
         ReplyResponse response = saved.toBuilder().authorId(author.getAuthorId()).author(author.getAuthor()).build();
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -125,9 +130,12 @@ public class GlobalBulletinReplyController {
             @PathVariable Long replyId,
             @Valid @RequestBody GlobalCreateReplyRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        var scope = replyWrites.captureReply(replyId);
         tournamentScopeAccessGuard.checkReplyPost(replyId, currentUserId);
         ReplyResponse author = responseEnricher.enrich(replyPrecheck.precheckNestedCreate(replyId, currentUserId));
-        ReplyResponse saved = replyService.createNestedReplyGlobal(replyId, currentUserId, request.getBody());
+        ReplyResponse saved = scope.isPresent()
+                ? replyWrites.create(scope.get(), replyId, currentUserId, request.getBody())
+                : replyService.createNestedReplyGlobal(replyId, currentUserId, request.getBody());
         ReplyResponse response = saved.toBuilder().authorId(author.getAuthorId()).author(author.getAuthor()).build();
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -146,10 +154,13 @@ public class GlobalBulletinReplyController {
             @PathVariable Long replyId,
             @Valid @RequestBody UpdateReplyRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        var scope = replyWrites.captureReply(replyId);
         tournamentScopeAccessGuard.checkReplyAuthorOrPost(replyId, currentUserId, true);
         ReplyResponse target = replyPrecheck.precheckUpdateGlobal(replyId, currentUserId);
         ReplyResponse author = responseEnricher.enrich(target);
-        ReplyResponse saved = replyService.updateReplyGlobal(replyId, currentUserId, request.getBody());
+        ReplyResponse saved = scope.isPresent()
+                ? replyWrites.update(scope.get(), replyId, currentUserId, request.getBody())
+                : replyService.updateReplyGlobal(replyId, currentUserId, request.getBody());
         ReplyResponse response = saved.toBuilder().authorId(author.getAuthorId()).author(author.getAuthor()).build();
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -165,8 +176,13 @@ public class GlobalBulletinReplyController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deleteReply(@PathVariable Long replyId) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
+        var scope = replyWrites.captureReply(replyId);
         tournamentScopeAccessGuard.checkReplyAuthorOrPost(replyId, currentUserId, false);
-        replyService.deleteReplyGlobal(replyId, currentUserId);
+        if (scope.isPresent()) {
+            replyWrites.delete(scope.get(), replyId, currentUserId);
+        } else {
+            replyService.deleteReplyGlobal(replyId, currentUserId);
+        }
         return ResponseEntity.noContent().build();
     }
 }

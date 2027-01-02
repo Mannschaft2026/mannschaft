@@ -11,6 +11,7 @@ import com.mannschaft.app.event.dto.EventResponse;
 import com.mannschaft.app.event.dto.UpdateEventRequest;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import com.mannschaft.app.event.service.EventService;
+import com.mannschaft.app.event.service.EventWriteFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -42,6 +43,7 @@ public class TeamEventController {
 
     private final EventService eventService;
     private final EventScopeAccessGuard eventScopeAccessGuard;
+    private final EventWriteFacade eventWrites;
 
     /**
      * チームのイベント一覧を取得する。
@@ -88,7 +90,7 @@ public class TeamEventController {
     public ResponseEntity<ApiResponse<EventDetailResponse>> createEvent(
             @PathVariable Long teamId,
             @Valid @RequestBody CreateEventRequest request) {
-        EventDetailResponse response = eventService.createEvent(
+        EventDetailResponse response = eventWrites.create(
                 EventScopeType.TEAM, teamId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -103,9 +105,8 @@ public class TeamEventController {
             @PathVariable Long teamId,
             @PathVariable Long eventId,
             @Valid @RequestBody UpdateEventRequest request) {
-        eventScopeAccessGuard.requireScopeAdmin(
-                SecurityUtils.getCurrentUserId(), EventScopeType.TEAM, teamId, eventId);
-        EventDetailResponse response = eventService.updateEvent(eventId, request);
+        EventDetailResponse response = eventWrites.update(
+                EventScopeType.TEAM, teamId, eventId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -118,9 +119,9 @@ public class TeamEventController {
     public ResponseEntity<ApiResponse<EventDetailResponse>> publishEvent(
             @PathVariable Long teamId,
             @PathVariable Long eventId) {
-        eventScopeAccessGuard.requireScopeAdmin(
-                SecurityUtils.getCurrentUserId(), EventScopeType.TEAM, teamId, eventId);
-        EventDetailResponse response = eventService.publishEvent(eventId);
+        EventDetailResponse response = eventWrites.transition(
+                EventScopeType.TEAM, teamId, eventId, SecurityUtils.getCurrentUserId(),
+                EventWriteFacade.Transition.PUBLISH);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -133,9 +134,9 @@ public class TeamEventController {
     public ResponseEntity<ApiResponse<EventDetailResponse>> openRegistration(
             @PathVariable Long teamId,
             @PathVariable Long eventId) {
-        eventScopeAccessGuard.requireScopeAdmin(
-                SecurityUtils.getCurrentUserId(), EventScopeType.TEAM, teamId, eventId);
-        EventDetailResponse response = eventService.openRegistration(eventId);
+        EventDetailResponse response = eventWrites.transition(
+                EventScopeType.TEAM, teamId, eventId, SecurityUtils.getCurrentUserId(),
+                EventWriteFacade.Transition.OPEN_REGISTRATION);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -148,9 +149,9 @@ public class TeamEventController {
     public ResponseEntity<ApiResponse<EventDetailResponse>> closeRegistration(
             @PathVariable Long teamId,
             @PathVariable Long eventId) {
-        eventScopeAccessGuard.requireScopeAdmin(
-                SecurityUtils.getCurrentUserId(), EventScopeType.TEAM, teamId, eventId);
-        EventDetailResponse response = eventService.closeRegistration(eventId);
+        EventDetailResponse response = eventWrites.transition(
+                EventScopeType.TEAM, teamId, eventId, SecurityUtils.getCurrentUserId(),
+                EventWriteFacade.Transition.CLOSE_REGISTRATION);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -163,9 +164,9 @@ public class TeamEventController {
     public ResponseEntity<ApiResponse<EventDetailResponse>> cancelEvent(
             @PathVariable Long teamId,
             @PathVariable Long eventId) {
-        eventScopeAccessGuard.requireScopeAdmin(
-                SecurityUtils.getCurrentUserId(), EventScopeType.TEAM, teamId, eventId);
-        EventDetailResponse response = eventService.cancelEvent(eventId);
+        EventDetailResponse response = eventWrites.transition(
+                EventScopeType.TEAM, teamId, eventId, SecurityUtils.getCurrentUserId(),
+                EventWriteFacade.Transition.CANCEL);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -178,9 +179,7 @@ public class TeamEventController {
     public ResponseEntity<Void> deleteEvent(
             @PathVariable Long teamId,
             @PathVariable Long eventId) {
-        eventScopeAccessGuard.requireScopeAdmin(
-                SecurityUtils.getCurrentUserId(), EventScopeType.TEAM, teamId, eventId);
-        eventService.deleteEvent(eventId);
+        eventWrites.delete(EventScopeType.TEAM, teamId, eventId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 }

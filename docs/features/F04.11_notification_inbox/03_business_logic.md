@@ -1,7 +1,7 @@
 # F04.11: ビジネスロジック
 
 > **ステータス**: 🟢 設計確定（完了・未解決事項ゼロ）
-> **最終更新**: 2026-06-01
+> **最終更新**: 2027-01-01
 > **関連ドキュメント**:
 > - [README.md](./README.md) — 機能概要・A/B 案比較
 > - [01_data_model.md](./01_data_model.md) — DB / DTO
@@ -14,11 +14,12 @@
 
 | サービス | 責務 | 手本 |
 |---------|------|------|
-| `InboxAggregationService` | 5 ソースを読み取り集約し `InboxItem` に正規化。状態/ラベルのオーバーレイをまとめ取りしてマージ | `DashboardService.getPersonalDashboard` |
-| `InboxTriageService`（`@Transactional`）| snooze/unsnooze/archive/unarchive の upsert・遅延削除 | `NotificationService.snoozeNotification`（検証）|
+| `InboxAggregationService` | 5 ソースを読み取り集約し `InboxItem` に正規化。全件の判定と、表示する 1 ページ分の中身の取得の 2 段で読む（§4） | `DashboardService.getPersonalDashboard` |
+| `InboxTriageService`（`@Transactional`）| snooze/unsnooze/archive/unarchive の upsert・遅延削除 | — |
+| `InboxSnoozeService`（トランザクションなし）| スヌーズの入口。1 枚に畳まれる相手を引いて `InboxTriageService.snooze` へ渡し、知らせる通知を未読へ戻す（通知ドメインの `NotificationSnoozeService`）| — |
 | `InboxLabelService`（`@Transactional`）| ラベル CRUD・付与/解除・上限検証 | `ActionMemoTagService` |
 
-`@Transactional` はすべて inbox ドメイン内に閉じる（原則 5）。ソース読み取りは各ドメイン Repository を**読み取り専用**で呼ぶ（書き込み越境なし）。
+`@Transactional` はすべて inbox ドメイン内に閉じる（原則 5）。ソース読み取りは各ドメインの窓口サービス（`NotificationInboxQueryService`・`AnnouncementInboxQueryService`・`MentionInboxQueryService`・`ConfirmableInboxQueryService`・`TodoDueQueryService`）を**読み取り専用**で呼ぶ（書き込み越境なし。お知らせの単件の可視性検証だけは従来どおり `AnnouncementFeedRepository` を読む）。
 
 ---
 
@@ -29,26 +30,27 @@
 ```
 interface InboxSourceAdapter {
   InboxSourceType sourceType();
-  List<InboxItemDto> fetch(Long userId, int window);  // 読み取りのみ・境界付きウィンドウ（最大 window 件）
+  InboxSourceRows fetchRows(Long userId, int maxItems);                       // 1 段目: いま見える全項目の、判定に要る列だけ
+  Map<Long, InboxItemContent> fetchContents(Long userId, List<Long> sourceIds); // 2 段目: 表示する項目の題名・本文・行き先
   boolean isVisibleTo(Long userId, Long sourceId);    // IDOR 防止（triage 書き込み前検証）
 }
 ```
 
-> **境界付きウィンドウ（Phase 3 ③）**: `fetch` は「自ソース内の正しい順序の上位 `window` 件」だけを返す。集約サービスが全ソースの上位ウィンドウを完全全順序でマージ・スライスして取りこぼさない（§4.1）。各アダプタは `Pageable`（`PageRequest.of(0, window)`）等で取得件数を境界付ける（無制限 fetch なし）。
+> **2 段の読み取り（CMP-270101-0901）**: 1 段目の `InboxItemRow` は、ソース種別・id・優先度・日時・既読・スコープ・名寄せキー・行き先の有無だけを持つ。2 段目も 1 段目と同じ可視性の条件で絞る。上限（§4.1）より 1 件多く読んで超過を検知し、`InboxSourceRows.truncated` で知らせる。
 
 | アダプタ | ソース表 / リポジトリ | 取得条件 | title / excerpt | actionUrl | occurredAt |
 |---------|--------------------|---------|----------------|-----------|-----------|
-| `NotificationInboxAdapter` | `notifications`（F04.3）| `user_id` 一致・直近 N 件 | title / body | `action_url`（`source_type=CONFIRMABLE_NOTIFICATION` で空なら `/confirmations/{source_id}` で補う・CMP-261002-1602） | created_at |
-| `AnnouncementInboxAdapter` | `AnnouncementFeedQueryRepository.findByScope`（＋`announcement_read_status`）| 本人の所属スコープ・未失効 | title_cache / excerpt_cache | 導出 `/announcements/{id}` | created_at |
+| `NotificationInboxAdapter` | `notifications`（F04.3）| `user_id` 一致・親チームの開示上限（`TEAM_CONTENT_CAP`）・復帰 push の種別を除く | title / body | `action_url`（`source_type=CONFIRMABLE_NOTIFICATION` で空なら `/confirmations/{source_id}` で補う・CMP-261002-1602） | created_at |
+| `AnnouncementInboxAdapter` | `AnnouncementInboxQueryService`（`AnnouncementFeedQueryRepository.findInboxRows` / `findInboxContents`＋`announcement_read_status`）| 本人の所属スコープ・未失効 | title_cache / excerpt_cache | 導出 `/announcements/{id}` | created_at |
 | `MentionInboxAdapter` | `mentions`（F04.1）| `mentioned_user_id` 一致 | content_snippet | `MentionService.resolveUrl` 流用 | created_at |
 | `ConfirmableInboxAdapter` | `confirmable_notification_recipients`（F04.9）| `user_id` 一致・`is_confirmed = false`・`excluded_at IS NULL`・**親 `status = ACTIVE`**（CMP-261002-1602） | 親.title / 親.body | `action_url`（空でなければ）or `/confirmations/{親id}`（正本 `ConfirmableNotificationLinks.receiverPath`） | 親.created_at |
 | `TodoDueInboxAdapter` | `todos`（F02.3）| 本人担当・`status IN (OPEN,IN_PROGRESS)`・`due_date` が近接/超過 | title | `/todos/{id}` | due_date |
 
-> **announcement の注意**: `PersonalAnnouncementController.getPersonalFeed` は未実装（空返却）のため依存しない。`AnnouncementFeedQueryRepository.findByScope`（`DashboardService` が使用中）を直接利用する。
+> **announcement の注意**: `PersonalAnnouncementController.getPersonalFeed` は未実装（空返却）のため依存しない。`findByScope`（`DashboardService` が使用中）と同じ可視性の条件（`VISIBLE_CONDITION` を共有）を使い、複数スコープをまとめて読む受信箱専用の問い合わせを `AnnouncementFeedQueryRepository` に置く。`findByScope` の挙動は変えない。
 >
 > **Inboxの最新ロール一括解決（CMP-261026-1912）**: ACTIVE・非削除利用者の `user_roles ∪ current memberships` によるTEAM/ORGANIZATION列挙を維持し、`RoleResolver.resolveViewerRolesFresh` から既存 `MembershipBatchQueryService.snapshotForUser` をdirectスコープだけで1回呼ぶ。親組織・配下組織の所属を暗黙に継承しない。SYSTEM_ADMINを最優先とし、それ以外は利用者の活性を一度確認して既存ViewerRole正規化（GUEST・null・未知値はPUBLIC）を共有する。
 >
-> Inboxは毎回最新値で判定し、役割解除・降格を次の取得からタイトル・本文の可視性へ反映する。既存Dashboardの単件解決・60秒キャッシュ・失効処理は変更しない。スコープ順序、スコープ毎のwindow、feed取得、visibility・payment gate・既読・重複排除は従来どおりであり、feedのスコープ毎照会はrole照会の定数予算と分けて検証する。
+> Inboxは毎回最新値で判定し、役割解除・降格を次の取得からタイトル・本文の可視性へ反映する。既存Dashboardの単件解決・60秒キャッシュ・失効処理は変更しない。feedは、種別と可視性の集合が同じスコープをまとめて読む（スコープ1000件ずつ）。SQLの本数は所属数に比例しない。payment gateの判定と既読の照会は1000件ずつに分ける（payment gateはSQLが失敗すると全件を非表示にするため、件数が多いだけで黙って消えるのを防ぐ）。
 >
 > 同値性の前提は固定6ロールの正準priorityと、[F01.2 DB設計のuser_rolesスコープ規則](../F01.2_org_team_member_role/01_db_design.md)（team_idとorganization_idの同時非NULLを禁止）。既存snapshot全体の意味やDB制約は本対応で変更しない。
 >
@@ -64,79 +66,73 @@ interface InboxSourceAdapter {
 
 ---
 
-## 4. 状態マージ（LEFT JOIN 相当）と一覧フロー — 境界付きウィンドウページング（Phase 3 ③ 実装済み）
+## 4. 状態マージ（LEFT JOIN 相当）と一覧フロー — 2 段で読む（CMP-270101-0901）
 
 ```
-0. 取得ウィンドウを算出: window = (page+1)*size + SAFETY_MARGIN（= 20）
-1. 各アダプタを window 件で呼び InboxItemRaw を集める（境界付きウィンドウ・各アダプタは Pageable で window 件まで）
-2. オーバーレイをまとめ取り:
-     inbox_item_states を user_id + source_type + 出現source_idで取得 → Map<(sourceType,sourceId), state>
-       source_type別にsource_idを重複排除し、1000件ずつIN句へ渡す（空ならSQLなし）
-     inbox_label_links（+ notification_labels 現役）を user_id で1クエリ取得 → Map<(sourceType,sourceId), List<label>>
-   （★N+1回避の肝。item毎には引かない）
-3. 各 InboxItemRaw に state/labels を被せて InboxItem を確定:
+【1 段目: 全件の判定。題名・本文・ラベルは読まない】
+1. 各アダプタの fetchRows で、いま見える項目の判定に要る列だけを集める（ソース種別ごとに上限 20,000 件）
+2. inbox_item_states を user_id + source_type + 出現 source_id で取得し、状態を決める
+     （source_type 別に source_id を重複排除し、1000 件ずつ IN 句へ渡す。空なら SQL なし）
      archived_at != null              → ARCHIVED
      snoozed_until > now              → SNOOZED
-     上記以外 かつ sourceRead = true  → READ
+     上記以外 かつ 既読               → READ
      それ以外                         → UNREAD
-4. 名寄せ畳み込み（§8 foldByCanonicalRef）をウィンドウ全体に対して行う（畳み後の件数でページングが効く）
-5. state フィルタ（INBOX/SNOOZED/ARCHIVED/ALL）・priority・sourceType・labelId で絞り込み
-6. 完全な全順序（priority DESC → occurredAt DESC → sourceType名 → sourceId）でメモリソート
-   → [page*size, (page+1)*size) をスライス。hasMore = 畳み後フィルタ後件数 > (page+1)*size
+   閉鎖中は、対象外のスコープの項目をここで除く
+3. 名寄せで畳む（§8）
+4. state（INBOX/SNOOZED/ARCHIVED/ALL）・priority・sourceType・labelId で絞り込む
+     labelId は、そのラベルが付いた項目の集合を 1 回引き、畳んだメンバーのどれかが含まれれば当たり
+5. 完全な全順序（priority DESC → occurredAt DESC → sourceType 名 → sourceId）で並べ、[page*size, (page+1)*size) を切り出す
+     totalEstimated = 絞り込み後の件数、hasMore = その件数 > (page+1)*size
+【2 段目: 表示する 1 ページ分だけ】
+6. 代表の題名・本文・行き先をソース種別ごとに、ラベルを全メンバー分まとめて読み、提案（§10）を付ける
+     1 段目のあとに消えた項目のカードは出さない（エラーにしない）
 ```
 
-### 4.1 ページング方針 — なぜ「境界付きウィンドウ」か（方針更新 2026-06-01）
+サマリ（`getSummary`）と名寄せの索引（`buildFoldIndex`・`companionsOf`）は 1〜3 だけを使う。サマリは全画面のヘッダーから 60 秒ごとに呼ばれるため、題名・本文・ラベルを読まない。
 
-> **旧方針（〜2026-05-30）**: 「ソース毎ハードリミット（各100件等）＋オフセットスライス・深いページは取りこぼし許容」。
-> **新方針（Phase 3 ③ 以降）**: 「**境界付きウィンドウページング**＝各ソースを `Pageable` で window 件まで取得し、完全全順序で決定的にマージ・スライス。当該ページの直近上位を取りこぼさない」。
+### 4.1 ページング方針 — なぜ全件を判定するか（方針更新 2027-01-01・CMP-270101-0901）
 
-**複合キーセットカーソルを採らない理由**: 5 ソース横断で「真のカーソル」（複合キーセット）を持つと、各ソースの順序キーが異なる（priority・occurredAt・タイブレークの混在）ため境界条件のバグ温床になり、`{items, page, size, totalEstimated, hasMore}` という **既存 FE レスポンス契約も壊す**。よって複合カーソルは採らず、**境界付きウィンドウ**で「決定的（重複なし・load-more 連続）」を達成する。
+> **旧方針（2026-06-01〜2026-12-31・境界付きウィンドウ）**: 各ソースの上位 `(page+1)*size + 20` 件だけを読み、そのあとで状態などで絞る。サマリと名寄せの索引は上位 500 件で打ち切る。「無制限 fetch を根絶」することを優先した。
+> **新方針**: 全項目を、判定に要る列だけ読んでから絞る。題名・本文などの重い列は、表示する 1 ページ分だけ読む。
 
-**ページング保証の正確な定義（不変条件と限界・是正 2026-06-01）**:
+**変えた理由**: 絞り込みの前に件数を切っていたため、切った窓の中が対象外の項目で埋まると、窓の外の項目が画面から消えた。
 
-> ⚠️ **以前の「取りこぼしゼロ」断定は不正確だった**。境界付きウィンドウの「欠落しない」不変条件は、**各ソースの fetch 順がグローバル全順序（priority 第一）と整合するとき**にのみ成立する。実 fetch 順が priority と独立なソース（ANNOUNCEMENT/CONFIRMABLE）は、古いが高 priority の項目が window 外へ脱落しうる。以下のとおり**ソース別に保証レベルを正直に記す**。
+- 新しい 40 件を保管すると、未読が 63 件残っていても受信箱が 0 件・`hasMore=false` になった。
+- 新しい順で 100 番目の通知をスヌーズすると「スヌーズ中」に出ず、時刻が来るまで解除できなかった。
+- 閉鎖中に対象外のスコープを除くと、1 ページが `size` に満たず、続きも欠けた（CMP-261209-1525）。
+- サマリ（500 件）と一覧の件数が食い違い、500 件より奥の名寄せの相手は畳まれず、一緒にスヌーズもされなかった。
+- お知らせ・確認通知は取得順が優先度と独立で、古い高優先度の項目が窓の外へ落ちた。
 
-- 境界付きウィンドウは「`window = (page+1)*size + margin >= (page+1)*size = K` 件を各ソースから取り、集約後に上位 K 件をスライスする」。
-- **不変条件**: 各ソースが「自ソース内を**グローバル全順序と整合する順序**で並べた上位 `window` 件」を返せば、グローバル上位 K 件はその和集合に必ず含まれ、当該ページ `[page*size, (page+1)*size)` の項目は欠落しない。
-- ソートは **完全な全順序**（priority DESC → occurredAt DESC → **sourceType名 → sourceId** のタイブレーク）。同着をタイブレークで一意化し、ページ境界で並びが揺れて隣接ページに項目が漏れる事故を防ぐ（決定的スライス）。
-- `SAFETY_MARGIN`（20）は名寄せ畳み込みによる件数減・境界の同着連なりを吸収する余裕。
+窓を広げても同じことが起きる件数が増えるだけなので、判定を全件に対して行う。旧方針が避けたかったメモリと SQL の負担は、読む列を絞ることと下記の上限で抑える。
 
-**ソース別の取りこぼし保証**:
+**上限**: ソース種別ごとに 20,000 件（お知らせは全スコープの合計）。`mannschaft.inbox.max-items-per-source`（環境変数 `MANNSCHAFT_INBOX_MAX_ITEMS_PER_SOURCE`）で変えられる。1 件多く読んで超過を検知し、警告ログを出し、一覧とサマリの応答の `truncated` を true にする。受信箱の画面はこのとき案内を出す。上限を超えたときに残すのは、通知・お知らせは優先度の高い順 → 新しい順、メンション・確認通知は新しい順、TODO は期限の早い順。お知らせは課金で題名も秘匿のものを除く前の件数で数える。
 
-| アダプタ | 取得方法 | 自ソース fetch 順 | グローバル順との整合 | 取りこぼし保証 |
-|---|---|---|---|---|
-| NOTIFICATION | `findInboxByUserIdOrderByPriorityThenCreatedAtDesc(userId, excludedType, PageRequest.of(0, window))`（**priority 第一順クエリを新設**） | priority 降順（URGENT→HIGH→NORMAL→LOW）→ created_at 降順 | **整合** | **取りこぼしなし** |
-| MENTION | `findByMentionedUserIdOrderByCreatedAtDesc(userId, PageRequest.of(0, window))`（**Pageable 版**） | created_at 降順 | **整合**（priority 一律 HIGH ゆえ priority による並べ替えが起きない） | **取りこぼしなし** |
-| TODO_DUE | `findMyDueTodos(userId, cutoff, PageRequest.of(0, window))`（DB 側で「未完了∧due_date≤cutoff」に絞り due_date 昇順） | due_date 昇順（期限切れ→当日→近接） | **整合**（due_date 昇順 ↔ priority 降順 URGENT→HIGH→NORMAL が等価） | **取りこぼしなし** |
-| ANNOUNCEMENT | `findByScope(..., limit=window)` をスコープ毎に（**DashboardService と共有・ORDER BY 改変不可**） | ピン留め優先→created_at 降順 | **独立**（priority と無関係） | **限界あり**（下記） |
-| CONFIRMABLE | `findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(userId, PageRequest.of(0, window))`（JOIN FETCH＋Pageable） | 親 created_at 降順 | **独立**（24h 昇格は時刻依存で SQL 順序化困難） | **限界あり**（下記） |
+**SQL の本数**: 項目の件数に比例しない。IN 句に ID を渡す照会（状態・お知らせの既読・課金の判定・スコープ）だけは 1000 件ずつに分けるので、その分割数に比例する。
 
-> **ANNOUNCEMENT の限界（正直な明文化）**: 取得順は `is_pinned, created_at` で priority と独立。`findByScope` は `DashboardService.getTeamDashboard`/`getOrgDashboard` と**共有**しており、ここで ORDER BY を priority 第一に改変すると他機能（ダッシュボードのお知らせ表示順）へ波及するため**改変しない**。結果として、**古い URGENT お知らせが多数の新着お知らせに埋もれて window 外へ脱落**し、後ページ送りになりうる。ただし pinned/有効なお知らせ件数は通常小さく、「直近の仕分け場」用途では実害が限定的。
->
-> **CONFIRMABLE の限界（正直な明文化）**: 親 created_at 降順で取得するが、priority は「未確認かつ締切 24h 以内なら URGENT 昇格」（時刻依存・[01](./01_data_model.md) §3.2）。この昇格は現在時刻に依存するため SQL の ORDER BY で順序化するのが困難で、**created_at が古いが締切 24h 以内で URGENT 昇格すべき項目が window 外へ脱落**し、稀に順位逆転で後ページ送りになりうる。ただし**保留中（未確認）の確認通知は通常ごく少数**ゆえ window 内にほぼ収まり、実害は限定的。
->
-> ANNOUNCEMENT・CONFIRMABLE の完全な priority 第一化は、共有クエリの分岐 or 専用クエリ新設・時刻依存順序のマテリアライズが必要であり、将来課題とする。
+**複合キーセットカーソルを採らない理由**: 5 ソース横断で「真のカーソル」（複合キーセット）を持つと、各ソースの順序キーが異なる（priority・occurredAt・タイブレークの混在）ため境界条件のバグ温床になり、`{items, page, size, totalEstimated, hasMore}` という既存の応答の契約も壊す。名寄せと状態の判定を SQL の外で行うため、DB 側だけではページを切り出せない。
 
-> **CONFIRMABLE / TODO_DUE の従来「無制限 fetch」を根絶**: 以前は MENTION/CONFIRMABLE/TODO_DUE が全件取得していた。Phase 3 ③ で全ソースを `Pageable`（または DB 側絞り込み＋ Pageable）に統一し、メモリに載る件数を `window` で境界付けた。TODO_DUE は従来 `findMyTodos` の全件取得＋Java フィルタだったが、DB 側で「未完了∧近接/超過」に絞ってから上限を掛ける `findMyDueTodos` に置換した。
+**入力の検証**: `page < 0`・`size < 1`・`size > 100`・位置が int に収まらない `page` は 400（`PageRequests.offsetRejectingLargeSize`）。
 
-> **サマリ（タブ/バッジ）**: `getSummary` は概算で十分なため `SUMMARY_WINDOW`（500）の広めウィンドウで集計する。
+**限界**: ページは取得した時点の並びに対するオフセットで切り出す。一覧を開いたまま別のタブや端末で保管・スヌーズすると、後ろの項目が前へ詰まり、続きを読んだときに数件飛ぶことがある（開き直せば出る）。同じ画面での操作は、FE が手元の件数から次のページを決めて補う（[04](./04_security_operations.md) §4）。
 
-> **読込量の制限（CMP-261026-1912）**: 状態オーバーレイは出現した通知だけを本人・ソース種別・IDで検索し、1000件単位に分割する。SQL回数は出現IDのチャンク数に比例し、無関係なtriage履歴数には依存しない。サマリはラベルリンク・ラベル本体・自動提案を取得せず、ソース固有の既読、アーカイブ、スヌーズ、名寄せと代表選択は一覧と同じ規則を通す。ANNOUNCEMENTの上限は従来どおり**所属スコープごとに500件**であり、その和集合を全体500件に切り詰めない。
-
-> NOTIFICATIONの有界取得は`List`と`Pageable`を使い、取得条件・priority第一の順序・window上限を保つ。集約に総件数は不要なので、`Page`のページメタデータを作るためのCOUNT SQLは発行しない。
+**閲覧の範囲**: 可視性の条件は旧方針から変えていない（読む件数だけが変わった）。
 
 - **孤児の除外**: アダプタが返すのは生存ソースのみ。オーバーレイにあってソースが消えた `(sourceType,sourceId)` はマージで自然に脱落（表示されない）。物理掃除は任意（Phase 3）。
 
 ---
 
-## 5. スヌーズ自動復帰（バッチ不要）
+## 5. スヌーズ自動復帰（一覧へ戻すバッチは不要）
 
 B 案では復帰は **集約時判定** で実現する：
 
 - スヌーズ＝`inbox_item_states.snoozed_until = 指定時刻` を upsert。
 - 一覧 `state=INBOX` のクエリ条件に `(snoozed_until IS NULL OR snoozed_until <= now)` を含めるため、**時刻到来で自動的に受信箱へ復帰**（行の書き換え・バッチ不要）。
 - `state=SNOOZED` は `snoozed_until > now` のみ。
-- 復帰時に **push 再通知** を出したい場合のみ将来バッチを追加（Phase 3）。MVP では「開いたら戻っている」挙動で十分（ADHD 配慮＝勝手に流れてくる）。
+- 復帰時の **push 再通知** はバッチが行う（§5.1）。
+- **通知一覧（F04.3）にも効く**（CMP-261231-2120）: `source_type='NOTIFICATION'` の行がスヌーズ中の間は、通知一覧・ベル・フォルダ別・ホームの件数・「すべて既読」からも外れる（`NotificationRepository.NOT_SNOOZED`）。解除・時刻到来で元の日時の位置へ戻る。
+- **1 枚に畳まれる相手も一緒にスヌーズする**（CMP-261231-2120）: 畳んだカードの状態は未処理側が勝つ（§8.2）ので、1 件だけスヌーズするとカードが受信箱に残る。`InboxSnoozeService` が同じ `canonicalRef` の項目を引いて同じ時刻までスヌーズする。相手の索引は §4 の 1 段目（全項目）から作る。解除は従来どおり、受信箱の画面が `groupMembers` の全員へ送る（同時に送るのは 5 件まで。CMP-270101-0901）。
+- **保管済みの項目をスヌーズしたら保管を解く**（CMP-261231-2120）: 通知一覧には保管済みの通知も並ぶ。あとからのスヌーズを正とし、`InboxTriageService.snooze` が対象の `archived_at` を NULL に戻す（「スヌーズ中」に出て、時刻に受信箱へ戻り、知らせる）。対象が保管済みだったときは、保管済みの相手も保管を解いて一緒にスヌーズする。対象が保管済みでなければ、保管済みの相手は触らない（一括操作でその相手も選ばれていれば、それ自身を対象としてスヌーズする）。逆に、スヌーズしたあとに保管したものは知らせない。
+- **既読の通知は未読へ戻す**（CMP-261231-2120）: 時刻が来たときに知らせる 1 件（下記）が既読なら、スヌーズした時点で未読へ戻す。相手の通知の既読・未読は変えない。
 
 ### 5.1 スヌーズ復帰 push 再通知（Phase 3 ②・実装済み）
 
@@ -145,8 +141,11 @@ MVP の「開いたら戻っている」だけでは能動的な催促が無い�
 - **バッチ**: `inbox/batch/InboxSnoozeRevivalBatchService`（`@BatchEndpoint(name="inbox-snooze-revival")`）。
   - スケジュール: 5 分毎（`cron="0 */5 * * * *" zone="Asia/Tokyo"`）。`@SchedulerLock(lockAtMostFor="PT15M", lockAtLeastFor="PT10S")` で多重起動を防ぐ。
   - 横断クエリ: `InboxItemStateRepository.findDueForRevival(now, Pageable)` が **全ユーザー横断**で
-    `snoozed_until <= now AND snooze_notified_at IS NULL AND archived_at IS NULL` を `snoozed_until` 昇順に取得（1 回 500 件上限で暴走防止）。
-  - **復帰 push はベストエフォート 1 回**: 各行へ push を **1 度だけ**試行し、**成否に関わらず** `snooze_notified_at = now` を刻んで保存する。これにより **2 回目以降の実行では再送しない（冪等・上限 1 回）**。
+    `snoozed_until <= now AND snooze_notified_at IS NULL AND archived_at IS NULL` を `snoozed_until` 昇順に 500 件ずつ取得し、**対象が無くなるまで繰り返す**（1 件も確保できない回があれば止める）。
+  - **送る前に確保する**: 各行は `claimRevival`（同じ条件つきの UPDATE で `snooze_notified_at` を刻む）で 1 行ずつ取り、取れた行だけを送る。取得のあとに再スヌーズされた行や別の実行が取った行は送らない。1 件の失敗で他を止めない。
+  - **送り方**: `NOTIFICATION` は元の通知の行を `NotificationSnoozeService.redeliverIfUnread` で送り直す（元の題名・行き先。通知の行は増やさない。スヌーズ中に既読になった＝用が済んだもの、行が無いものは送らずに完了扱い）。それ以外のソースは下記の専用種別で送る。
+  - **カードにつき 1 回**: 一緒にスヌーズした相手の行には、スヌーズした時点で `snooze_notified_at` を刻み、バッチが拾わないようにする。知らせるのは原則として対象自身。対象が確認通知の受信者行（`CONFIRMABLE`）のときだけ、相手のうち受信者向けの通知（配信・リマインド）が代わりに知らせる（元の題名・行き先で知らせ、確認済みなら知らせないため）。送信者向けの未確認アラートは、確認しても既読にならないので選ばない。メンション・お知らせ・TODO は、相手に通知があっても従来の総称文で知らせる。
+  - **復帰 push はベストエフォート 1 回**: 各行へ push を **1 度だけ**試行し、送る前に `snooze_notified_at = now` を刻む（成否に関わらず戻さない）。これにより **2 回目以降の実行では再送しない（冪等・上限 1 回）**。
     push 送信が例外でも `snooze_notified_at` を刻んで再送しない（旧仕様の「失敗行は stamp せず次回バッチで再試行」は **5 分毎の無限再試行**を招くため反転した）。
     失敗した事実は `log.error` に必ず残す（症状を隠さない＝根治原則）。`sent` カウンタは成功時のみ加算する。
     **恒久失敗のサブスク掃除は委譲**: 送信先が無効（HTTP 410/404）な Web Push サブスクは `WebPushService` が `deleteByEndpoint` で失効掃除し、429/5xx は内部で `MAX_RETRY_COUNT` までリトライしてから諦める。
@@ -159,34 +158,28 @@ MVP の「開いたら戻っている」だけでは能動的な催促が無い�
 push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userId}/queue/notifications` ＋ Web Push）は
 `NotificationEntity` を引数に取る設計で、**「通知行を作らず push のみ送る」クリーンな経路は存在しない**
 （`sendViaWebSocket`/`sendViaPush` ともに `NotificationMapper.toNotificationResponse(entity)` で DTO 化するため、
-永続化されていない transient entity を渡すのは脆い）。そのため設計書 §5 が提示する **方針 2** を採用した:
+永続化されていない transient entity を渡すのは脆い）。通知の行を持つ `NOTIFICATION` は元の行をそのまま渡せる。
+通知の行を持たないソース（TODO 等）は設計書 §5 が提示する **方針 2** を採用した:
 
-- 復帰 push は `NotificationHelper.notify` で **専用通知種別 `INBOX_SNOOZE_REVIVAL`** として発行する
+- 通知以外のソースの復帰 push は `NotificationHelper.notify` で **専用通知種別 `INBOX_SNOOZE_REVIVAL`** として発行する
   （定数: `com.mannschaft.app.inbox.InboxNotificationTypes.INBOX_SNOOZE_REVIVAL`）。
   - `source_type="INBOX_REVIVAL"` / `source_id=null` とし、`NotificationService` の visibility ガードは
     fail-soft で通過する（元項目の可視性はスヌーズ時に検証済み）。`actionUrl="/inbox"`。
-- **`NotificationInboxAdapter.fetch` でこの種別を除外**する
-  （Phase3 ③ で priority 第一順の `NotificationRepository.findInboxByUserIdOrderByPriorityThenCreatedAtDesc` に切替。
-  種別除外の WHERE 条件は同一・取得順を priority 第一にしたのが差分。created_at 降順のみの
-  `findByUserIdAndNotificationTypeNotOrderByCreatedAtDesc` は他用途向けに温存）。
+- **`NotificationInboxAdapter` はこの種別を 1 段目の読み取りから除外**する（`NotificationInboxRowRepository.findRows`）。
   → 復帰 push は**ベル/通知一覧には出る**（「あとで見るがそろそろ」の催促）が、
   **インボックス受信箱には新規カードを生まない**。受信箱には元のスヌーズ項目が §4・§5 の集約時判定で
   自然に復帰するのみ。これにより push 通知が NOTIFICATION ソースの inbox 項目を増殖させる二重化を根治する。
 
 ---
 
-## 6. 既存スヌーズの不整合是正（根治）
+## 6. 通知一覧のスヌーズとの一本化（CMP-261231-2120）
 
-現状 `notifications` のスヌーズは **フロント/バックエンドが疎通していない**：
+以前は通知一覧（ベル）のスヌーズが `POST /api/v1/notifications/{id}/snooze` で `notifications.snoozed_until` に保存するだけで、一覧からも件数からも隠れず、時刻に知らせもしなかった。受信箱のスヌーズとも互いに効かなかった。
 
-- フロント `useNotificationApi.snooze(id, duration)` は `{ duration }` を送る。
-- バックエンド `SnoozeRequest` は `snoozedUntil`（`@Future LocalDateTime`）を期待。
-- → フィールド名不一致で実質機能していない（対処療法で隠さず根治する＝CLAUDE.md 障害対応原則）。
-
-**是正方針（MVP に含む）**:
-1. インボックス API は `snoozedUntil`（ISO 日時）で統一。フロントがプリセットから日時を計算して送る。
-2. 既存ベル UI 経由の snooze も同 DTO に揃える（`useNotificationApi.snooze` を `{ snoozedUntil }` 送信に修正）。
-3. **二重管理の回避**: インボックス経路のスヌーズは `inbox_item_states` に一本化。集約の状態判定は **オーバーレイ優先 → 無ければ `notifications.snoozed_until` にフォールバック**（既存ベル経由 snooze との後方互換）。将来 `notifications.snoozed_until` をオーバーレイへ移送して deprecate（Phase 3、[04](./04_security_operations.md) §8）。
+1. スヌーズの状態は `inbox_item_states` だけに持つ。通知一覧も `POST /api/v1/inbox/snooze`（`sourceType=NOTIFICATION`）を呼び、旧 API は廃止した。
+2. `snoozedUntil`（ISO 日時・オフセット必須）は、フロントがプリセットから計算して送る。
+3. 旧列 `notifications.snoozed_until` は読み書きしない（列は残す）。まだ来ていない時刻の分は `V318.20261231131642` で `inbox_item_states` へ移した（既に受信箱の状態がある通知は上書きしない）。
+4. 通知の行に触る処理（未読へ戻す・送り直す）は、通知ドメインの窓口 `NotificationSnoozeService` に置く。受信箱は通知の Entity・Repository を触らない。
 
 ---
 
@@ -201,7 +194,7 @@ push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userI
 
 - **既定の行き先**: 関連ページ（`action_url`）がある確認通知はそちらへ移る。無ければ受信者のページ `/confirmations/{親id}`（F04.9。BE の正本は `ConfirmableNotificationLinks.receiverPath`）。受信者本人が読む API は `GET /api/v1/me/confirmable-notifications/{id}`。
 - **行き先の補完は受信者向けだけ**: 通知テーブルの行（`source_type=CONFIRMABLE_NOTIFICATION`）で `action_url` が空のとき `/confirmations/{親id}` で補うのは、受信者向けの通知種別（`ConfirmableNotificationLinks.RECIPIENT_NOTIFICATION_TYPES`: `CONFIRMABLE_NOTIFICATION` / `RECRUITMENT_PENALTY_APPLIED` / `CONFIRMABLE_NOTIFICATION_REMINDER` / `_REMINDER_1` / `_REMINDER_2`）だけ。送信者向けの未確認アラート（`CONFIRMABLE_NOTIFICATION_SENDER_ALERT`）は補わない（送信者は受信者ではないため、確認画面は 404 になる）。送信者アラートの行き先は、送信時の `action_url`（親の関連ページ）のまま。送信者の管理画面（FE の `/teams/{slug}/settings/confirmable-notifications` 等）は slug で表され、BE から組み立てる規約が無いため使わない。
-- **ACTIVE で絞る**: 親が `CANCELLED` / `EXPIRED` / `COMPLETED` の確認通知は、もう確認できないため確認必須（CONFIRMABLE ソース）に出さない（`findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(userId, Pageable)` が `n.status = 'ACTIVE'` で絞る）。
+- **ACTIVE で絞る**: 親が `CANCELLED` / `EXPIRED` / `COMPLETED` の確認通知は、もう確認できないため確認必須（CONFIRMABLE ソース）に出さない（`ConfirmableNotificationRecipientRepository.INBOX_WHERE` が `n.status = 'ACTIVE'` で絞る）。
 - **確認したあと**: CONFIRMABLE の行は消える（未確認だけを読むため）。あわせて、配信・リマインドで本人に作られた通知テーブルの行（`source_type=CONFIRMABLE_NOTIFICATION`・`source_id=親id`・`user_id=本人`、通知種別 `CONFIRMABLE_NOTIFICATION` / `RECRUITMENT_PENALTY_APPLIED` / `CONFIRMABLE_NOTIFICATION_REMINDER` / `_REMINDER_1` / `_REMINDER_2`）を、確認と同じトランザクションでまとめて既読にする（確認時に発行される `ConfirmableNotificationConfirmedEvent` を素の `@EventListener` の `ConfirmableNotificationConfirmedReadListener` が同期に受け、`NotificationRepository#markAsReadByUserIdAndSource` を呼ぶ。notifications は確認通知と同じ notification ドメインなので越境ではない。確認が巻き戻れば既読化も巻き戻る）。行は消さずに残り、インボックスのカードは既読（READ）として見える（行き先は上の既定の行き先）。アプリ内の確認・トークン URL の確認のどちらでも同じ。送信者向けの未確認アラート（`CONFIRMABLE_NOTIFICATION_SENDER_ALERT`）は送信者への別の知らせなので既読にしない。
 - **取り消し・期限切れになったとき**（マスター裁定）: 親が `CANCELLED` / `EXPIRED` になると、もう確認できないため、配信・リマインドで**全受信者**に作られた通知テーブルの行（`source_type=CONFIRMABLE_NOTIFICATION`・`source_id=親id`、受信者向けの通知種別 `ConfirmableNotificationLinks.RECIPIENT_NOTIFICATION_TYPES`）を、状態を変えたトランザクションの中でまとめて既読にする。取り消し（`ConfirmableNotificationConfirmService#cancel`）と期限切れ（`ConfirmableNotificationExpiryBatchService#expireOneWithLock`）が `ConfirmableNotificationClosedEvent` を発行し、素の `@EventListener` の `ConfirmableNotificationClosedReadListener` が同期に受けて `NotificationRepository#markAsReadBySource` を呼ぶ（確認したあとの既読化と同じ考え方。notification ドメインの中で閉じる。状態の変更が巻き戻れば既読化も巻き戻る）。UPDATE は `idx_notifications_source (source_type, source_id)` で 1 つの確認通知の行だけに絞った 1 文（行数は受信者数 × 受信者向け種別の数で頭打ち。チャンクに分けても同じトランザクションの中ではロック量が減らないため分けない）。送信者向けの未確認アラート（`CONFIRMABLE_NOTIFICATION_SENDER_ALERT`）とほかの確認通知の行は既読にしない。行は消さないので、インボックスのカードは既読（READ）として残る。
 - **脱退した人**: チーム・組織を脱退すると、そのスコープの確認通知について、受信者の行が除外扱いになり（CONFIRMABLE の行が消える）、ベルの通知の行（NOTIFICATION）も削除されるため、インボックスから両方が消える（CMP-261002-1602 AC1-11）。抜けたスコープを含む上位の組織スコープの確認通知も、抜けたことで宛先になれなくなったなら同じく両方が消える（例: 組織の配下のチームにだけいた人がそのチームを抜けた。配下の別のチームに残っていれば消えない）。宛先になれるかは配信と同じ展開で判定する（`ConfirmableRecipientReachService`。詳細は F04.9「脱退した人の扱い」）。
@@ -230,14 +223,14 @@ push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userI
 
 **誤突合の安全弁**: `terminalId` が null、または `sourceType` が `ReferenceType` に未マッピングの場合は正規化不能（`Optional.empty()`）とし、各アダプタが**自分自身キー**（当該項目に固有・他項目と決して衝突しない値）を `canonicalRef` に詰める。よって正規化不能な項目は決して他項目と同一グループにならない。
 
-### 8.2 畳み込み（`InboxAggregationService.foldByCanonicalRef`）
+### 8.2 畳み込み（`InboxAggregationService.fold`）
 
-`collectMergedItems` の後段で `canonicalRef` でグルーピングし、**2 件以上のグループのみ** 1 代表へ畳む（単一はアダプタ既定 `groupCount=1`・`groupMembers` 自分 1 件のまま）。
+1 段目（§4）で全項目の状態を決めたあと、 `canonicalRef` でグルーピングし、**2 件以上のグループのみ** 1 代表へ畳む（単一はアダプタ既定 `groupCount=1`・`groupMembers` 自分 1 件のまま）。
 
 - **代表**: グループ内で **`actionUrl` が空でない（null・空白のみでない）行を優先**し、その中で `ITEM_ORDER` 最上位（priority 最優先 → 新着）。全員が空なら `ITEM_ORDER` 最上位（CMP-261002-1602: 畳んだカードのリンクが空になる事故を防ぐ）。
 - **種類フィルタ（`sourceType`）**: 畳んだカードは、構成メンバー（`groupMembers`）の中に指定の種類の行が 1 つでもあれば出す。代表の行の種類だけでは判定しない（代表を `actionUrl` で選ぶため、例えば CONFIRMABLE で絞ったときに代表が NOTIFICATION のカードが消えないようにする・CMP-261002-1602）。
 - **`groupCount`**（`InboxItemDto.groupCount`・int）: 構成メンバー件数。FE の「N 件」バッジ用。
-- **`groupMembers`**（`List<InboxItemRef{sourceType, sourceId}>`）: 全構成メンバーの `(sourceType, sourceId)` を公開。FE は **Phase 2 の bulk triage API** で各メンバーへ一括適用し「片方だけ既読/アーカイブ」を防ぐ（BE triage API は単一のまま＝今回はデータ公開のみ）。
+- **`groupMembers`**（`List<InboxItemRef{sourceType, sourceId}>`）: 全構成メンバーの `(sourceType, sourceId)` を公開。FE は **Phase 2 の bulk triage API** で各メンバーへ一括適用し（50 件を超える束は分けて送る。[04](./04_security_operations.md) §4）「片方だけ既読/アーカイブ」を防ぐ（BE triage API は単一のまま＝今回はデータ公開のみ）。
 - **state**: 構成メンバーの最も未処理側（UNREAD > READ > SNOOZED > ARCHIVED の優先順）。
 - **labels**: 全メンバーのラベル和集合（`labelId` で重複排除）。
 
@@ -248,11 +241,11 @@ push 基盤（`NotificationDispatchService.dispatch` → WebSocket `/user/{userI
 ## 9. 主要フロー（まとめ）
 
 ```
-[一覧]   GET /inbox → アダプタ並列読取 → オーバーレイ/ラベルまとめ取り
-         → 状態マージ → フィルタ → ソート → ページスライス
+[一覧]   GET /inbox → 全項目の判定用の列を読取 → 状態マージ → 名寄せ → フィルタ → ソート → ページスライス
+         → 表示する 1 ページ分の題名・本文・行き先・ラベルを読取（§4）
 [退避]   POST /inbox/snooze|archive → inbox_item_states upsert（楽観更新で即UI反映）
 [復帰]   時刻到来 → 次回 GET /inbox（state=INBOX）で自動的に再表示
-         ＋ Phase3 ②: 5分毎バッチが復帰push（INBOX_SNOOZE_REVIVAL）を1度だけ送る（受信箱には増殖させない・§5.1）
+         ＋ Phase3 ②: 5分毎バッチが復帰pushを1度だけ送る（通知は元の行を送り直し、他のソースは INBOX_SNOOZE_REVIVAL。受信箱には増殖させない・§5.1）
 [ラベル] POST /inbox/labels/{id}/assign → inbox_label_links insert（重複は冪等）
 [提案]   GET /inbox の各カードに suggestedLabels[] を導出（非永続）
          → 提案チップ 1 タップ → POST /inbox/labels/suggest-apply（find-or-create + assign・冪等）

@@ -243,6 +243,17 @@ class BulletinSurveyDraftThreadVisibilityIT extends AbstractMySqlIntegrationTest
         assertThat(readThreadIdsOf(memberId))
                 .contains(plainThreadId, publishedSurveyThreadId)
                 .doesNotContain(draftSurveyThreadId);
+        assertThat(threadRepository.findById(plainThreadId).orElseThrow().getReadCount()).isEqualTo(1);
+        assertThat(threadRepository.findById(publishedSurveyThreadId).orElseThrow().getReadCount()).isEqualTo(1);
+        assertThat(threadRepository.findById(draftSurveyThreadId).orElseThrow().getReadCount()).isZero();
+        mockMvc.perform(post("/api/v1/bulletin/threads/read-all")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"scopeType\":\"TEAM\",\"scopeId\":" + teamAId + "}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.markedCount").value(0));
+        em.flush();
+        em.clear();
+        assertThat(threadRepository.findById(plainThreadId).orElseThrow().getReadCount()).isEqualTo(1);
     }
 
     @Test

@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.forms.FormSubmissionTestData.Res;
 import com.mannschaft.app.forms.FormSubmissionTestData.Scope;
 import com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -36,7 +37,7 @@ import static org.assertj.core.api.Assertions.assertThat;
  * 公開できない選択肢を持ったまま公開中にならない。
  *
  * <p>別のトランザクションがテンプレート行を排他ロックしている間に、1件目がロック待ちに入ったことを
- * DB で確かめてから2件目を送り、2件とも待ってから放す。項目表の外部キーは Flyway の実スキーマにしか無い。</p>
+ * DB で確かめてから2件目を送り、2件目が共通親行を待ってから放す。項目表の外部キーは Flyway の実スキーマにしか無い。</p>
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractFlywaySchemaIntegrationTest#isDockerAvailable")
 @DisplayName("フォームの公開と項目更新の直列化（E3・実スキーマ）")
@@ -59,6 +60,14 @@ class FormTemplatePublishRaceFlywayIT extends AbstractFlywaySchemaIntegrationTes
 
     @AfterEach
     void deleteData() {
+        if (data.scopeId != null) {
+            data.inTx(() -> {
+                for (Scope scope : Scope.values()) {
+                    ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, scope.name(), data.scopeId);
+                }
+                return null;
+            });
+        }
         data.delete();
     }
 
@@ -128,9 +137,9 @@ class FormTemplatePublishRaceFlywayIT extends AbstractFlywaySchemaIntegrationTes
             try {
                 assertThat(locked.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
                 Future<Res> one = executor.submit(first::get);
-                awaitWaiters(1, one);
+                awaitWaiter("form_templates", one);
                 Future<Res> two = executor.submit(second::get);
-                awaitWaiters(2, two);
+                awaitWaiter("scope_lifecycle_locks", two);
                 release.countDown();
                 return List.of(one.get(WAIT_SECONDS, TimeUnit.SECONDS), two.get(WAIT_SECONDS, TimeUnit.SECONDS));
             } finally {
@@ -140,21 +149,21 @@ class FormTemplatePublishRaceFlywayIT extends AbstractFlywaySchemaIntegrationTes
         }
     }
 
-    private void awaitWaiters(int count, Future<Res> latest) throws Exception {
+    private void awaitWaiter(String table, Future<Res> latest) throws Exception {
         long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(30);
         try (Connection root = DriverManager.getConnection(MYSQL.getJdbcUrl(), "root", MYSQL.getPassword());
              var statement = root.createStatement()) {
             while (true) {
                 try (var rows = statement.executeQuery("SELECT COUNT(DISTINCT ENGINE_TRANSACTION_ID) "
                         + "FROM performance_schema.data_locks WHERE OBJECT_SCHEMA = '" + MYSQL.getDatabaseName()
-                        + "' AND OBJECT_NAME = 'form_templates' AND LOCK_STATUS = 'WAITING'")) {
+                        + "' AND OBJECT_NAME = '" + table + "' AND LOCK_STATUS = 'WAITING'")) {
                     rows.next();
-                    if (rows.getInt(1) >= count) {
+                    if (rows.getInt(1) > 0) {
                         return;
                     }
                 }
-                assertThat(latest.isDone()).as("テンプレート行のロックを待たずに応答した").isFalse();
-                assertThat(System.nanoTime()).as("テンプレート行のロック待ちに入らない").isLessThan(deadline);
+                assertThat(latest.isDone()).as("%s のロックを待たずに応答した", table).isFalse();
+                assertThat(System.nanoTime()).as("%s のロック待ちに入らない", table).isLessThan(deadline);
                 LockSupport.parkNanos(TimeUnit.MILLISECONDS.toNanos(20));
             }
         }

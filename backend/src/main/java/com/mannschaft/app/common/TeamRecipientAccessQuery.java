@@ -66,6 +66,13 @@ public interface TeamRecipientAccessQuery {
     Set<Long> findActiveMemberKindMembers(Long teamId, Collection<Long> userIds);
 
     /**
+     * {@link #findActiveMemberKindMembers} の組織版（CMP-261217-1436。募集管理の門の在籍確認をチームと同じ基準に揃える）。
+     * 在籍条件は同じ定数（在籍中かつアーカイブされていない行が 1 つ以上・在籍中の SUPPORTER 種別の行が無い・利用者が未削除かつ
+     * ACTIVE）で、スコープだけ ORGANIZATION にしたもの。native クエリ 1 本で、ユーザー数に比例しない。
+     */
+    Set<Long> findActiveMemberKindOrganizationMembers(Long organizationId, Collection<Long> userIds);
+
+    /**
      * スコープ（TEAM / ORGANIZATION）の<b>有効な正式メンバー</b>の利用者 ID を昇順で返す（CMP-261225-2346。インシデントの
      * 担当者の検証と候補一覧が共有する）。native クエリ 1 本。
      *

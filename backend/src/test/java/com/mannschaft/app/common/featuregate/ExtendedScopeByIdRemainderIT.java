@@ -375,8 +375,6 @@ class ExtendedScopeByIdRemainderIT extends AbstractMySqlIntegrationTest {
     enum Route {
         NOTIFICATION_READ(HttpMethod.POST, "/api/v1/notifications/{cn}/read", null, Visibility.OWNER_ONLY, true),
         NOTIFICATION_UNREAD(HttpMethod.POST, "/api/v1/notifications/{cnr}/unread", null, Visibility.OWNER_ONLY, true),
-        NOTIFICATION_SNOOZE(HttpMethod.POST, "/api/v1/notifications/{cn}/snooze",
-                "{\"snoozedUntil\":\"2099-01-01T00:00:00+09:00\"}", Visibility.OWNER_ONLY, true),
         CONFIRMABLE_DETAIL(HttpMethod.GET, "/api/v1/me/confirmable-notifications/{cc}", null,
                 Visibility.OWNER_ONLY, true),
         CONFIRMABLE_CONFIRM(HttpMethod.POST, "/api/v1/me/confirmable-notifications/{cc}/confirm", null,

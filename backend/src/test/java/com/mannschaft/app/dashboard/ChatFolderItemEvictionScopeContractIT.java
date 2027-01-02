@@ -2,6 +2,8 @@ package com.mannschaft.app.dashboard;
 
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.contact.entity.ContactRequestEntity;
+import com.mannschaft.app.contact.repository.ContactRequestRepository;
 import com.mannschaft.app.dashboard.entity.ChatContactFolderEntity;
 import com.mannschaft.app.dashboard.entity.ChatContactFolderItemEntity;
 import com.mannschaft.app.dashboard.repository.ChatContactFolderItemRepository;
@@ -75,22 +77,31 @@ class ChatFolderItemEvictionScopeContractIT extends AbstractMySqlIntegrationTest
     @Autowired
     private ChatContactFolderItemRepository folderItemRepository;
 
+    @Autowired
+    private ContactRequestRepository contactRequestRepository;
+
     @PersistenceContext
     private EntityManager em;
 
-    private static final Long SHARED_ITEM_ID = 999L; // userA・userB 双方が各自フォルダに持つ共有アイテムID
 
     private Long userAId;
     private Long userBId;
+    private Long sharedContactId; // userA・userB 双方が各自フォルダに持つ共有アイテムID（双方と申請が承認済みの連絡先）
 
-    private Long folderA1Id; // userA 所有・SHARED_ITEM_ID を既に保持
+    private Long folderA1Id; // userA 所有・sharedContactId を既に保持
     private Long folderA2Id; // userA 所有・移動先
-    private Long folderBId;  // userB 所有・SHARED_ITEM_ID を保持（eviction 被害者候補）
+    private Long folderBId;  // userB 所有・sharedContactId を保持（eviction 被害者候補）
 
     @BeforeEach
     void setUp() {
         userAId = insertUser("chatfolderauthz-user-a@example.com");
         userBId = insertUser("chatfolderauthz-user-b@example.com");
+        // CMP-261231-2005: 連絡先として登録できるのは関係のある相手だけなので、共有する相手を双方の正当な連絡先にする
+        sharedContactId = insertUser("chatfolderauthz-shared@example.com");
+        for (Long ownerId : List.of(userAId, userBId)) {
+            contactRequestRepository.save(ContactRequestEntity.builder()
+                    .requesterId(ownerId).targetId(sharedContactId).status("ACCEPTED").build());
+        }
 
         ChatContactFolderEntity folderA1 = folderRepository.save(ChatContactFolderEntity.builder()
                 .userId(userAId).name("CHATFOLDERAUTHZ A-1").sortOrder(0).build());
@@ -104,12 +115,12 @@ class ChatFolderItemEvictionScopeContractIT extends AbstractMySqlIntegrationTest
                 .userId(userBId).name("CHATFOLDERAUTHZ B").sortOrder(0).build());
         folderBId = folderB.getId();
 
-        // userA・userB 双方が同一 itemType/itemId（CONTACT/SHARED_ITEM_ID）を
+        // userA・userB 双方が同一 itemType/itemId（CONTACT/sharedContactId）を
         // 各自のフォルダに割り当て済みの状態を再現する。
         folderItemRepository.save(ChatContactFolderItemEntity.builder()
-                .folderId(folderA1Id).itemType(FolderItemType.CONTACT).itemId(SHARED_ITEM_ID).build());
+                .folderId(folderA1Id).itemType(FolderItemType.CONTACT).itemId(sharedContactId).build());
         folderItemRepository.save(ChatContactFolderItemEntity.builder()
-                .folderId(folderBId).itemType(FolderItemType.CONTACT).itemId(SHARED_ITEM_ID).build());
+                .folderId(folderBId).itemType(FolderItemType.CONTACT).itemId(sharedContactId).build());
 
         em.flush();
         em.clear();
@@ -136,7 +147,7 @@ class ChatFolderItemEvictionScopeContractIT extends AbstractMySqlIntegrationTest
             // userB の割り当て行が生存していること（BOLA 根治の核心アサーション）
             Optional<ChatContactFolderItemEntity> survivingB =
                     folderItemRepository.findByFolderOwnerAndItemTypeAndItemId(
-                            userBId, FolderItemType.CONTACT, SHARED_ITEM_ID);
+                            userBId, FolderItemType.CONTACT, sharedContactId);
             assertThat(survivingB).isPresent();
             assertThat(survivingB.get().getFolderId()).isEqualTo(folderBId);
         }
@@ -153,7 +164,7 @@ class ChatFolderItemEvictionScopeContractIT extends AbstractMySqlIntegrationTest
 
             Optional<ChatContactFolderItemEntity> movedA =
                     folderItemRepository.findByFolderOwnerAndItemTypeAndItemId(
-                            userAId, FolderItemType.CONTACT, SHARED_ITEM_ID);
+                            userAId, FolderItemType.CONTACT, sharedContactId);
             assertThat(movedA).isPresent();
             assertThat(movedA.get().getFolderId()).isEqualTo(folderA2Id);
 
@@ -166,7 +177,7 @@ class ChatFolderItemEvictionScopeContractIT extends AbstractMySqlIntegrationTest
         private Map<String, Object> assignBody() {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("itemType", "CONTACT");
-            body.put("itemId", SHARED_ITEM_ID);
+            body.put("itemId", sharedContactId);
             return body;
         }
     }
@@ -186,7 +197,7 @@ class ChatFolderItemEvictionScopeContractIT extends AbstractMySqlIntegrationTest
 
             Map<String, Object> item = new LinkedHashMap<>();
             item.put("itemType", "CONTACT");
-            item.put("itemId", SHARED_ITEM_ID);
+            item.put("itemId", sharedContactId);
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("items", List.of(item));
 
@@ -197,7 +208,7 @@ class ChatFolderItemEvictionScopeContractIT extends AbstractMySqlIntegrationTest
 
             Optional<ChatContactFolderItemEntity> survivingB =
                     folderItemRepository.findByFolderOwnerAndItemTypeAndItemId(
-                            userBId, FolderItemType.CONTACT, SHARED_ITEM_ID);
+                            userBId, FolderItemType.CONTACT, sharedContactId);
             assertThat(survivingB).isPresent();
             assertThat(survivingB.get().getFolderId()).isEqualTo(folderBId);
         }

@@ -62,6 +62,9 @@ class BlogPostPublicVisibleControllerTest {
     private BlogPostService postService;
 
     @MockitoBean
+    private com.mannschaft.app.cms.service.BlogPostDirectWriteFacade postWrites;
+
+    @MockitoBean
     private com.mannschaft.app.cms.service.BlogPostDuplicateService duplicateService;
 
     @MockitoBean

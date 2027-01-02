@@ -7,6 +7,7 @@ import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -74,4 +75,21 @@ public interface InboxItemStateRepository
             + "AND e.archivedAt IS NULL "
             + "ORDER BY e.snoozedUntil ASC")
     List<InboxItemStateEntity> findDueForRevival(@Param("now") LocalDateTime now, Pageable pageable);
+
+    /**
+     * 復帰の知らせを送る権利を 1 行だけ原子的に取る（{@code snooze_notified_at} を刻む。CMP-261231-2120）。
+     *
+     * <p>{@link #findDueForRevival} と同じ条件を WHERE に持つので、取得のあとに再スヌーズ・保管された行や、別の実行が
+     * 先に取った行では 0 を返す（読み取った古い内容で利用者の操作を上書きしない）。1 を返した呼び出しだけが知らせる。</p>
+     *
+     * @return 取れたら 1、対象でなくなっていれば 0
+     */
+    @Modifying
+    @Transactional
+    @Query("UPDATE InboxItemStateEntity e SET e.snoozeNotifiedAt = :now, e.updatedAt = :now "
+            + "WHERE e.id = :id AND e.userId = :userId "
+            + "AND e.snoozedUntil <= :now "
+            + "AND e.snoozeNotifiedAt IS NULL "
+            + "AND e.archivedAt IS NULL")
+    int claimRevival(@Param("id") UUID id, @Param("userId") Long userId, @Param("now") LocalDateTime now);
 }

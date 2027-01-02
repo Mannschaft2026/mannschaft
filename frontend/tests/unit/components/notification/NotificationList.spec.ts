@@ -19,7 +19,7 @@ const mocks = vi.hoisted(() => ({
     markAsRead: vi.fn(),
     markAsUnread: vi.fn(),
     markAllAsRead: vi.fn(),
-    snooze: vi.fn(),
+    getUnreadCount: vi.fn().mockResolvedValue({ data: { unreadCount: 0 } }),
   },
   confirmableApi: {
     confirmNotification: vi.fn(),
@@ -36,6 +36,9 @@ const mocks = vi.hoisted(() => ({
 
 vi.mock('~/composables/useNotificationApi', () => ({
   useNotificationApi: () => mocks.notificationApi,
+}))
+vi.mock('~/composables/useInboxApi', () => ({
+  useInboxApi: () => ({ snooze: vi.fn() }),
 }))
 vi.mock('~/composables/useConfirmableNotificationApi', () => ({
   useConfirmableNotificationApi: () => mocks.confirmableApi,
@@ -54,6 +57,9 @@ vi.mock('~/composables/useRelativeTime', () => ({
 }))
 vi.mock('~/stores/useAuthStore', () => ({
   useAuthStore: () => mocks.authStore,
+}))
+vi.mock('~/stores/useInboxStore', () => ({
+  useInboxStore: () => ({ fetchSummary: vi.fn() }),
 }))
 vi.mock('~/stores/useNotificationStore', () => ({
   useNotificationStore: () => mocks.notificationStore,
@@ -86,6 +92,7 @@ vi.mock('#imports', () => ({
   onUnmounted,
   useState: (_key: string, init: () => unknown) => ref(init()),
   useNotificationApi: () => mocks.notificationApi,
+  useInboxApi: () => ({ snooze: vi.fn() }),
   useConfirmableNotificationApi: () => mocks.confirmableApi,
   useEmergencyClosureApi: () => ({ confirmClosure: mocks.confirmClosure }),
   useErrorReport: () => ({ captureQuiet: mocks.captureQuiet }),

@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { defineComponent, h } from 'vue'
 import { flushPromises, mount } from '@vue/test-utils'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
+import { createPinia } from 'pinia'
 import { createI18n } from 'vue-i18n'
 import Dashboard from '~/pages/organizations/[slug]/advertiser/index.vue'
 import Invoices from '~/pages/organizations/[slug]/advertiser/invoices.vue'
@@ -71,7 +72,7 @@ function render(component: Parameters<typeof mount>[0], locale: Locale) {
   const stubs = Object.fromEntries(
     ['PageHeader', 'SectionCard', 'Button', 'Select', 'Column', 'Dialog', 'Message', 'InputText', 'InputNumber', 'Textarea', 'Tag', 'ProgressBar', 'LoadingBounce', 'DashboardErrorState', 'NuxtLink'].map(n => [n, passthrough]),
   )
-  const wrapper = mount(component, { global: { plugins: [i18n], stubs: { ...stubs, DataTable: table } } })
+  const wrapper = mount(component, { global: { plugins: [i18n, createPinia()], stubs: { ...stubs, DataTable: table } } })
   return { wrapper, i18n }
 }
 

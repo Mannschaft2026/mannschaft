@@ -20,6 +20,7 @@ import com.mannschaft.app.inbox.service.InboxAccessGuard;
 import com.mannschaft.app.inbox.service.InboxAggregationService;
 import com.mannschaft.app.inbox.service.InboxBulkService;
 import com.mannschaft.app.inbox.service.InboxLabelService;
+import com.mannschaft.app.inbox.service.InboxSnoozeService;
 import com.mannschaft.app.inbox.service.InboxTriageService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -61,6 +62,7 @@ public class InboxController {
 
     private final InboxAggregationService aggregationService;
     private final InboxTriageService triageService;
+    private final InboxSnoozeService snoozeService;
     private final InboxLabelService labelService;
     private final InboxBulkService bulkService;
     /**
@@ -109,12 +111,12 @@ public class InboxController {
 
     @PostMapping("/snooze")
     @Operation(summary = "スヌーズ",
-            description = "通知を指定時刻まで受信箱から隠す（upsert）。時刻到来で自動復帰する。")
+            description = "通知を指定時刻まで受信箱と通知一覧から隠す（upsert）。1 枚に畳まれる相手も一緒に隠す。時刻到来で自動復帰する。")
     public ResponseEntity<ApiResponse<InboxItemDto>> snooze(
             @Valid @RequestBody SnoozeInboxRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
         inboxAccessGuard.requireSourceInScope(userId, request.getSourceType(), request.getSourceId());
-        InboxItemDto item = triageService.snooze(
+        InboxItemDto item = snoozeService.snooze(
                 userId, request.getSourceType(), request.getSourceId(), request.getSnoozedUntil());
         return ResponseEntity.ok(ApiResponse.of(item));
     }

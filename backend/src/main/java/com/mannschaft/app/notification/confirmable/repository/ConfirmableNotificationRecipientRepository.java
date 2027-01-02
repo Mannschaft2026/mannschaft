@@ -3,6 +3,7 @@ package com.mannschaft.app.notification.confirmable.repository;
 import com.mannschaft.app.membership.ScopeType;
 import com.mannschaft.app.notification.confirmable.entity.ConfirmableNotificationRecipientEntity;
 import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Limit;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.EntityGraph;
@@ -11,6 +12,7 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -107,27 +109,35 @@ public interface ConfirmableNotificationRecipientRepository
             @Param("userId") Long userId);
 
     /**
-     * ユーザーの未確認かつ除外されていない受信者一覧を、親 {@code confirmableNotification} を
-     * JOIN FETCH しつつ<b>境界付きウィンドウ</b>で取得する（F04.11 統合インボックス Phase3 ③ 用）。
-     *
-     * <p>{@link #findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(Long)} と同じ絞り込みに加え、
-     * <b>親が ACTIVE のものだけ</b>に絞る（CMP-261002-1602 AC1-10: 取り消し・期限切れ・完了の確認通知は、もう確認
-     * できないため「確認必須」として出さない）。同じ N+1 防止（親を同一クエリで取得）だが、{@link Pageable} で取得件数に上限を設けて無制限 fetch を
-     * 避ける（設計書 03_business_logic.md §4）。親 created_at 降順で「直近の保留中」を優先して上位を返すため、
-     * 集約側の新着優先順序と整合する。{@code JOIN FETCH} 対象は to-one（コレクションでない）ため
-     * ページングはメモリではなく SQL の {@code LIMIT} で効く。</p>
-     *
-     * @param userId   対象ユーザーID
-     * @param pageable 取得上限（{@code PageRequest.of(0, window)}）
-     * @return 未確認受信者リスト（親付き・最大 window 件・親 created_at 降順）
+     * 受信箱に出す受信者行の条件: 本人宛て・未確認・未除外で、<b>親が ACTIVE</b>（CMP-261002-1602 AC1-10: 取り消し・期限切れ・
+     * 完了の確認通知は、もう確認できないため「確認必須」として出さない）。全件の判定と表示分の中身で同じ文字列を使う。
      */
-    @Query("SELECT r FROM ConfirmableNotificationRecipientEntity r " +
-           "JOIN FETCH r.confirmableNotification n " +
-           "WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL " +
-           "AND n.status = 'ACTIVE' " +
-           "ORDER BY n.createdAt DESC, r.id DESC")
-    List<ConfirmableNotificationRecipientEntity> findByUserIdAndIsConfirmedFalseAndExcludedAtIsNullWithNotification(
-            @Param("userId") Long userId, Pageable pageable);
+    String INBOX_WHERE = " FROM ConfirmableNotificationRecipientEntity r JOIN r.confirmableNotification n"
+            + " WHERE r.user.id = :userId AND r.isConfirmed = false AND r.excludedAt IS NULL AND n.status = 'ACTIVE'";
+
+    /** 受信箱に表示する中身。 */
+    interface InboxContent {
+        Long getId();
+
+        Long getNotificationId();
+
+        String getTitle();
+
+        String getBody();
+
+        String getActionUrl();
+    }
+
+    /** 受信箱の 1 段目: 条件に合う受信者行の判定用の行を、親の新しい順に最大 {@code limit} 件返す（CMP-270101-0901）。 */
+    @Query("SELECT r.id AS id, n.id AS notificationId, n.priority AS priority, n.deadlineAt AS deadlineAt,"
+            + " n.scopeType AS scopeType, n.scopeId AS scopeId, n.createdAt AS createdAt" + INBOX_WHERE
+            + " ORDER BY n.createdAt DESC, r.id DESC")
+    List<ConfirmableInboxRow> findInboxRows(@Param("userId") Long userId, Limit limit);
+
+    /** 受信箱の 2 段目: 指定した受信者行のうち、いまも条件に合うものの中身（CMP-270101-0901）。 */
+    @Query("SELECT r.id AS id, n.id AS notificationId, n.title AS title, n.body AS body, n.actionUrl AS actionUrl"
+            + INBOX_WHERE + " AND r.id IN :ids")
+    List<InboxContent> findInboxContents(@Param("userId") Long userId, @Param("ids") Collection<Long> ids);
 
     /**
      * 通知IDに紐づく未確認かつ除外されていない受信者を取得する（リマインドバッチ用）。
