@@ -22,6 +22,7 @@ import com.mannschaft.app.team.entity.TeamOrgMembershipEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.assertj.core.api.SoftAssertions;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -34,6 +35,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -131,12 +133,28 @@ class AnnouncementBulletinThreadDeletedSourceIT extends AbstractMySqlIntegration
     private Long t2;
     private Map<String, Long> people;
 
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    private final List<TeamOrgFixtureHelper.CommittedScope> committedParents = new ArrayList<>();
+
+    private Long commitParent(ScopeType scope, String name, String slug) {
+        var parent = TeamOrgFixtureHelper.commitScope(transactionManager, em, scope, name, slug);
+        committedParents.add(parent);
+        return parent.id();
+    }
+
+    @AfterEach
+    void removeCommittedParents() {
+        committedParents.forEach(parent -> parent.rollbackAndDelete(transactionManager, em));
+    }
+
     @BeforeEach
     void setUp() {
         key = UUID.randomUUID().toString().substring(0, 8);
-        orgX = TeamOrgFixtureHelper.insertOrganization(em, "S3 組織X " + key, "s3-x-" + key);
+        orgX = commitParent(ScopeType.ORGANIZATION, "S3 組織X " + key, "s3-x-" + key);
         east = saveGroup("東");
-        t1 = TeamOrgFixtureHelper.insertTeam(em, "S3 T1 " + key, "s3-t1-" + key);
+        t1 = commitParent(ScopeType.TEAM, "S3 T1 " + key, "s3-t1-" + key);
         t2 = TeamOrgFixtureHelper.insertTeam(em, "S3 T2 " + key, "s3-t2-" + key);
         affiliate(t1, east);
         affiliate(t2, null);

@@ -18,6 +18,7 @@ import com.mannschaft.app.committee.entity.DistributionScope;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.survey.SurveyStatus;
 import com.mannschaft.app.survey.entity.SurveyEntity;
@@ -25,6 +26,7 @@ import com.mannschaft.app.timeline.PostScopeType;
 import com.mannschaft.app.timeline.entity.TimelinePostEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -37,10 +39,12 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -126,6 +130,22 @@ class AnnouncementCreateSourceConcealmentIT extends AbstractMySqlIntegrationTest
     enum BlogState {
         FOREIGN_PUBLISHED, PERSONAL_PUBLISHED, SOCIAL_PROFILE, SAME_SCOPE_DRAFT, SAME_SCOPE_PUBLISHED,
         SAME_SCOPE_ANNOUNCED
+    }
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    private final List<TeamOrgFixtureHelper.CommittedScope> committedParents = new ArrayList<>();
+
+    private Long commitParent(ScopeType scope, String name, String slug) {
+        var parent = TeamOrgFixtureHelper.commitScope(transactionManager, em, scope, name, slug);
+        committedParents.add(parent);
+        return parent.id();
+    }
+
+    @AfterEach
+    void removeCommittedParents() {
+        committedParents.forEach(parent -> parent.rollbackAndDelete(transactionManager, em));
     }
 
     @BeforeEach
@@ -533,22 +553,11 @@ class AnnouncementCreateSourceConcealmentIT extends AbstractMySqlIntegrationTest
     }
 
     private Long insertTeam(String label) {
-        String name = "CMP1137 チーム" + label + " " + key;
-        em.createNativeQuery("INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                        + "created_at, updated_at) VALUES (:n, 'PUBLIC', 1, 0, 0, :s, NOW(), NOW())")
-                .setParameter("n", name).setParameter("s", "c1137" + label + "-" + key).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :n")
-                .setParameter("n", name).getSingleResult()).longValue();
+        return commitParent(ScopeType.TEAM, "CMP1137 チーム" + label + " " + key, "c1137" + label + "-" + key);
     }
 
     private Long insertOrganization(String label) {
-        String name = "CMP1137 組織" + label + " " + key;
-        em.createNativeQuery("INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                        + "supporter_enabled, version, slug, created_at, updated_at) "
-                        + "VALUES (:n, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :s, NOW(), NOW())")
-                .setParameter("n", name).setParameter("s", "c1137o" + label + "-" + key).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :n")
-                .setParameter("n", name).getSingleResult()).longValue();
+        return commitParent(ScopeType.ORGANIZATION, "CMP1137 組織" + label + " " + key, "c1137o" + label + "-" + key);
     }
 
     private Long insertUser(String label) {

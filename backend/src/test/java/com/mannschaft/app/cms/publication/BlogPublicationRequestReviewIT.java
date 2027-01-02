@@ -40,6 +40,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @DisplayName("CMP-261207-0834 掲載申請の承認・却下（試練）")
 class BlogPublicationRequestReviewIT extends BlogPublicationItSupport {
 
+    @Override
+    protected boolean requiresCommittedSoccerTeam() {
+        return true;
+    }
+
+
     private UUID pendingToSoccer(long postId) {
         return pendingRequest(postId, c.yamada, c.soccer, null, Visibility.MEMBERS_ONLY);
     }

@@ -35,6 +35,12 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 @DisplayName("CMP-261207-0834 写しの書込封鎖（試練）")
 class BlogPublicationCopyWriteBlockIT extends BlogPublicationItSupport {
 
+    @Override
+    protected boolean requiresCommittedSoccerTeam() {
+        return true;
+    }
+
+
     private static final String POSTS = "/api/v1/blog/posts";
 
     /** 写しへの書込経路（AC-44 の 9 経路）。 */
