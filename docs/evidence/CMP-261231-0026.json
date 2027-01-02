@@ -1,0 +1,194 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261231-0026",
+  "scope": "app",
+  "implementation": {
+    "pr": 7112,
+    "sha": "3c48bf9bb8ae0f10d0fc0b02a51313399d784378"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "匿名の締切前は、作成者・管理者・結果閲覧者・一般メンバーの誰にも、結果・チーム別内訳・CSV・詳細のどの経路でも回答内容を返さない",
+      "tests": [
+        {
+          "name": "AC-1: 締切前は作成者・管理者・結果閲覧者・一般メンバーの誰にも結果を返さない（SYSTEM_ADMIN は部外者と同じ拒否）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        },
+        {
+          "name": "AC-1: 締切前はチーム別内訳（total も選択肢の集計を含む）も返さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        },
+        {
+          "name": "AC-1: 締切前の CSV は 200 で概要だけを返し、5人未満とは別の注記を付ける",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        },
+        {
+          "name": "AC-1: 締切前の詳細は viewerCanViewResults=false・理由 BEFORE_CLOSE",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "締切後は4人で伏せ、5人ちょうどで見せる。0人でもエラーにしない",
+      "tests": [
+        {
+          "name": "AC-2: 締切後でも4人では伏せ、5人ちょうどで見せる（CLOSED・ARCHIVED・期限切れの公開中）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        },
+        {
+          "name": "AC-2: 締切後5人なら管理者・結果閲覧者・一般メンバーにも従来の権限どおり見せる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        },
+        {
+          "name": "AC-2: 人数は行数ではなく実回答者の DISTINCT で数える",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        },
+        {
+          "name": "AC-2: 回答0人でも例外にならない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "匿名の回答者一覧の時刻は空で、CSV に回答日時の列が無い",
+      "tests": [
+        {
+          "name": "AC-3: 匿名の回答者一覧は締切の前後とも回答時刻を返さず、回答の有無は従来どおり返す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        },
+        {
+          "name": "AC-3: 匿名の詳細 CSV に回答日時の列が無い（回答者列の「匿名」は残る）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "回答の順番と回答者を入れ替えても、自由記述と CSV の並びが変わらない",
+      "tests": [
+        {
+          "name": "AC-4: 回答者の割り当てと投入順を入れ替えても、結果と CSV の並びが同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "匿名は期限後の延長を 409 で断り締切を変えない。期限前の延長はできる",
+      "tests": [
+        {
+          "name": "AC-5: 匿名は期限を過ぎたら延長できず（409）締切も変わらない。期限前は延長できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "部外者・他チーム・未ログイン・結果を見られないメンバーへの応答は変わらず、伏せた理由も漏らさない",
+      "tests": [
+        {
+          "name": "AC-6: 部外者・他チームの管理者・未ログインの応答は従来どおりで、伏せた理由を漏らさない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        },
+        {
+          "name": "AC-6: 本来結果を見られないメンバー（未回答の AFTER_RESPONSE・締切前の AFTER_CLOSE・内訳の権限なし）に理由を返さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "記名アンケートの動作は変わらない",
+      "tests": [
+        {
+          "name": "AC-7: 記名は締切前・1人でも結果が見え、時刻・回答順・CSV・延長は従来どおり",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "詳細画面・チーム別内訳・ウィジェットに、伏せた理由を出す",
+      "tests": [
+        {
+          "name": "SRP-006: 403 %s は権限なしではなく伏せた理由を表示する（再試行ボタン・失敗通知は出さない）",
+          "evidence": "frontend/tests/unit/components/survey/SurveyResultsPanel.spec.ts"
+        },
+        {
+          "name": "STB-004: 403 %s は権限なしではなく伏せた理由を表示し、再試行ボタンは出さない",
+          "evidence": "frontend/tests/unit/components/survey/SurveyTeamBreakdownPanel.spec.ts"
+        },
+        {
+          "name": "403 %s は理由を出し、エラー報告へ送らない",
+          "evidence": "frontend/tests/unit/components/widgets/WidgetSurveyResults.spec.ts"
+        },
+        {
+          "name": "SURVEY-005d: 匿名アンケートの結果を伏せる理由と回答導線",
+          "evidence": "frontend/tests/e2e/surveys/survey-results-visibility.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "シリーズ比較で、伏せる回の集計だけを除く",
+      "tests": [
+        {
+          "name": "AC-9: シリーズ比較は伏せる回の集計だけを除き、概要は残す",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        },
+        {
+          "name": "AC-9: 見せられる回が1回だけになった設問は比較に載せない。記名の回は締切前でも従来どおり載る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/survey/SurveyAnonymousResultsPrivacyIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53086656950
+    },
+    {
+      "runId": 53086656957
+    },
+    {
+      "runId": 53086656984
+    },
+    {
+      "runId": 53086656919
+    },
+    {
+      "runId": 53086656876
+    },
+    {
+      "runId": 53086656882
+    },
+    {
+      "runId": 53086657006
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7112"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-0026-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-0026-exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "匿名アンケートの結果が締切前から見え、回答者一覧と見比べると誰の回答か推定できた",
+      "test": "AC-1: 締切前は作成者・管理者・結果閲覧者・一般メンバーの誰にも結果を返さない（SYSTEM_ADMIN は部外者と同じ拒否）",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/7112",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/actions/runs/53086656950"
+    }
+  ]
+}
