@@ -30,6 +30,10 @@ public class EventWriteFacade {
     private final EventWriteTransaction writeTransaction;
     private final EventService events;
 
+    ExpectedGeneration captureTeam(Long teamId) {
+        return capture(EventScopeType.TEAM, teamId);
+    }
+
     /** 作成のスコープ管理権限は Controller のメソッドセキュリティで確認済み。 */
     public EventDetailResponse create(EventScopeType type, Long scopeId, Long userId, CreateEventRequest request) {
         ExpectedGeneration scope = capture(type, scopeId);
@@ -70,7 +74,7 @@ public class EventWriteFacade {
         return scope;
     }
 
-    ExpectedGeneration capture(EventScopeType type, Long scopeId) {
+    private ExpectedGeneration capture(EventScopeType type, Long scopeId) {
         ScopeLifecycleKind kind = ScopeLifecycleKind.valueOf(type.name());
         return new ExpectedGeneration(kind, scopeId, locks.readGeneration(kind, scopeId), EventErrorCode.EVENT_NOT_FOUND);
     }

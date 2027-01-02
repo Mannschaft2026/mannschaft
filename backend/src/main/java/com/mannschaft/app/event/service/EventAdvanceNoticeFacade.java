@@ -30,7 +30,7 @@ public class EventAdvanceNoticeFacade {
     }
 
     private ExpectedGeneration authorize(Long teamId, Long eventId, Long userId) {
-        var scope = eventWrites.capture(EventScopeType.TEAM, teamId);
+        var scope = eventWrites.captureTeam(teamId);
         accessGuard.requireScopeMember(userId, EventScopeType.TEAM, teamId, eventId);
         eventWrites.requireLiveParent(scope);
         return scope;
