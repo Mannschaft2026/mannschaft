@@ -482,6 +482,8 @@
       "venue_tbd": "장소 미정",
       "date_tbd": "날짜 미정",
       "tbd_participant": "미정",
+      "no_opponent": "상대 없음",
+      "bye": "부전승",
       "versus": "vs",
       "empty": "아직 대진이 없습니다",
       "load_failed": "대진표를 불러오지 못했습니다",

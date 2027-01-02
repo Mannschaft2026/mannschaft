@@ -3,7 +3,9 @@
  * F08.7 大会の対戦マトリクス（総当たり表。ログイン後のマトリクスページと公開の大会詳細で共用。CMP-261216-1827）。
  *
  * 行=home・列=away・セル=スコア。グリッドは `buildMatrixGrid`（utils/tournamentStandings.ts）で作って渡す。
- * チーム名が無い（公開ページで名前を解決できない）ときは「—」。
+ * チーム名が無いときは「—」（公開ページは写像で「非表示のチーム」にして渡す。「—」は対角の記号と紛れるため）。
+ * 横にはみ出すときは `TournamentScrollArea` の案内と右端の影で横に送れることを示す（順位表・トーナメント表と同じ）。
+ * 列は名前が短くても潰さない（見出しに最小幅、セルの文言は折り返さない。「未対戦」が1文字ずつ縦に並んだ。確認アリシゼーション B）。
  */
 import { matrixCellScoreText, type MatrixGrid, type MatrixGridCell } from '~/utils/tournamentStandings'
 import { EMPTY_MARK } from '~/utils/tournamentView'
@@ -37,7 +39,7 @@ function cellText(c: MatrixGridCell): string {
     >
       {{ t('tournament.matrix.setsNote') }}
     </p>
-    <div class="overflow-x-auto">
+    <TournamentScrollArea :label="t('tournament.publicPage.matrixHeading')">
       <table class="min-w-full border-collapse text-center text-sm" data-testid="matrix-table">
         <thead>
           <tr>
@@ -47,7 +49,7 @@ function cellText(c: MatrixGridCell): string {
             <th
               v-for="col in grid.columns"
               :key="`col-${col.participantId}`"
-              class="border border-surface-200 bg-surface-50 px-2 py-1.5 dark:border-surface-700 dark:bg-surface-800"
+              class="min-w-24 border border-surface-200 bg-surface-50 px-2 py-1.5 dark:border-surface-700 dark:bg-surface-800"
             >
               {{ col.teamName ?? EMPTY_MARK }}
             </th>
@@ -61,7 +63,7 @@ function cellText(c: MatrixGridCell): string {
             <td
               v-for="(c, ci) in row.cells"
               :key="`cell-${row.participantId}-${ci}`"
-              class="border border-surface-200 px-2 py-1.5 dark:border-surface-700"
+              class="whitespace-nowrap border border-surface-200 px-2 py-1.5 dark:border-surface-700"
               :class="c.isDiagonal ? 'bg-surface-100 text-surface-400 dark:bg-surface-800' : ''"
             >
               {{ cellText(c) }}
@@ -69,6 +71,6 @@ function cellText(c: MatrixGridCell): string {
           </tr>
         </tbody>
       </table>
-    </div>
+    </TournamentScrollArea>
   </div>
 </template>
