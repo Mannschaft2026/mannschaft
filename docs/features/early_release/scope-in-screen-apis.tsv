@@ -419,9 +419,9 @@ POST	/api/v1/account/data-export	in	gdpr	GdprController		1
 GET	/api/v1/account/data-export/download	in	gdpr	GdprController		1
 GET	/api/v1/account/data-export/status	in	gdpr	GdprController		1
 GET	/api/v1/account/deletion-preview	in	gdpr	GdprController		1
-GET	/api/v1/inbox	in	inbox	InboxController		1
-POST	/api/v1/inbox/archive	in	inbox	InboxController		1
-POST	/api/v1/inbox/bulk	in	inbox	InboxController		1
+GET	/api/v1/inbox	in	inbox	InboxController		2
+POST	/api/v1/inbox/archive	in	inbox	InboxController		4
+POST	/api/v1/inbox/bulk	in	inbox	InboxController		5
 GET	/api/v1/inbox/labels	in	inbox	InboxController		1
 POST	/api/v1/inbox/labels	in	inbox	InboxController		1
 POST	/api/v1/inbox/labels/suggest-apply	in	inbox	InboxController		1
@@ -430,7 +430,7 @@ PUT	/api/v1/inbox/labels/{labelId}	in	inbox	InboxController		1
 DELETE	/api/v1/inbox/labels/{labelId}/assign	in	inbox	InboxController		1
 POST	/api/v1/inbox/labels/{labelId}/assign	in	inbox	InboxController		1
 POST	/api/v1/inbox/snooze	in	inbox	InboxController		2
-GET	/api/v1/inbox/summary	in	inbox	InboxController		2
+GET	/api/v1/inbox/summary	in	inbox	InboxController		5
 POST	/api/v1/inbox/unarchive	in	inbox	InboxController		1
 POST	/api/v1/inbox/unsnooze	in	inbox	InboxController		1
 GET	/api/v1/me/join-requests	in	joinrequest	JoinRequestController		1
