@@ -8,6 +8,7 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
@@ -19,7 +20,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.transaction.AfterTransaction;
+import org.springframework.test.context.transaction.BeforeTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.HashMap;
 import java.util.Map;
@@ -74,13 +79,36 @@ class BlogPostScopeSlugIT extends AbstractMySqlIntegrationTest {
     /** どのチーム・組織にも所属行を持たない作者（SYSTEM_ADMIN・親組織の管理者と同じく /me/teams に載らない）。 */
     private Long authorId;
 
-    @BeforeEach
-    void setUp() {
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    @BeforeTransaction
+    void createCommittedScopes() {
         key = UUID.randomUUID().toString().substring(0, 8);
         teamSlug = "blog-slug-team-" + key;
         orgSlug = "blog-slug-org-" + key;
-        teamId = TeamOrgFixtureHelper.insertTeam(em, "slug 契約のチーム", teamSlug);
-        orgId = TeamOrgFixtureHelper.insertOrganization(em, "slug 契約の組織", orgSlug);
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            teamId = TeamOrgFixtureHelper.insertTeam(em, "slug 契約のチーム", teamSlug);
+            orgId = TeamOrgFixtureHelper.insertOrganization(em, "slug 契約の組織", orgSlug);
+        });
+    }
+
+    @AfterTransaction
+    void deleteCommittedScopes() {
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            deleteParent("TEAM", "teams", teamId);
+            deleteParent("ORGANIZATION", "organizations", orgId);
+        });
+    }
+
+    private void deleteParent(String kind, String table, Long id) {
+        if (id != null) {
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, kind, id);
+            em.createNativeQuery("DELETE FROM " + table + " WHERE id = :id").setParameter("id", id).executeUpdate();
+        }
+    }
+
+    @BeforeEach
+    void setUp() {
         authorId = saveUser("author");
         em.flush();
     }

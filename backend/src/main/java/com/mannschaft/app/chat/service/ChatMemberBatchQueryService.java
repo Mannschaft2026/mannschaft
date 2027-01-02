@@ -45,14 +45,17 @@ public class ChatMemberBatchQueryService {
      * @param channelIds 対象チャンネル ID 群
      * @return チャンネル ID → 未読数（参加チャンネルのみ）
      */
+    @com.mannschaft.app.config.ReadFromPrimary
     @Transactional(readOnly = true)
     public Map<Long, Integer> findUnreadCountByChannelForMember(Long userId, Collection<Long> channelIds) {
         Map<Long, Integer> result = new HashMap<>();
         if (userId == null || channelIds == null || channelIds.isEmpty()) {
             return result;
         }
-        for (ChatChannelMemberEntity m : chatChannelMemberRepository.findByUserIdAndChannelIdIn(userId, channelIds)) {
-            result.putIfAbsent(m.getChannelId(), m.getUnreadCount());
+        List<ChatChannelMemberEntity> members = chatChannelMemberRepository.findByUserIdAndChannelIdIn(userId, channelIds);
+        Map<Long, Integer> unreadCounts = chatChannelMemberRepository.effectiveUnreadCounts(members);
+        for (ChatChannelMemberEntity member : members) {
+            result.putIfAbsent(member.getChannelId(), unreadCounts.getOrDefault(member.getId(), 0));
         }
         return result;
     }
@@ -198,9 +201,9 @@ public class ChatMemberBatchQueryService {
                 .filter(java.util.Objects::nonNull).distinct().toList();
         Set<Long> excluded = new HashSet<>(channelAccessGuard.findChannelIdsBeyondTeamContentCap(userId, channelIds));
         excluded.addAll(channelAccessGuard.findUnviewableNonGatedChannelIds(userId, channelIds));
-        return memberships.stream()
-                .filter(member -> !excluded.contains(member.getChannelId()))
-                .mapToLong(ChatChannelMemberEntity::getUnreadCount)
-                .sum();
+        List<ChatChannelMemberEntity> visible = memberships.stream()
+                .filter(member -> !excluded.contains(member.getChannelId())).toList();
+        return chatChannelMemberRepository.effectiveUnreadCounts(visible).values().stream()
+                .mapToLong(Integer::longValue).sum();
     }
 }

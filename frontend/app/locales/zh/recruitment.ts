@@ -213,6 +213,10 @@ export default {
         "title": "无法加载您的参加状态",
         "message": "由于无法确认您是否已报名，报名和取消操作暂时不可用。请重新加载。"
       },
+      "manageAccessError": {
+        "message": "无法加载管理菜单。",
+        "retry": "重新加载"
+      },
       "backToList": "返回招募列表",
       "notFound": {
         "title": "未找到该招募",

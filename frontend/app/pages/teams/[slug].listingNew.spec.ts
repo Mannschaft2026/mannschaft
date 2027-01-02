@@ -16,6 +16,8 @@ const mocks = vi.hoisted(() => ({
   states: new Map<string, unknown>(),
   perms: { value: [] as string[] },
   resolved: { value: true },
+  /** me/permissions の canManageRecruitments（BE の募集管理の門の値）。null は返さない旧 BE（MANAGE_RECRUITMENTS の保有で代用）。 */
+  gate: { value: null as boolean | null },
 }))
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 vi.mock('~/components/TeamSidebar.vue', () => ({ default: { template: '<div />' } }))
@@ -41,6 +43,8 @@ mockNuxtImport('useRoleAccess', () => () => ({
   canGrantAdminOnlyPermissions: ref(false),
   isAdminOrDeputy: ref(false),
   canManageScope: ref(false),
+  // useRoleAccess#canManageRecruitments の契約: 未確定は false、門の値があればそれ、無ければ MANAGE_RECRUITMENTS の保有（CMP-261217-1436）
+  canManageRecruitments: ref(mocks.resolved.value && (mocks.gate.value ?? mocks.perms.value.includes('MANAGE_RECRUITMENTS'))),
   can: (p: string) => mocks.perms.value.includes(p),
   loadPermissions: async () => ({ ok: true }),
 }))
@@ -111,6 +115,7 @@ beforeEach(() => {
   mocks.getTeam.mockResolvedValue({ data: { slug: 'a', id: 'a', numericId: 1, basicInfo: { name: 'A' } } })
   mocks.perms.value = []
   mocks.resolved.value = true
+  mocks.gate.value = null
 })
 
 describe('親シェルの権限からヘッダーの canCreateListing への接続（AC-11）', () => {
@@ -124,6 +129,15 @@ describe('親シェルの権限からヘッダーの canCreateListing への接�
 
   it('権限が無ければ false を渡す', async () => {
     mocks.perms.value = ['MANAGE_CONTENT']
+    const w = mountShell()
+    await settle()
+    expect(w.get('[data-testid="header"]').attributes('data-can-create')).toBe('false')
+    w.unmount()
+  })
+
+  it('CMP-261217-1436: 権限の一覧に MANAGE_RECRUITMENTS があっても、BE の門が通さない（在籍していない ADMIN 等）なら false を渡す', async () => {
+    mocks.perms.value = ['MANAGE_RECRUITMENTS']
+    mocks.gate.value = false
     const w = mountShell()
     await settle()
     expect(w.get('[data-testid="header"]').attributes('data-can-create')).toBe('false')

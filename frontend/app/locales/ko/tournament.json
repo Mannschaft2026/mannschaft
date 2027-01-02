@@ -310,12 +310,6 @@
       "back": "대회로 돌아가기",
       "rank": "순위",
       "team": "팀",
-      "played": "경기수",
-      "winDrawLoss": "승/무/패",
-      "goalDiff": "득실차",
-      "setsWonLost": "승세트/패세트",
-      "points": "승점",
-      "form": "최근 폼",
       "recalculate": "재계산",
       "recalculated": "순위표를 재계산했습니다",
       "recalculateFailed": "순위표 재계산에 실패했습니다",
@@ -323,7 +317,28 @@
       "pdfFailed": "PDF 출력에 실패했습니다",
       "empty": "순위 데이터가 없습니다",
       "noDivisions": "등록된 부문이 없습니다",
-      "loadFailed": "순위표를 불러오지 못했습니다"
+      "loadFailed": "순위표를 불러오지 못했습니다",
+      "short": {
+        "played": "경기",
+        "winDrawLoss": "승/무/패",
+        "goalDiff": "득실",
+        "setsWonLost": "승S/패S",
+        "points": "승점",
+        "form": "최근"
+      },
+      "full": {
+        "played": "경기수",
+        "winDrawLoss": "승/무/패",
+        "goalDiff": "득실차",
+        "setsWonLost": "승세트/패세트",
+        "points": "승점",
+        "form": "최근 폼"
+      },
+      "formLetter": {
+        "W": "승",
+        "D": "무",
+        "L": "패"
+      }
     },
     "rankings": {
       "title": "랭킹",
@@ -522,6 +537,31 @@
       "ranking_score": "득점",
       "ranking_empty": "득점 랭킹을 보려면 이력에서 대회를 선택해 주세요",
       "record_points": "{count}점"
+    },
+    "publicPage": {
+      "listTitle": "{name}의 대회·리그",
+      "listDescription": "{name}이(가) 공개한 대회·리그 목록입니다. 순위표와 경기 결과를 볼 수 있습니다.",
+      "listHeading": "대회·리그",
+      "empty": "공개 중인 대회가 없습니다",
+      "loadFailedTitle": "대회 정보를 가져오지 못했습니다",
+      "backToOrganization": "{name} 페이지로",
+      "backToList": "대회 목록으로",
+      "detailTitle": "{name} | {org}",
+      "detailDescription": "{org}의 대회 「{name}」의 순위표와 경기 결과입니다.",
+      "season": "시즌",
+      "period": "기간",
+      "format": "형식",
+      "divisionTabs": "부문",
+      "noDivisions": "아직 부문이 없습니다",
+      "standingsHeading": "순위표",
+      "resultsHeading": "경기 결과",
+      "matrixHeading": "대전표",
+      "bracketHeading": "토너먼트 표",
+      "bracketEmpty": "아직 토너먼트 표가 없습니다",
+      "divisionLoadFailedTitle": "이 부문의 정보를 가져오지 못했습니다",
+      "prev": "이전",
+      "next": "다음",
+      "page": "{page} / {total}"
     }
   },
   "dashboard_widgets": {

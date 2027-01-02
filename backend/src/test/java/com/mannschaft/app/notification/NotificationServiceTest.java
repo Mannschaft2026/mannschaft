@@ -5,7 +5,6 @@ import com.mannschaft.app.common.visibility.ContentVisibilityChecker;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.notification.dto.NotificationResponse;
 import com.mannschaft.app.notification.dto.NotificationStatsResponse;
-import com.mannschaft.app.notification.dto.SnoozeRequest;
 import com.mannschaft.app.notification.dto.UnreadCountResponse;
 import com.mannschaft.app.notification.entity.NotificationEntity;
 import com.mannschaft.app.notification.confirmable.repository.ConfirmableNotificationRecipientRepository;
@@ -29,8 +28,6 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 
 import java.time.LocalDateTime;
-import java.time.OffsetDateTime;
-import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -592,104 +589,6 @@ class NotificationServiceTest {
 
             // When / Then
             assertThatThrownBy(() -> notificationService.markAsUnread(USER_ID, NOTIFICATION_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("NOTIFICATION_001"));
-        }
-    }
-
-    // ========================================
-    // snoozeNotification
-    // ========================================
-
-    @Nested
-    @DisplayName("snoozeNotification")
-    class SnoozeNotification {
-
-        @Test
-        @DisplayName("スヌーズ_正常_スヌーズ設定")
-        void スヌーズ_正常_スヌーズ設定() {
-            // Given
-            NotificationEntity entity = createUnreadNotification();
-            NotificationResponse response = createNotificationResponse();
-            // JST(+09:00) で未来時刻を表す絶対時刻。JST 壁時計へ変換されて保存される。
-            OffsetDateTime futureTime = OffsetDateTime.now(ZoneOffset.ofHours(9)).plusHours(1);
-            LocalDateTime expectedJst =
-                    futureTime.atZoneSameInstant(java.time.ZoneId.of("Asia/Tokyo")).toLocalDateTime();
-            SnoozeRequest request = new SnoozeRequest(futureTime);
-
-            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID, USER_ID))
-                    .willReturn(Optional.of(entity));
-            given(notificationRepository.save(entity)).willReturn(entity);
-            given(notificationMapper.toNotificationResponse(entity)).willReturn(response);
-
-            // When
-            NotificationResponse result = notificationService.snoozeNotification(USER_ID, NOTIFICATION_ID, request);
-
-            // Then
-            assertThat(result).isNotNull();
-            assertThat(entity.getSnoozedUntil()).isEqualTo(expectedJst);
-            verify(notificationRepository).save(entity);
-        }
-
-        @Test
-        @DisplayName("TZ根治_UTC入力_JST壁時計で保存")
-        void スヌーズ_UTC入力_JST壁時計で保存() {
-            // Given: UTC 未来時刻で JST に変換したときオフセットが正しく反映されることを検証。
-            // 旧実装（LocalDateTime 受け）なら Z が捨てられ UTC の時刻そのままが保存されて赤くなる。
-            // 固定日時は日付経過で過去になりフレーキーになるため、動的に「来週の月曜 14:00 UTC」を使用。
-            NotificationEntity entity = createUnreadNotification();
-            NotificationResponse response = createNotificationResponse();
-            // 来週月曜 14:00 UTC == 来週月曜 23:00 JST（TZ変換の正しさを検証）
-            java.time.LocalDate nextMonday = java.time.LocalDate.now().plusWeeks(1)
-                    .with(java.time.DayOfWeek.MONDAY);
-            OffsetDateTime utcInput = OffsetDateTime.of(nextMonday.getYear(), nextMonday.getMonthValue(),
-                    nextMonday.getDayOfMonth(), 14, 0, 0, 0, ZoneOffset.UTC);
-            LocalDateTime expectedJst = utcInput.atZoneSameInstant(java.time.ZoneId.of("Asia/Tokyo"))
-                    .toLocalDateTime();
-            SnoozeRequest request = new SnoozeRequest(utcInput);
-
-            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID, USER_ID))
-                    .willReturn(Optional.of(entity));
-            given(notificationRepository.save(entity)).willReturn(entity);
-            given(notificationMapper.toNotificationResponse(entity)).willReturn(response);
-
-            // When
-            notificationService.snoozeNotification(USER_ID, NOTIFICATION_ID, request);
-
-            // Then
-            assertThat(entity.getSnoozedUntil()).isEqualTo(expectedJst);
-        }
-
-        @Test
-        @DisplayName("スヌーズ_過去日時_NOTIFICATION_008例外")
-        void スヌーズ_過去日時_NOTIFICATION008例外() {
-            // Given
-            NotificationEntity entity = createUnreadNotification();
-            OffsetDateTime pastTime = OffsetDateTime.now(ZoneOffset.ofHours(9)).minusHours(1);
-            SnoozeRequest request = new SnoozeRequest(pastTime);
-
-            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID, USER_ID))
-                    .willReturn(Optional.of(entity));
-
-            // When / Then
-            assertThatThrownBy(() -> notificationService.snoozeNotification(USER_ID, NOTIFICATION_ID, request))
-                    .isInstanceOf(BusinessException.class)
-                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
-                            .isEqualTo("NOTIFICATION_008"));
-        }
-
-        @Test
-        @DisplayName("スヌーズ_通知不在_NOTIFICATION_001例外")
-        void スヌーズ_通知不在_NOTIFICATION001例外() {
-            // Given
-            SnoozeRequest request = new SnoozeRequest(OffsetDateTime.now(ZoneOffset.ofHours(9)).plusHours(1));
-
-            given(notificationRepository.findByIdAndUserId(NOTIFICATION_ID, USER_ID))
-                    .willReturn(Optional.empty());
-
-            // When / Then
-            assertThatThrownBy(() -> notificationService.snoozeNotification(USER_ID, NOTIFICATION_ID, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("NOTIFICATION_001"));

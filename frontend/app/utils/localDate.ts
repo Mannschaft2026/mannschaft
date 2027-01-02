@@ -259,7 +259,16 @@ export function formatCalendarDayRange(
   if (s.getTime() === e.getTime()) return formatCalendarDay(startYmd, locale)
   if (isJa(locale)) return `${formatCalendarDayJa(s)}〜${formatCalendarDayJa(e)}`
   const fmt = new Intl.DateTimeFormat(toIntlLocale(locale), CALENDAR_DAY_OPTS)
-  return typeof fmt.formatRange === 'function' ? fmt.formatRange(s, e) : `${fmt.format(s)} – ${fmt.format(e)}`
+  return typeof fmt.formatRange === 'function' ? normalizeIcuSpaces(fmt.formatRange(s, e)) : `${fmt.format(s)} – ${fmt.format(e)}`
+}
+
+/**
+ * ICU の版で変わる空白（細いスペース U+2009・狭いノーブレークスペース U+202F）を通常の空白にそろえる。
+ * Node（SSR）の ICU 78 は formatRange の区切り「–」の前後に U+2009 を入れ、ブラウザの ICU は通常の空白を入れるため、
+ * そのままでは SSR とクライアントで文字列が違い hydration mismatch になる（CMP-261216-1827 公開の大会詳細の期間）。
+ */
+function normalizeIcuSpaces(text: string): string {
+  return text.replace(/[\u2009\u202f]/g, ' ')
 }
 
 /** `HH:mm` / `H:mm` / `HH:mm:ss` を UTC 基準の Date（1970-01-01）にする。不正は null。 */

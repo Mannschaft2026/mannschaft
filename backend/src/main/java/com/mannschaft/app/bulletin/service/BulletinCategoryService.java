@@ -17,6 +17,7 @@ import com.mannschaft.app.village.service.VillageBulletinAccessService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
@@ -121,7 +122,13 @@ public class BulletinCategoryService {
     public CategoryResponse createCategory(ScopeType scopeType, Long scopeId, Long userId, CreateCategoryRequest request) {
         accessGuard.checkMembershipForWrite(userId, scopeType, scopeId);
         accessGuard.requireManageContent(userId, scopeType, scopeId);
+        return createCategoryAfterAuthorization(scopeType, scopeId, userId, request);
+    }
 
+    /** 認可を済ませた呼び出し元の書き込みトランザクションで実行する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    CategoryResponse createCategoryAfterAuthorization(ScopeType scopeType, Long scopeId, Long userId,
+            CreateCategoryRequest request) {
         if (categoryRepository.existsByScopeTypeAndScopeIdAndName(scopeType, scopeId, request.getName())) {
             throw new BusinessException(BulletinErrorCode.DUPLICATE_CATEGORY_NAME);
         }
@@ -156,7 +163,13 @@ public class BulletinCategoryService {
     public CategoryResponse updateCategory(ScopeType scopeType, Long scopeId, Long categoryId, Long userId, UpdateCategoryRequest request) {
         accessGuard.checkScopeContentAccess(userId, scopeType, scopeId);
         accessGuard.requireManageContent(userId, scopeType, scopeId);
+        return updateCategoryAfterAuthorization(scopeType, scopeId, categoryId, request);
+    }
 
+    /** 認可を済ませた呼び出し元の書き込みトランザクションで実行する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    CategoryResponse updateCategoryAfterAuthorization(ScopeType scopeType, Long scopeId, Long categoryId,
+            UpdateCategoryRequest request) {
         BulletinCategoryEntity entity = findCategoryOrThrow(scopeType, scopeId, categoryId);
 
         if (categoryRepository.existsByScopeTypeAndScopeIdAndNameAndIdNot(scopeType, scopeId, request.getName(), categoryId)) {
@@ -193,7 +206,12 @@ public class BulletinCategoryService {
     public DeleteCategoryResponse deleteCategory(ScopeType scopeType, Long scopeId, Long categoryId, Long userId) {
         accessGuard.checkMembershipForWrite(userId, scopeType, scopeId);
         accessGuard.requireManageContent(userId, scopeType, scopeId);
+        return deleteCategoryAfterAuthorization(scopeType, scopeId, categoryId);
+    }
 
+    /** 認可を済ませた呼び出し元の書き込みトランザクションで実行する。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    DeleteCategoryResponse deleteCategoryAfterAuthorization(ScopeType scopeType, Long scopeId, Long categoryId) {
         BulletinCategoryEntity entity = findCategoryOrThrow(scopeType, scopeId, categoryId);
 
         // 1. 配下スレッドを未分類（category_id = NULL）へ退避（スレッドは削除しない）

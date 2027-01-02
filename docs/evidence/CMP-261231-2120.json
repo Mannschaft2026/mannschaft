@@ -1,0 +1,216 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261231-2120",
+  "scope": "app",
+  "implementation": {
+    "pr": 7074,
+    "sha": "30e16d9bd281eeeac7a0b41670657fb5b9d800ba"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "スヌーズ中の通知は、すべて・未読・フォルダ別の一覧に出ない",
+      "tests": [
+        {
+          "name": "NotificationSnoozeUnifyIT: 一覧と総件数に出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/NotificationSnoozeUnifyIT.java"
+        },
+        {
+          "name": "実機: 一覧から消える",
+          "evidence": "docs/evidence/CMP-261231-2120-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "スヌーズ中の通知は、ベル・フォルダ別・ホームの件数に入らない",
+      "tests": [
+        {
+          "name": "NotificationSnoozeUnifyIT: ベル・フォルダ別・ホームの件数に出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/NotificationSnoozeUnifyIT.java"
+        },
+        {
+          "name": "実機: 未読の件数が1減り、ホームにも出ない",
+          "evidence": "docs/evidence/CMP-261231-2120-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "受信箱の「スヌーズ中」に出て、そこで解除すると通知一覧へ戻る",
+      "tests": [
+        {
+          "name": "NotificationSnoozeUnifyIT: 受信箱で解除すると通知一覧へ戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/NotificationSnoozeUnifyIT.java"
+        },
+        {
+          "name": "実機: 解除で一覧と件数が戻る",
+          "evidence": "docs/evidence/CMP-261231-2120-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "指定した時刻を過ぎると未読で一覧へ戻る（JST と UTC の9時間ずれが無い）",
+      "tests": [
+        {
+          "name": "NotificationSnoozeUnifyIT: 1分前は隠れ、時刻を過ぎると未読で戻る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/NotificationSnoozeUnifyIT.java"
+        },
+        {
+          "name": "実機: 20秒後の件は戻り、8時間先の件は戻らない",
+          "evidence": "docs/evidence/CMP-261231-2120-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "時刻が来たら元の題名・行き先で1回だけ知らせ、通知の行は増えない",
+      "tests": [
+        {
+          "name": "NotificationSnoozeUnifyIT: 1回だけ知らせ、行は増えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/NotificationSnoozeUnifyIT.java"
+        },
+        {
+          "name": "InboxSnoozeRevivalBatchServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/batch/InboxSnoozeRevivalBatchServiceTest.java"
+        },
+        {
+          "name": "実機: 行数と日時が変わらない",
+          "evidence": "docs/evidence/CMP-261231-2120-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "既読の通知をスヌーズすると未読で戻り、スヌーズ中に既読になったものは知らせない",
+      "tests": [
+        {
+          "name": "NotificationSnoozeUnifyIT: 既読の通知のスヌーズと、スヌーズ中の既読",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/NotificationSnoozeUnifyIT.java"
+        },
+        {
+          "name": "実機: 未読は2件だけ戻る",
+          "evidence": "docs/evidence/CMP-261231-2120-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "「すべて既読」はスヌーズ中の通知を対象にしない",
+      "tests": [
+        {
+          "name": "NotificationSnoozeUnifyIT: すべて既読はスヌーズ中を既読にしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/NotificationSnoozeUnifyIT.java"
+        },
+        {
+          "name": "実機: すべて既読のあとも未読のまま",
+          "evidence": "docs/evidence/CMP-261231-2120-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "個人データの出力にはスヌーズ中の通知も含む",
+      "tests": [
+        {
+          "name": "NotificationSnoozeUnifyIT: 個人データの出力",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/NotificationSnoozeUnifyIT.java"
+        },
+        {
+          "name": "NotificationPersonalDataServiceTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/service/NotificationPersonalDataServiceTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "受信箱で1枚にまとまる確認通知は一緒に隠れ、知らせは1回",
+      "tests": [
+        {
+          "name": "NotificationSnoozeUnifyIT: 確認通知のスヌーズと一括スヌーズ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/NotificationSnoozeUnifyIT.java"
+        },
+        {
+          "name": "実機: 確認通知のスヌーズ",
+          "evidence": "docs/evidence/CMP-261231-2120-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "他人の通知はスヌーズできず、404 になる",
+      "tests": [
+        {
+          "name": "NotificationSnoozeUnifyIT: 他人の通知は404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/NotificationSnoozeUnifyIT.java"
+        },
+        {
+          "name": "実機: 他人の通知は404、未ログインは401",
+          "evidence": "docs/evidence/CMP-261231-2120-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "501件以上が同時に期限になっても、全件を1回ずつ知らせる",
+      "tests": [
+        {
+          "name": "NotificationSnoozeUnifyIT: 501件が同時に期限になる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/NotificationSnoozeUnifyIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "設定済みの未来のスヌーズを受信箱側へ移し、既存の状態は上書きしない",
+      "tests": [
+        {
+          "name": "FlywayExistingDataNotificationSnoozeMoveMigrationTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/notification/migration/FlywayExistingDataNotificationSnoozeMoveMigrationTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "画面のスヌーズは受信箱の API を使い、操作後に空の行を残さず件数が合う",
+      "tests": [
+        {
+          "name": "NotificationList（部品）",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "useInboxStore",
+          "evidence": "frontend/tests/unit/stores/useInboxStore.spec.ts"
+        },
+        {
+          "name": "実機: PC と幅360の画面操作",
+          "evidence": "docs/evidence/CMP-261231-2120-real-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53085089334
+    },
+    {
+      "runId": 53085089350
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7074"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-2120-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-2120-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

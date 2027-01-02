@@ -103,7 +103,6 @@
 /components/schemas/StreamingResponseBody
 /components/schemas/TimelineItem/properties/metadata
 /components/schemas/TimelineItem/properties/metadata/additionalProperties
-/components/schemas/EmailOutboxDetailResponse/properties/payloadVars
 /components/schemas/GlobalSearchData/properties/typeCounts
 /components/schemas/SearchHit/properties/highlights
 /components/schemas/PublicStatsResponse/properties/countryBreakdown

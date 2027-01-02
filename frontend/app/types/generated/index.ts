@@ -21490,23 +21490,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/notifications/{notificationId}/snooze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 通知スヌーズ */
-        post: operations["snoozeNotification"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/notifications/{notificationId}/read": {
         parameters: {
             query?: never;
@@ -23476,7 +23459,7 @@ export interface paths {
         put?: never;
         /**
          * スヌーズ
-         * @description 通知を指定時刻まで受信箱から隠す（upsert）。時刻到来で自動復帰する。
+         * @description 通知を指定時刻まで受信箱と通知一覧から隠す（upsert）。1 枚に畳まれる相手も一緒に隠す。時刻到来で自動復帰する。
          */
         post: operations["snooze"];
         delete?: never;
@@ -40092,7 +40075,7 @@ export interface paths {
         };
         /**
          * メール outbox 詳細取得
-         * @description to_address / payload を復号して返す。閲覧ログを記録する。
+         * @description マスク済み宛先と payload の有無を返す（payload の中身は返さない）。閲覧ログを記録する。
          */
         get: operations["getDetail_6"];
         put?: never;
@@ -72267,10 +72250,6 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
-        SnoozeRequest: {
-            /** Format: date-time */
-            snoozedUntil: string;
-        };
         ApiResponseRegenerateResponse: {
             data?: components["schemas"]["RegenerateResponse"];
         };
@@ -84083,6 +84062,7 @@ export interface components {
             locale?: string;
             /** Format: date-time */
             nextAttemptAt?: string;
+            payloadState?: string;
             /** Format: int32 */
             retryCount?: number;
             /** Format: date-time */
@@ -84120,11 +84100,10 @@ export interface components {
             id?: string;
             lastError?: string;
             locale?: string;
+            maskedToAddress?: string;
             /** Format: date-time */
             nextAttemptAt?: string;
-            payloadVars?: {
-                [key: string]: string;
-            };
+            payloadState?: string;
             /** Format: int32 */
             retryCount?: number;
             /** Format: date-time */
@@ -84134,7 +84113,6 @@ export interface components {
             sourceEventId?: string;
             status?: string;
             templateKind?: string;
-            toAddress?: string;
         };
         ApiResponseEmailOutboxMetricsResponse: {
             data?: components["schemas"]["EmailOutboxMetricsResponse"];
@@ -90094,6 +90072,7 @@ export interface components {
             size?: number;
             /** Format: int64 */
             totalEstimated?: number;
+            truncated: boolean;
         };
         ApiResponseInboxSummaryResponse: {
             data?: components["schemas"]["InboxSummaryResponse"];
@@ -90108,6 +90087,7 @@ export interface components {
             byState: {
                 [key: string]: number;
             };
+            truncated: boolean;
         };
         ApiResponseListLabelDto: {
             data?: components["schemas"]["LabelDto"][];
@@ -140206,32 +140186,6 @@ export interface operations {
             };
         };
     };
-    snoozeNotification: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                notificationId: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SnoozeRequest"];
-            };
-        };
-        responses: {
-            /** @description スヌーズ成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseNotificationResponse"];
-                };
-            };
-        };
-    };
     markAsRead_3: {
         parameters: {
             query?: never;
@@ -172774,6 +172728,7 @@ export interface operations {
                 sourceDomain?: string;
                 fromDate?: string;
                 toDate?: string;
+                toAddress?: string;
                 pageable: components["schemas"]["Pageable"];
             };
             header?: never;

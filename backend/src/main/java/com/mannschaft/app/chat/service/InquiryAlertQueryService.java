@@ -36,6 +36,7 @@ public class InquiryAlertQueryService {
      * @param teamId チーム ID（WHERE 必須・IDOR 防止）
      * @return 未読問い合わせ件数（問い合わせチャンネル無しなら 0）
      */
+    @com.mannschaft.app.config.ReadFromPrimary
     @Transactional(readOnly = true)
     public long unreadInquiriesForTeam(Long userId, Long teamId) {
         ChatChannelEntity channel = chatChannelRepository
@@ -55,6 +56,7 @@ public class InquiryAlertQueryService {
      * @param orgId  組織 ID（WHERE 必須・IDOR 防止）
      * @return 未読問い合わせ件数（問い合わせチャンネル無しなら 0）
      */
+    @com.mannschaft.app.config.ReadFromPrimary
     @Transactional(readOnly = true)
     public long unreadInquiriesForOrg(Long userId, Long orgId) {
         List<Long> channelIds = chatChannelRepository

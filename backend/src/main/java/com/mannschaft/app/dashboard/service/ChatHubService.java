@@ -66,6 +66,8 @@ public class ChatHubService {
      * @param userId ログインユーザーID
      * @return チャットハブ全体レスポンス
      */
+    @com.mannschaft.app.config.ReadFromPrimary
+    @Transactional(readOnly = true)
     ChatHubResponse getChatHub(Long userId) {
 
         // ── 1. 自分が参加しているチャンネルのメンバーシップを取得 ──────────────────
@@ -88,8 +90,10 @@ public class ChatHubService {
         // CMP-261124-0159（AC-0159-23）: 親チーム上限を越えるチーム系チャンネル（メンバー行を残したまま外されたサポーター等）を
         // ハブに出さない。判定は chat ドメインの照会 Service で一括（チャンネル数・チーム数に比例しない）。除外は ID の集合で行い、
         // 公開側のチーム・DM の扱いは本戦役前と同じ。
-        Set<Long> excludedChannelIds =
-                chatMemberBatchQueryService.findChannelIdsBeyondTeamContentCap(userId, channelMap.keySet());
+        Set<Long> excludedChannelIds = new HashSet<>(
+                chatMemberBatchQueryService.findChannelIdsBeyondTeamContentCap(userId, channelIds));
+        Map<Long, Integer> unreadByChannel = chatMemberBatchQueryService.findUnreadCountByChannelForMember(userId,
+                channelIds.stream().filter(id -> !excludedChannelIds.contains(id)).toList());
         Set<ChatChannelEntity> excludedChannels = Collections.newSetFromMap(new IdentityHashMap<>());
         for (Long excludedId : excludedChannelIds) {
             ChatChannelEntity excluded = channelMap.get(excludedId);
@@ -160,13 +164,13 @@ public class ChatHubService {
         // ── 5. チームチャンネル DTO 組み立て ──────────────────────────────────────
         List<TeamChannelItemDto> teamChannels = teamChannelEntities.stream()
                 .map(channel -> {
-                    ChatChannelMemberEntity membership = membershipByChannelId.get(channel.getId());
-                    // TODO: 未読数は別フェーズで実装予定。現在は 0 を返す。
-                    int unreadCount = (membership != null) ? membership.getUnreadCount() : 0;
+                    Long channelId = channel.getId();
+                    ChatChannelMemberEntity membership = membershipByChannelId.get(channelId);
+                    int unreadCount = unreadByChannel.getOrDefault(channelId, 0);
                     boolean isPinned = (membership != null) && Boolean.TRUE.equals(membership.getIsPinned());
                     boolean isMuted  = (membership != null) && Boolean.TRUE.equals(membership.getIsMuted());
                     return new TeamChannelItemDto(
-                            channel.getId(),
+                            channelId,
                             channel.getName(),
                             channel.getChannelType().name(),
                             channel.getTeamId(),
@@ -185,13 +189,13 @@ public class ChatHubService {
         // ── 6. DM DTO 組み立て ────────────────────────────────────────────────
         List<DirectMessageItemDto> directMessages = dmChannelEntities.stream()
                 .map(channel -> {
-                    ChatChannelMemberEntity membership = membershipByChannelId.get(channel.getId());
-                    // TODO: 未読数は別フェーズで実装予定。現在は 0 を返す。
-                    int unreadCount = (membership != null) ? membership.getUnreadCount() : 0;
+                    Long channelId = channel.getId();
+                    ChatChannelMemberEntity membership = membershipByChannelId.get(channelId);
+                    int unreadCount = unreadByChannel.getOrDefault(channelId, 0);
                     boolean isPinned = (membership != null) && Boolean.TRUE.equals(membership.getIsPinned());
                     boolean isMuted  = (membership != null) && Boolean.TRUE.equals(membership.getIsMuted());
 
-                    Long partnerUserId = dmChannelToPartnerUserId.getOrDefault(channel.getId(), null);
+                    Long partnerUserId = dmChannelToPartnerUserId.getOrDefault(channelId, null);
                     UserEntity partner = (partnerUserId != null) ? partnerUserMap.get(partnerUserId) : null;
                     String partnerDisplayName = (partner != null) ? partner.getLastName() + " " + partner.getFirstName() : "";
                     // 画像 URL 根治 Phase 2: 生 R2 キーを署名付き表示 URL へ解決
@@ -206,7 +210,7 @@ public class ChatHubService {
                     }
 
                     return new DirectMessageItemDto(
-                            channel.getId(),
+                            channelId,
                             partnerUserId,
                             partnerDisplayName,
                             partnerAvatarUrl,
@@ -289,13 +293,8 @@ public class ChatHubService {
                 .toList();
 
         // ── 8. サマリー算出 ───────────────────────────────────────────────────
-        // TODO: totalUnread は未読数集計フェーズで正確な値に置き換える予定。現在はメンバーシップの合計値を使用。
         // CMP-261124-0159（AC-0159-23）: 親チーム上限で除いたチャンネルの未読は件数バッジに含めない。
-        int totalUnread = membershipByChannelId.entrySet().stream()
-                .filter(entry -> !excludedChannelIds.contains(entry.getKey()))
-                .map(Map.Entry::getValue)
-                .mapToInt(ChatChannelMemberEntity::getUnreadCount)
-                .sum();
+        int totalUnread = unreadByChannel.values().stream().mapToInt(Integer::intValue).sum();
         int totalDmCount = directMessages.size();
         int totalContactCount = contacts.stream()
                 .mapToInt(f -> f.items().size())

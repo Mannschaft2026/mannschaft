@@ -1,0 +1,76 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-270101-1152",
+  "scope": "app",
+  "implementation": {
+    "pr": 7155,
+    "sha": "eeab208cade9ae8b7e8e64d099f4becd7a7fd0cc"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "認証済みチームTODO初回表示の遅い側・ばらつきを本番相当の前後20組で比較し遅延要因を軽減する",
+      "tests": [
+        {
+          "name": "全40試行と測定条件・留保",
+          "evidence": "docs/evidence/CMP-270101-1152.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "表示内容と取得条件・失敗回復・旧応答失効を維持する",
+      "tests": [
+        {
+          "name": "チーム初回setup順と破棄時失効",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/eeab208cade9ae8b7e8e64d099f4becd7a7fd0cc/frontend/app/components/todos/TodoListTable.initial-load.spec.ts"
+        },
+        {
+          "name": "既存一覧操作と実API確認",
+          "evidence": "docs/evidence/CMP-270101-1152.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "認証・権限再確認・SSR・テナント境界を維持する",
+      "tests": [
+        {
+          "name": "親の早期ゲートと破棄/再試行/同一slug再判定",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/eeab208cade9ae8b7e8e64d099f4becd7a7fd0cc/frontend/app/pages/teams/[slug].scope-not-found.spec.ts"
+        },
+        {
+          "name": "入口403・404・200の認証済みブラウザ前提",
+          "evidence": "https://github.com/Mannschaft2026/mannschaft/blob/eeab208cade9ae8b7e8e64d099f4becd7a7fd0cc/frontend/tests/unit/pages/teamAccessShellAll.spec.ts"
+        },
+        {
+          "name": "権限横断と他テナント拒否・戻る",
+          "evidence": "docs/evidence/CMP-270101-1152.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53142521772
+    },
+    {
+      "runId": 53142521897
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-270101-1152.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-270101-1152.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-270101-1152.md"
+    }
+  },
+  "regressions": []
+}
