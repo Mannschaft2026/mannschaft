@@ -1,7 +1,7 @@
 package com.mannschaft.app.event.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.UserService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.GlobalExceptionHandler;
@@ -9,10 +9,10 @@ import com.mannschaft.app.event.CheckinType;
 import com.mannschaft.app.event.EventDelegationStatus;
 import com.mannschaft.app.event.EventErrorCode;
 import com.mannschaft.app.event.EventScopeType;
-import com.mannschaft.app.event.entity.EventCheckinEntity;
 import com.mannschaft.app.event.entity.EventDelegationEntity;
 import com.mannschaft.app.event.entity.EventEntity;
 import com.mannschaft.app.event.service.EventDelegationService;
+import com.mannschaft.app.event.service.EventProxyCheckinWriteFacade;
 import com.mannschaft.app.event.service.EventService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -44,6 +44,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.lenient;
@@ -73,7 +74,9 @@ class EventDelegationControllerTest {
     @Mock
     private AccessControlService accessControlService;
     @Mock
-    private UserRepository userRepository;
+    private UserService userService;
+    @Mock
+    private EventProxyCheckinWriteFacade proxyCheckins;
 
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -88,7 +91,7 @@ class EventDelegationControllerTest {
         objectMapper.findAndRegisterModules();
         MessageSource ms = new StaticMessageSource();
         EventDelegationController controller = new EventDelegationController(
-                delegationService, eventService, accessControlService, userRepository);
+                delegationService, eventService, accessControlService, userService, proxyCheckins);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))
@@ -96,7 +99,7 @@ class EventDelegationControllerTest {
         SecurityContextHolder.getContext().setAuthentication(
                 new UsernamePasswordAuthenticationToken(String.valueOf(DELEGATE_ID), null,
                         List.of(new SimpleGrantedAuthority("ROLE_USER"))));
-        lenient().when(userRepository.findById(anyLong())).thenReturn(Optional.empty());
+        lenient().when(userService.findDisplayName(anyLong())).thenReturn(Optional.empty());
     }
 
     @AfterEach
@@ -324,14 +327,9 @@ class EventDelegationControllerTest {
     @DisplayName("POST /api/v1/events/{eventId}/delegations/{delegationId}/checkin")
     class ProxyCheckin {
 
-        private EventCheckinEntity buildCheckin() {
-            return EventCheckinEntity.builder()
-                    .id(9999L)
-                    .eventId(EVENT_ID)
-                    .checkinType(CheckinType.PROXY)
-                    .delegationId(DELEGATION_ID)
-                    .checkedInAt(LocalDateTime.of(2026, 5, 25, 14, 30))
-                    .build();
+        private EventProxyCheckinWriteFacade.CheckinResult buildCheckin() {
+            return new EventProxyCheckinWriteFacade.CheckinResult(
+                    9999L, CheckinType.PROXY, LocalDateTime.of(2026, 5, 25, 14, 30));
         }
 
         @Test
@@ -340,7 +338,7 @@ class EventDelegationControllerTest {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
             given(accessControlService.isSystemAdmin(DELEGATE_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(false);
-            given(delegationService.proxyCheckin(eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), eq(false)))
+            given(proxyCheckins.checkin(isNull(), eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), eq(false)))
                     .willReturn(buildCheckin());
             given(delegationService.getById(DELEGATION_ID))
                     .willReturn(buildDelegation(EventDelegationStatus.ACCEPTED));
@@ -358,7 +356,7 @@ class EventDelegationControllerTest {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
             given(accessControlService.isSystemAdmin(DELEGATE_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(true);
-            given(delegationService.proxyCheckin(eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), eq(true)))
+            given(proxyCheckins.checkin(isNull(), eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), eq(true)))
                     .willReturn(buildCheckin());
             given(delegationService.getById(DELEGATION_ID))
                     .willReturn(buildDelegation(EventDelegationStatus.ACCEPTED));
@@ -374,7 +372,7 @@ class EventDelegationControllerTest {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
             given(accessControlService.isSystemAdmin(DELEGATE_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(false);
-            given(delegationService.proxyCheckin(eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), anyBoolean()))
+            given(proxyCheckins.checkin(isNull(), eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), anyBoolean()))
                     .willThrow(new BusinessException(EventErrorCode.DELEGATION_CHECKIN_NOT_ACCEPTED));
 
             mockMvc.perform(post("/api/v1/events/{eventId}/delegations/{id}/checkin", EVENT_ID, DELEGATION_ID))
@@ -387,7 +385,7 @@ class EventDelegationControllerTest {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
             given(accessControlService.isSystemAdmin(DELEGATE_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(false);
-            given(delegationService.proxyCheckin(eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), anyBoolean()))
+            given(proxyCheckins.checkin(isNull(), eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), anyBoolean()))
                     .willThrow(new BusinessException(EventErrorCode.DELEGATION_ALREADY_CHECKED_IN));
 
             mockMvc.perform(post("/api/v1/events/{eventId}/delegations/{id}/checkin", EVENT_ID, DELEGATION_ID))
@@ -400,7 +398,7 @@ class EventDelegationControllerTest {
             given(eventService.findEventOrThrow(EVENT_ID)).willReturn(buildEvent());
             given(accessControlService.isSystemAdmin(DELEGATE_ID)).willReturn(false);
             given(accessControlService.isAdminOrAbove(DELEGATE_ID, 20L, "TEAM")).willReturn(false);
-            given(delegationService.proxyCheckin(eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), anyBoolean()))
+            given(proxyCheckins.checkin(isNull(), eq(EVENT_ID), eq(DELEGATION_ID), eq(DELEGATE_ID), anyBoolean()))
                     .willThrow(new BusinessException(EventErrorCode.DELEGATION_CHECKIN_FORBIDDEN));
 
             mockMvc.perform(post("/api/v1/events/{eventId}/delegations/{id}/checkin", EVENT_ID, DELEGATION_ID))
