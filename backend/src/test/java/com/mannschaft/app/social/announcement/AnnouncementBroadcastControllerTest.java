@@ -57,6 +57,9 @@ class AnnouncementBroadcastControllerTest {
     private ObjectMapper objectMapper;
 
     @MockitoBean
+    private AnnouncementWritePrecheck writePrecheck;
+
+    @MockitoBean
     private AnnouncementBroadcastService broadcastService;
 
     @MockitoBean

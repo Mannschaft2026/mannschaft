@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.announcement;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.social.announcement.adapter.AnnouncementChannelAdapter;
@@ -46,6 +47,8 @@ class AnnouncementBroadcastServiceTest {
 
     @Mock
     private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
+
+    @Mock private ScopeLifecycleLockService scopeLocks;
 
     @InjectMocks
     private AnnouncementBroadcastService broadcastService;

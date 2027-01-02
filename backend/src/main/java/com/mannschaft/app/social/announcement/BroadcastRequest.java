@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.announcement;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
 import com.mannschaft.app.todo.service.TodoMutationScope;
 import com.mannschaft.app.social.announcement.audience.ResolvedBroadcastAudience;
 import lombok.AllArgsConstructor;
@@ -62,5 +63,7 @@ public class BroadcastRequest {
     private ResolvedBroadcastAudience audience;
     /** TODOチャネル用。HTTP本文から取らず、TX外の入口が認可前世代と認可後の生存確認を固定する。 */
     private TodoMutationScope todoMutationScope;
+
+    private ExpectedGeneration timelineScope;
 
 }

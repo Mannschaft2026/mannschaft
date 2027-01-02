@@ -3,6 +3,8 @@ package com.mannschaft.app.social.announcement.controller;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
+import com.mannschaft.app.social.announcement.AnnouncementScopeType;
+import com.mannschaft.app.social.announcement.AnnouncementWritePrecheck;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
@@ -50,6 +52,7 @@ public class AnnouncementBroadcastController {
     private final AnnouncementBroadcastService broadcastService;
     private final TodoWriteLifecycleService todoWriteLifecycleService;
     private final BroadcastAudienceResolver audienceResolver;
+    private final AnnouncementWritePrecheck writePrecheck;
 
     // ═════════════════════════════════════════════════════════════
     // POST /api/v1/teams/{teamId}/broadcast — チームスコープ告知実行
@@ -76,6 +79,7 @@ public class AnnouncementBroadcastController {
 
         Long userId = SecurityUtils.getCurrentUserId();
         BroadcastRequest serviceReq = toBroadcastRequest(req, "TEAM", teamId, userId);
+        captureTimelineScope(serviceReq);
         if (serviceReq.getChannel() == com.mannschaft.app.social.announcement.AnnouncementChannel.TODO) {
             serviceReq.setTodoMutationScope(todoWriteLifecycleService.readGeneration(TodoScopeType.TEAM, teamId));
         }
@@ -84,6 +88,9 @@ public class AnnouncementBroadcastController {
                 userId, "TEAM", teamId, req.toAudienceSpec(), serviceReq.getChannel()));
         if (serviceReq.getTodoMutationScope() != null) {
             todoWriteLifecycleService.requireLiveScope(serviceReq.getTodoMutationScope(), CommonErrorCode.COMMON_002);
+        }
+        if (serviceReq.getTimelineScope() != null) {
+            writePrecheck.requireLiveScope(serviceReq.getTimelineScope());
         }
         BroadcastResult result = broadcastService.broadcast(serviceReq);
 
@@ -122,6 +129,7 @@ public class AnnouncementBroadcastController {
 
         Long userId = SecurityUtils.getCurrentUserId();
         BroadcastRequest serviceReq = toBroadcastRequest(req, "ORGANIZATION", orgId, userId);
+        captureTimelineScope(serviceReq);
         if (serviceReq.getChannel() == com.mannschaft.app.social.announcement.AnnouncementChannel.TODO) {
             serviceReq.setTodoMutationScope(todoWriteLifecycleService.readGeneration(TodoScopeType.ORGANIZATION, orgId));
         }
@@ -131,6 +139,9 @@ public class AnnouncementBroadcastController {
                 userId, "ORGANIZATION", orgId, req.toAudienceSpec(), serviceReq.getChannel()));
         if (serviceReq.getTodoMutationScope() != null) {
             todoWriteLifecycleService.requireLiveScope(serviceReq.getTodoMutationScope(), CommonErrorCode.COMMON_002);
+        }
+        if (serviceReq.getTimelineScope() != null) {
+            writePrecheck.requireLiveScope(serviceReq.getTimelineScope());
         }
         BroadcastResult result = broadcastService.broadcast(serviceReq);
 
@@ -185,6 +196,13 @@ public class AnnouncementBroadcastController {
      * @param userId    認証済みユーザー ID
      * @return サービス層向けリクエストオブジェクト
      */
+    private void captureTimelineScope(BroadcastRequest request) {
+        if (request.getChannel() == com.mannschaft.app.social.announcement.AnnouncementChannel.TIMELINE_POST) {
+            request.setTimelineScope(writePrecheck.captureScope(AnnouncementScopeType.valueOf(request.getScopeType()),
+                    request.getScopeId(), CommonErrorCode.COMMON_002));
+        }
+    }
+
     private BroadcastRequest toBroadcastRequest(
             BroadcastRequestDto dto, String scopeType, Long scopeId, Long userId) {
         return BroadcastRequest.builder()
