@@ -31,6 +31,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 
+import java.util.function.Supplier;
 import java.util.List;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -140,6 +141,8 @@ class AnnouncementFeedControllerTest {
 
     @BeforeEach
     void setUpSecurityContext() {
+        given(writePrecheck.writeInLiveScope(any(), any()))
+                .willAnswer(invocation -> invocation.<Supplier<?>>getArgument(1).get());
         UsernamePasswordAuthenticationToken auth =
                 new UsernamePasswordAuthenticationToken(USER_ID.toString(), null, List.of());
         SecurityContextHolder.getContext().setAuthentication(auth);

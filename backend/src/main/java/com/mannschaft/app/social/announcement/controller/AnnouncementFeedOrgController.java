@@ -10,6 +10,7 @@ import com.mannschaft.app.common.security.AuthorizedInService;
 import com.mannschaft.app.dashboard.ViewerRole;
 import com.mannschaft.app.dashboard.service.RoleResolver;
 import com.mannschaft.app.social.announcement.AnnouncementFeedPageParams;
+import com.mannschaft.app.social.announcement.AnnouncementErrorCode;
 import com.mannschaft.app.social.announcement.AnnouncementFeedService;
 import com.mannschaft.app.social.announcement.AnnouncementReadCommandService;
 import com.mannschaft.app.social.announcement.AnnouncementReadService;
@@ -187,14 +188,16 @@ public class AnnouncementFeedOrgController {
         // 元コンテンツが公開状態でなければ不在と同じ ANNOUNCE_006（下書き等のタイトルを漏らさない。N9）。
         // スコープ・個人ブログ判定（Service 内の Resolver）より前に行い、存在オラクルを作らない。
         // 以降のスコープ不一致・個人ブログ・作成資格なしも同じ ANNOUNCE_006 で返る（CMP-261202-1137）。
+        var scope = writePrecheck.captureScope(
+                AnnouncementScopeType.ORGANIZATION, orgId, AnnouncementErrorCode.ANNOUNCE_006);
         publicationGuard.assertPublished(sourceType, request.getSourceId());
 
         // 拒否判定 → 取引の外で作者（要求者）の退会照会 → 書き込み取引。照会が失敗したら何も書かない
         writePrecheck.assertCreatable(AnnouncementScopeType.ORGANIZATION, orgId, sourceType, request.getSourceId(), userId);
         Set<Long> existing = withdrawnAuthorIds.existingAmong(List.of(userId));
 
-        var entity = announcementFeedService.createAnnouncement(
-                AnnouncementScopeType.ORGANIZATION, orgId, sourceType, request.getSourceId(), userId);
+        var entity = writePrecheck.writeInLiveScope(scope, () -> announcementFeedService.createAnnouncement(
+                AnnouncementScopeType.ORGANIZATION, orgId, sourceType, request.getSourceId(), userId));
 
         var item = new AnnouncementFeedService.AnnouncementFeedItem(entity, false);
         AnnouncementFeedItemDto dto = AnnouncementFeedItemDto.from(item, existing);
@@ -226,8 +229,14 @@ public class AnnouncementFeedOrgController {
 
         Long userId = SecurityUtils.getCurrentUserId();
         // 不在・越境・不可視は同一の 404（存在オラクル封じ）。Service の @Transactional の外で判定する
+        var scope = writePrecheck.captureScope(
+                AnnouncementScopeType.ORGANIZATION, orgId, AnnouncementErrorCode.ANNOUNCE_001);
         visibilityGuard.requireVisible(AnnouncementScopeType.ORGANIZATION, orgId, announcementId, userId);
-        announcementFeedService.deleteAnnouncement(announcementId, userId);
+        writePrecheck.assertDeletable(announcementId, userId);
+        writePrecheck.writeInLiveScope(scope, () -> {
+            announcementFeedService.deleteAnnouncement(announcementId, userId);
+            return null;
+        });
         return ResponseEntity.noContent().build();
     }
 
@@ -259,11 +268,14 @@ public class AnnouncementFeedOrgController {
 
         Long userId = SecurityUtils.getCurrentUserId();
         // 不在・越境・不可視は同一の 404（存在オラクル封じ）。Service の @Transactional の外で判定する
+        var scope = writePrecheck.captureScope(
+                AnnouncementScopeType.ORGANIZATION, orgId, AnnouncementErrorCode.ANNOUNCE_001);
         visibilityGuard.requireVisible(AnnouncementScopeType.ORGANIZATION, orgId, announcementId, userId);
         // 拒否判定 → 取引の外で作者の退会照会 → 書き込み取引。照会が失敗したら何も書かない
         Long authorId = writePrecheck.assertPinnable(announcementId, userId);
         Set<Long> existing = withdrawnAuthorIds.existingAmong(Collections.singletonList(authorId));
-        var entity = announcementFeedService.togglePin(announcementId, userId);
+        var entity = writePrecheck.writeInLiveScope(
+                scope, () -> announcementFeedService.togglePin(announcementId, userId));
 
         var item = new AnnouncementFeedService.AnnouncementFeedItem(entity, false);
         AnnouncementFeedItemDto dto = AnnouncementFeedItemDto.from(item, existing);

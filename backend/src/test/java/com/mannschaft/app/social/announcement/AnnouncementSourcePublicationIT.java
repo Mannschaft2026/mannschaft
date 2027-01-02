@@ -14,8 +14,10 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.timeline.PostScopeType;
 import com.mannschaft.app.timeline.entity.TimelinePostEntity;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -29,10 +31,12 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
@@ -77,6 +81,22 @@ class AnnouncementSourcePublicationIT extends AbstractMySqlIntegrationTest {
     private Long memberId;
     /** 他チームのメンバー（他人の下書きの著者）。 */
     private Long otherId;
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
+    private final List<TeamOrgFixtureHelper.CommittedScope> committedParents = new ArrayList<>();
+
+    private Long commitParent(ScopeType scope, String name, String slug) {
+        var parent = TeamOrgFixtureHelper.commitScope(transactionManager, em, scope, name, slug);
+        committedParents.add(parent);
+        return parent.id();
+    }
+
+    @AfterEach
+    void removeCommittedParents() {
+        committedParents.forEach(parent -> parent.rollbackAndDelete(transactionManager, em));
+    }
 
     @BeforeEach
     void setUp() {
@@ -382,22 +402,11 @@ class AnnouncementSourcePublicationIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String label) {
-        String name = "N9P チーム" + label + " " + key;
-        em.createNativeQuery("INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                        + "created_at, updated_at) VALUES (:n, 'PUBLIC', 1, 0, 0, :s, NOW(), NOW())")
-                .setParameter("n", name).setParameter("s", "n9p" + label + "-" + key).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :n")
-                .setParameter("n", name).getSingleResult()).longValue();
+        return commitParent(ScopeType.TEAM, "N9P チーム" + label + " " + key, "n9p" + label + "-" + key);
     }
 
     private Long insertOrganization() {
-        String name = "N9P 組織 " + key;
-        em.createNativeQuery("INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                        + "supporter_enabled, version, slug, created_at, updated_at) "
-                        + "VALUES (:n, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :s, NOW(), NOW())")
-                .setParameter("n", name).setParameter("s", "n9po-" + key).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :n")
-                .setParameter("n", name).getSingleResult()).longValue();
+        return commitParent(ScopeType.ORGANIZATION, "N9P 組織 " + key, "n9po-" + key);
     }
 
     private Long insertUser(String label) {
