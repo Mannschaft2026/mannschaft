@@ -48,6 +48,8 @@ public class SurveySeriesService {
     private final AccessControlService accessControlService;
     /** 下書きを見せる管理権限の照会（共通の門経由。番人 D-3T。CMP-261126-2258）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    /** 匿名アンケートの結果を伏せるかの唯一の判定点。 */
+    private final SurveyResultAccessGuard resultAccessGuard;
 
     /**
      * 指定シリーズの時系列比較データを構築する。
@@ -100,6 +102,11 @@ public class SurveySeriesService {
         // 設問マッチング: (questionText, questionType) を key にグループ化
         Map<String, List<QuestionRef>> questionsByKey = new HashMap<>();
         for (SurveyEntity s : surveys) {
+            // 匿名の結果を伏せる回は集計だけを除く（概要は上で残している。CMP-261231-0026）。
+            // 残りが1回になった設問は、下の「2 回以上」の条件で比較に載らない。
+            if (resultAccessGuard.resultsWithheldReason(s) != null) {
+                continue;
+            }
             List<SurveyQuestionEntity> qs = questionRepository.findBySurveyIdOrderByDisplayOrderAsc(s.getId());
             for (SurveyQuestionEntity q : qs) {
                 String key = q.getQuestionText() + "|" + q.getQuestionType().name();

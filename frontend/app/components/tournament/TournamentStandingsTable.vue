@@ -9,6 +9,7 @@
  * マウスでは abbr の title（abbr は読み上げから外す）、読み上げでは sr-only の全文（二度読ませない）、
  * タッチ端末を含む全員には表の下の凡例で示す。
  * 表が横にはみ出すときは表の中で横に送り、順位とチーム名の列は固定して残す（CMP-261216-1827 アリシゼーション）。
+ * 横に送れることは `TournamentScrollArea` の案内と右端の影で示す（360px 幅で得失・勝点・直近が最初の画面に出ないため。確認アリシゼーション D）。
  */
 import type { StandingRowView } from '~/utils/tournamentView'
 
@@ -74,6 +75,7 @@ const FORM_LETTERS = ['W', 'D', 'L'] as const
     :message="t('tournament.standings.empty')"
   />
   <div v-else class="space-y-2">
+    <TournamentScrollArea :label="t('tournament.publicPage.standingsHeading')" target=".p-datatable-table-container">
     <DataTable
       :value="rows"
       data-key="key"
@@ -100,16 +102,17 @@ const FORM_LETTERS = ['W', 'D', 'L'] as const
           {{ t('tournament.standings.team') }}
         </template>
         <template #body="{ data }">
+          <!-- スマホ幅ではリンクのタップ領域を 44px 以上にする（§3b）。リンクの無い行も同じ高さにそろえる -->
           <NuxtLink
             v-if="data.teamHref && data.teamName"
             :to="data.teamHref"
-            class="text-primary hover:underline"
+            class="inline-flex items-center text-primary hover:underline max-md:min-h-11"
           >
-            {{ data.teamName }}
+            <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ data.teamName }}</span>
           </NuxtLink>
-          <template v-else>
-            {{ show(data.teamName) }}
-          </template>
+          <span v-else class="inline-flex items-center max-md:min-h-11">
+            <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ show(data.teamName) }}</span>
+          </span>
         </template>
       </Column>
       <Column header-class="whitespace-nowrap" body-class="whitespace-nowrap tabular-nums">
@@ -172,6 +175,7 @@ const FORM_LETTERS = ['W', 'D', 'L'] as const
         </template>
       </Column>
     </DataTable>
+    </TournamentScrollArea>
 
     <!-- 略記の凡例（タッチ端末では abbr の title が見えないので、意味を文字で出す） -->
     <dl class="flex flex-wrap gap-x-3 gap-y-1 text-xs text-surface-500" data-testid="standings-legend">

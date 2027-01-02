@@ -4,6 +4,7 @@ import type {
   UnrespondedVisibility,
   SurveyStatus,
   SurveyResultSummary,
+  SurveyResultsWithheldReason,
   RespondentItem,
   SurveyQuestionWire,
   SurveyResponseWire,
@@ -368,6 +369,8 @@ export function buildQuestion(opts: BuildQuestionOptions): SurveyQuestionWire {
  *
  * @param viewerCanViewResults この閲覧者が結果を閲覧できるか（BE が必ず設定する項目）
  * @param viewer               管理操作可否（省略時は非管理者 = 両方 false）
+ * @param resultsWithheldReason 匿名を守るため結果を伏せる理由（省略時は伏せない = null）。
+ *   非 null のとき BE は `viewerCanViewResults` を必ず false にする
  */
 export function buildSurveyDetail(
   survey: SurveyResponseWire,
@@ -377,12 +380,14 @@ export function buildSurveyDetail(
     canManage: false,
     canViewTeamBreakdown: false,
   },
+  resultsWithheldReason: SurveyResultsWithheldReason | null = null,
 ): SurveyDetailWire {
   return {
     data: {
       ...survey,
       questions,
       viewerCanViewResults,
+      resultsWithheldReason,
       viewerCanManage: viewer.canManage,
       viewerCanViewTeamBreakdown: viewer.canViewTeamBreakdown,
     },

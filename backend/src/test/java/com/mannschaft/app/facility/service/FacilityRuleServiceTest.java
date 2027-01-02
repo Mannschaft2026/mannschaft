@@ -1,5 +1,10 @@
 package com.mannschaft.app.facility.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard.AuthorizedScope;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard.AuthorizedFacility;
+
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.facility.DayType;
 import com.mannschaft.app.facility.FacilityMapper;
@@ -54,6 +59,9 @@ class FacilityRuleServiceTest {
     @Mock
     private ObjectMapper objectMapper;
 
+    @Mock
+    private ScopeLifecycleLockService scopeLifecycleLockService;
+
     @InjectMocks
     private FacilityRuleService ruleService;
 
@@ -62,6 +70,8 @@ class FacilityRuleServiceTest {
     // ========================================
 
     private static final Long FACILITY_ID = 1L;
+    private static final AuthorizedFacility AUTHORIZED_FACILITY =
+            new AuthorizedFacility(new AuthorizedScope(ScopeLifecycleKind.TEAM, 91L, 0L), FACILITY_ID);
 
     private FacilityUsageRuleEntity createUsageRule() {
         return FacilityUsageRuleEntity.builder()
@@ -140,7 +150,7 @@ class FacilityRuleServiceTest {
             given(facilityMapper.toUsageRuleResponse(rule)).willReturn(mock(UsageRuleResponse.class));
 
             // When
-            UsageRuleResponse result = ruleService.updateUsageRule(FACILITY_ID, request);
+            UsageRuleResponse result = ruleService.updateUsageRule(AUTHORIZED_FACILITY, request);
 
             // Then
             assertThat(result).isNotNull();
@@ -157,7 +167,7 @@ class FacilityRuleServiceTest {
             given(usageRuleRepository.findByFacilityId(FACILITY_ID)).willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> ruleService.updateUsageRule(FACILITY_ID, request))
+            assertThatThrownBy(() -> ruleService.updateUsageRule(AUTHORIZED_FACILITY, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("FACILITY_005"));
@@ -179,7 +189,7 @@ class FacilityRuleServiceTest {
             given(facilityMapper.toUsageRuleResponse(rule)).willReturn(mock(UsageRuleResponse.class));
 
             // When
-            UsageRuleResponse result = ruleService.updateUsageRule(FACILITY_ID, request);
+            UsageRuleResponse result = ruleService.updateUsageRule(AUTHORIZED_FACILITY, request);
 
             // Then
             assertThat(result).isNotNull();
@@ -255,7 +265,7 @@ class FacilityRuleServiceTest {
                     .willReturn(List.of(mock(TimeRateResponse.class), mock(TimeRateResponse.class)));
 
             // When
-            List<TimeRateResponse> result = ruleService.replaceTimeRates(FACILITY_ID, request);
+            List<TimeRateResponse> result = ruleService.replaceTimeRates(AUTHORIZED_FACILITY, request);
 
             // Then
             assertThat(result).hasSize(2);

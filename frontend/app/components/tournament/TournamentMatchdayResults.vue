@@ -30,14 +30,20 @@ const statusSeverity: Record<string, string> = {
   CANCELLED: 'danger',
 }
 
-function statusLabel(status: string | null): string {
-  if (!status) return ''
-  return t(`match.fixtures.status.${status}`)
+/**
+ * 札の状態。不戦勝（BYE）の試合は「予定」ではなく「不戦勝」と出す（相手のいない枠を未定との予定試合に見せない。
+ * 確認アリシゼーション A）。BE の BYE の試合の状態は SCHEDULED のままなので、result から決める。
+ */
+function statusLabel(fx: FixtureRowView): string {
+  if (fx.bye) return t('match.fixtures.bye')
+  if (!fx.status) return ''
+  return t(`match.fixtures.status.${fx.status}`)
 }
 
-function statusSeverityOf(status: string | null): string {
-  if (!status) return 'secondary'
-  return statusSeverity[status] ?? 'secondary'
+function statusSeverityOf(fx: FixtureRowView): string {
+  if (fx.bye) return 'info'
+  if (!fx.status) return 'secondary'
+  return statusSeverity[fx.status] ?? 'secondary'
 }
 
 /** 得点の位置の文言。未戦は対戦の区切り（「vs」）だけにする（状態は右の札が出すので「予定」を二度出さない）。 */
@@ -99,25 +105,32 @@ const isEmpty = computed(() => props.matchdays.every(md => md.groups.length === 
           <!--
             対戦カード: ホーム | 得点（未戦は対戦の区切り）| アウェイ の 3 列。名前は切り詰めず折り返して全文を出す
             （スマホ幅で両チームが「CMP1827公…」と同じに見えないように。CMP-261216-1827 アリシゼーション）。
-            状態の札と操作は、幅が足りなければ次の行の右端へ回る。
+            状態の札と操作は、スマホ幅（md 未満）では名前の下の行の右端へ回す。札が名前の横に並ぶと名前の幅が削られ、
+            390px 幅で名前が3行に割れた（確認アリシゼーション F）。md 以上は幅が足りれば横に並べる。
           -->
           <li
             v-for="fx in grp.fixtures"
             :key="`fx-${fx.id}`"
             class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5"
           >
-            <div class="grid min-w-0 flex-1 basis-64 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
-              <NuxtLink v-if="fx.homeHref" :to="fx.homeHref" class="break-words text-right font-medium text-primary hover:underline" data-testid="fixture-team-name">{{ fx.homeName }}</NuxtLink>
+            <div class="grid min-w-0 flex-1 basis-full grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2 md:basis-64" data-testid="fixture-teams">
+              <NuxtLink v-if="fx.homeHref" :to="fx.homeHref" class="inline-flex items-center justify-end break-words max-md:min-h-11 text-right font-medium text-primary hover:underline" data-testid="fixture-team-name">
+                <!-- inline-flex の中の文字は折り返し位置が最小幅に数えられないので、span で包んで長い英字名もセル内で折り返す -->
+                <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ fx.homeName }}</span>
+              </NuxtLink>
               <span v-else class="break-words text-right font-medium" data-testid="fixture-team-name">{{ fx.homeName }}</span>
               <span class="whitespace-nowrap text-center text-sm tabular-nums text-surface-500" data-testid="fixture-score">{{ scoreText(fx) }}</span>
-              <NuxtLink v-if="fx.awayHref" :to="fx.awayHref" class="break-words font-medium text-primary hover:underline" data-testid="fixture-team-name">{{ fx.awayName }}</NuxtLink>
+              <NuxtLink v-if="fx.awayHref" :to="fx.awayHref" class="inline-flex items-center break-words max-md:min-h-11 font-medium text-primary hover:underline" data-testid="fixture-team-name">
+                <span class="min-w-0 break-words [overflow-wrap:anywhere]">{{ fx.awayName }}</span>
+              </NuxtLink>
               <span v-else class="break-words font-medium" data-testid="fixture-team-name">{{ fx.awayName }}</span>
             </div>
             <div class="ml-auto flex shrink-0 items-center gap-2">
               <Tag
-                :value="statusLabel(fx.status)"
-                :severity="statusSeverityOf(fx.status)"
+                :value="statusLabel(fx)"
+                :severity="statusSeverityOf(fx)"
                 rounded
+                data-testid="fixture-status"
               />
               <slot name="actions" :fixture="fx" />
             </div>

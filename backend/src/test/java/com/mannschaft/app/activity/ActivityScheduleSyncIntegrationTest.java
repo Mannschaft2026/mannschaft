@@ -13,8 +13,10 @@ import com.mannschaft.app.schedule.entity.ScheduleEntity;
 import com.mannschaft.app.schedule.repository.ScheduleRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
@@ -24,6 +26,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.bean.override.convention.TestBean;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
@@ -53,6 +56,8 @@ class ActivityScheduleSyncIntegrationTest extends AbstractMySqlIntegrationTest {
     @Autowired private com.mannschaft.app.activity.repository.ActivityTemplateRepository templates;
     @Autowired private com.mannschaft.app.activity.repository.ActivityTemplateFieldRepository templateFields;
     @PersistenceContext private EntityManager em;
+    @Autowired private PlatformTransactionManager transactionManager;
+    private TeamOrgFixtureHelper.CommittedScope committedTeam;
     private Long teamId;
     private Long scheduleId;
 
@@ -67,8 +72,9 @@ class ActivityScheduleSyncIntegrationTest extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setup() {
-        em.createNativeQuery("INSERT INTO teams(name,visibility,supporter_enabled,version,member_count,slug,created_at,updated_at) VALUES('同期試練','PUBLIC',1,0,0,CONCAT('sync-',LEFT(REPLACE(UUID(),'-',''),8)),NOW(),NOW())").executeUpdate();
-        teamId = ((Number) em.createNativeQuery("SELECT LAST_INSERT_ID()").getSingleResult()).longValue();
+        String slug = "sync-" + java.util.UUID.randomUUID().toString().substring(0, 18);
+        committedTeam = TeamOrgFixtureHelper.commitScope(transactionManager, em, ScopeType.TEAM, "同期試練", slug);
+        teamId = committedTeam.id();
         MembershipTestHelper.insertActiveUser(em, AUTHOR);
         MembershipTestHelper.insertActiveUser(em, 940200002L);
         MembershipTestHelper.insertMembership(em, AUTHOR, ScopeType.TEAM, teamId, RoleKind.MEMBER);
@@ -77,6 +83,13 @@ class ActivityScheduleSyncIntegrationTest extends AbstractMySqlIntegrationTest {
                 .startAt(LocalDateTime.of(2026, 10, 10, 23, 0)).endAt(LocalDateTime.of(2026, 10, 11, 1, 0))
                 .eventType(EventType.PRACTICE).visibility(ScheduleVisibility.MEMBERS_ONLY)
                 .minViewRole(MinViewRole.MEMBER_PLUS).status(ScheduleStatus.SCHEDULED).createdBy(AUTHOR).build()).getId();
+    }
+
+    @AfterEach
+    void removeCommittedTeam() {
+        if (committedTeam != null) {
+            committedTeam.rollbackAndDelete(transactionManager, em);
+        }
     }
 
     @Test

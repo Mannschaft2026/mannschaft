@@ -21,6 +21,7 @@ const SOURCES = [
   'components/tournament/TournamentMatrixTable.vue',
   'components/tournament/TournamentMatchdayResults.vue',
   'components/tournament/TournamentBracket.vue',
+  'components/tournament/TournamentScrollArea.vue',
 ]
 
 /** `t('a.b.c'` / `$t("a.b.c"` の静的キーを集める（動的キーはテンプレート部の接頭辞で別に確かめる）。 */

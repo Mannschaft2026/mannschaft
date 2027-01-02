@@ -299,13 +299,20 @@ function adaptDetail(
   wire: SurveyDetailWire['data'],
   hasResponded: boolean,
 ): SurveyDetailResponse['data'] {
-  const { questions, viewerCanViewResults, viewerCanManage, viewerCanViewTeamBreakdown, ...survey } =
-    wire
+  const {
+    questions,
+    viewerCanViewResults,
+    resultsWithheldReason,
+    viewerCanManage,
+    viewerCanViewTeamBreakdown,
+    ...survey
+  } = wire
   return {
     ...adaptSurvey(survey),
     questions: (questions ?? []).map(adaptQuestion),
     hasResponded,
     viewerCanViewResults,
+    resultsWithheldReason: resultsWithheldReason ?? null,
     // CMP-041: 管理操作可否も同じ理由で明示的に写す（undeclared passthrough を作らない）。
     viewerCanManage,
     viewerCanViewTeamBreakdown,

@@ -189255,6 +189255,18 @@
               "$ref": "#/components/schemas/QuestionResponse"
             }
           },
+          "resultsWithheldReason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "匿名アンケートの結果を伏せている理由。BEFORE_CLOSE \u003d 締切前、FEW_RESPONDENTS \u003d 回答者5人未満。伏せていないとき、または閲覧者に結果を見る権限が無いときは null",
+            "enum": [
+              "BEFORE_CLOSE",
+              "FEW_RESPONDENTS"
+            ],
+            "example": "BEFORE_CLOSE"
+          },
           "schedule": {
             "$ref": "#/components/schemas/SurveyScheduleDto"
           },

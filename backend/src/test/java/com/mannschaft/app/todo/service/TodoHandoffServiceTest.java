@@ -110,7 +110,8 @@ class TodoHandoffServiceTest {
     @DisplayName("正常系: assignees 置換 + status/label 更新 + 履歴 1 行追加 + 通知イベント発行")
     void handoff_success() {
         Long toUser = 2L;
-        TodoHandoffRequest req = new TodoHandoffRequest(List.of(toUser), 10L, "確認お願いします");
+        TodoHandoffRequest req = new TodoHandoffRequest(List.of(toUser), 10L, "確認お願いします")
+                .withMutationScope(new TodoMutationScope(TodoScopeType.TEAM, TEAM_ID, 0L));
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
         given(scopeContentAccessGate.isScopeRegularMemberOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
@@ -190,7 +191,8 @@ class TodoHandoffServiceTest {
     void handoff_null_recipient() {
         java.util.List<Long> nullOnly = new java.util.ArrayList<>();
         nullOnly.add(null);
-        TodoHandoffRequest req = new TodoHandoffRequest(nullOnly, 10L, null);
+        TodoHandoffRequest req = new TodoHandoffRequest(nullOnly, 10L, null)
+                .withMutationScope(new TodoMutationScope(TodoScopeType.TEAM, TEAM_ID, 0L));
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
         given(scopeContentAccessGate.isScopeRegularMemberOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
@@ -207,7 +209,8 @@ class TodoHandoffServiceTest {
     @DisplayName("宛先がスコープ非メンバーなら HANDOFF_RECIPIENT_NOT_MEMBER")
     void handoff_invalid_recipient() {
         Long invalidUser = 999L;
-        TodoHandoffRequest req = new TodoHandoffRequest(List.of(invalidUser), 10L, null);
+        TodoHandoffRequest req = new TodoHandoffRequest(List.of(invalidUser), 10L, null)
+                .withMutationScope(new TodoMutationScope(TodoScopeType.TEAM, TEAM_ID, 0L));
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
         given(scopeContentAccessGate.isScopeRegularMemberOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
@@ -225,7 +228,8 @@ class TodoHandoffServiceTest {
     @Test
     @DisplayName("自己 handoff (操作者だけが宛先) は許容され、TodoHandoffEvent も発火する（通知抑制は Listener 側）")
     void handoff_to_self_allowed() {
-        TodoHandoffRequest req = new TodoHandoffRequest(List.of(ACTOR_ID), 10L, "状況メモ");
+        TodoHandoffRequest req = new TodoHandoffRequest(List.of(ACTOR_ID), 10L, "状況メモ")
+                .withMutationScope(new TodoMutationScope(TodoScopeType.TEAM, TEAM_ID, 0L));
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
         given(scopeContentAccessGate.isScopeRegularMemberOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
@@ -252,7 +256,8 @@ class TodoHandoffServiceTest {
     @DisplayName("ラベルが TODO スコープと不一致なら LABEL_SCOPE_MISMATCH")
     void handoff_label_scope_mismatch() {
         Long toUser = 2L;
-        TodoHandoffRequest req = new TodoHandoffRequest(List.of(toUser), 10L, null);
+        TodoHandoffRequest req = new TodoHandoffRequest(List.of(toUser), 10L, null)
+                .withMutationScope(new TodoMutationScope(TodoScopeType.TEAM, TEAM_ID, 0L));
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
         given(scopeContentAccessGate.isScopeRegularMemberOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);
@@ -274,7 +279,8 @@ class TodoHandoffServiceTest {
     @DisplayName("操作者がスコープ非メンバーなら COMMON_002（403。断り方は設計 §2.2）")
     void handoff_actor_not_member() {
         Long toUser = 2L;
-        TodoHandoffRequest req = new TodoHandoffRequest(List.of(toUser), 10L, null);
+        TodoHandoffRequest req = new TodoHandoffRequest(List.of(toUser), 10L, null)
+                .withMutationScope(new TodoMutationScope(TodoScopeType.TEAM, TEAM_ID, 0L));
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
         given(scopeContentAccessGate.isScopeRegularMemberOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(false);
@@ -288,7 +294,8 @@ class TodoHandoffServiceTest {
     @Test
     @DisplayName("TODO スコープが path と不一致なら TODO_NOT_FOUND（IDOR ガード）")
     void handoff_scope_mismatch() {
-        TodoHandoffRequest req = new TodoHandoffRequest(List.of(2L), 10L, null);
+        TodoHandoffRequest req = new TodoHandoffRequest(List.of(2L), 10L, null)
+                .withMutationScope(new TodoMutationScope(TodoScopeType.TEAM, TEAM_ID, 0L));
         // teamTodo は scopeId=TEAM_ID(100) だが path で 999 を指定 → fail
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
 
@@ -336,7 +343,8 @@ class TodoHandoffServiceTest {
     @DisplayName("マイルストーンロック中の handoff は MilestoneLockedException（HTTP 423 Locked）")
     void handoff_milestone_locked_rejected() {
         Long toUser = 2L;
-        TodoHandoffRequest req = new TodoHandoffRequest(List.of(toUser), 10L, null);
+        TodoHandoffRequest req = new TodoHandoffRequest(List.of(toUser), 10L, null)
+                .withMutationScope(new TodoMutationScope(TodoScopeType.TEAM, TEAM_ID, 0L));
 
         given(todoRepository.findByIdAndDeletedAtIsNull(TODO_ID)).willReturn(Optional.of(teamTodo));
         given(scopeContentAccessGate.isScopeRegularMemberOrAbove(ACTOR_ID, TEAM_ID, "TEAM")).willReturn(true);

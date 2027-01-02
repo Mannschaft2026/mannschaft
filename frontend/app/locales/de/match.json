@@ -482,6 +482,8 @@
       "venue_tbd": "Ort offen",
       "date_tbd": "Datum offen",
       "tbd_participant": "Offen",
+      "no_opponent": "Kein Gegner",
+      "bye": "Freilos",
       "versus": "vs",
       "empty": "Noch keine Spielpaarungen",
       "load_failed": "Spielplan konnte nicht geladen werden",

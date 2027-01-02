@@ -11,15 +11,23 @@ import type { SurveyResultSummary } from '~/types/survey'
  *   SRP-002: 渡されなければ従来どおり自分で取得する（他画面からの利用を壊さない）
  *   SRP-003: 更新ボタンは渡されていても取り直す
  *   SRP-004: 空配列は「回答ゼロ」として扱い、取得し直さない
+ *   SRP-006: 匿名のため伏せた 403 は、権限なしと区別して理由を出す（CMP-261231-0026）
  *
  * 背景（SRP-001）: 詳細ページは配信対象かどうかを確かめるため結果取得を1回行っている
  * （403 をサーバーの判定として扱う）。その結果を捨てて本パネルが再取得すると、
  * 結果を閲覧できる全ユーザーの全表示で高コストな集計と転送が必ず2回走る。
  */
 const mockGetResults = vi.fn()
+const mockShowError = vi.fn()
 
 mockNuxtImport('useSurveyApi', () => () => ({
   getResults: mockGetResults,
+}))
+mockNuxtImport('useNotification', () => () => ({
+  success: vi.fn(),
+  info: vi.fn(),
+  warn: vi.fn(),
+  error: mockShowError,
 }))
 
 const RESULT: SurveyResultSummary = {
@@ -32,6 +40,7 @@ const RESULT: SurveyResultSummary = {
 
 beforeEach(() => {
   mockGetResults.mockReset()
+  mockShowError.mockReset()
   mockGetResults.mockResolvedValue({
     data: { surveyId: 1, title: 'テスト', responseCount: 3, targetCount: 5, questionResults: [RESULT] },
   })
@@ -89,6 +98,34 @@ describe('SurveyResultsPanel.vue', () => {
     await new Promise((r) => setTimeout(r, 0))
 
     expect(wrapper.find('[data-testid="survey-results-forbidden"]').exists()).toBe(true)
+  })
+
+  it.each([
+    ['SURVEY_025', 'BEFORE_CLOSE'],
+    ['SURVEY_026', 'FEW_RESPONDENTS'],
+  ])('SRP-006: 403 %s は権限なしではなく伏せた理由を表示する（再試行ボタン・失敗通知は出さない）', async (code, reason) => {
+    mockGetResults.mockRejectedValue({ statusCode: 403, data: { error: { code } } })
+
+    const wrapper = await mountSuspended(SurveyResultsPanel, { props: { surveyId: 1 } })
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(wrapper.get('[data-testid="survey-results-withheld"]').text()).toBe(
+      useNuxtApp().$i18n.t(`surveys.results.withheldForPrivacy.${reason}`),
+    )
+    expect(wrapper.find('[data-testid="survey-results-forbidden"]').exists()).toBe(false)
+    expect(wrapper.find('[data-testid="survey-results-retry"]').exists()).toBe(false)
+    expect(mockShowError).not.toHaveBeenCalled()
+  })
+
+  it('SRP-007: 403 以外の失敗は従来どおり失敗通知と再試行ボタンを出す', async () => {
+    mockGetResults.mockRejectedValue({ statusCode: 500 })
+
+    const wrapper = await mountSuspended(SurveyResultsPanel, { props: { surveyId: 1 } })
+    await new Promise((r) => setTimeout(r, 0))
+
+    expect(wrapper.find('[data-testid="survey-results-retry"]').exists()).toBe(true)
+    expect(wrapper.find('[data-testid="survey-results-withheld"]').exists()).toBe(false)
+    expect(mockShowError).toHaveBeenCalledTimes(1)
   })
 
   it('CMP-261003-0121: 結果の手動再読込は成功後にだけ親へ詳細再取得を通知する', async () => {

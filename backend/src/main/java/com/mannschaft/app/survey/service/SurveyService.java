@@ -10,6 +10,7 @@ import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.role.repository.UserRoleRepository;
 import com.mannschaft.app.survey.DistributionMode;
 import com.mannschaft.app.survey.ResultsVisibility;
+import com.mannschaft.app.survey.ResultsWithheldReason;
 import com.mannschaft.app.survey.SurveyErrorCode;
 import com.mannschaft.app.survey.SurveyMapper;
 import com.mannschaft.app.survey.SurveyStatus;
@@ -185,7 +186,12 @@ public class SurveyService {
                 currentUserId, scopeId, scopeType, true);
         SurveyEntity entity = findSurveyOrThrow(scopeType, scopeId, surveyId);
         requireNotHiddenDraft(entity, currentUserId);
-        return toDetailResponse(entity, currentUserId);
+        SurveyDetailResponse detail = toDetailResponse(entity, currentUserId);
+        // 匿名の締切後は、回答者が少なければ結果を伏せる（結果取得 API の 403 と同じ判定点。CMP-261231-0026）
+        ResultsWithheldReason withheldReason = Boolean.TRUE.equals(detail.getViewerCanViewResults())
+                ? resultAccessGuard.resultsWithheldReason(entity) : null;
+        return withheldReason == null ? detail : detail.toBuilder()
+                .viewerCanViewResults(false).resultsWithheldReason(withheldReason).build();
     }
 
     /**
@@ -198,13 +204,18 @@ public class SurveyService {
      * 同じ判定点（{@link SurveyResultAccessGuard}）から得る。作成者本人は高速パスで
      * 短絡されるため、作成/複製の経路では追加のクエリが発行されない。</p>
      *
+     * <p>匿名の結果を伏せる判定は、回答を読まない締切前の分だけを行う（作成・複製は必ず下書きなので足りる。
+     * 予約バッチから回答テーブルへ越境させない）。締切後の人数の判定は {@link #getSurveyDetail} が加える。</p>
+     *
      * @param entity 対象アンケート
      * @param userId 閲覧者ユーザーID（{@code null} 可 = SecurityContext 不在）
      */
     private SurveyDetailResponse toDetailResponse(SurveyEntity entity, Long userId) {
         SurveyResponse surveyResponse = surveyMapper.toSurveyResponse(entity);
         List<QuestionResponse> questions = buildQuestionResponses(entity.getId());
-        boolean viewerCanViewResults = resultAccessGuard.canViewResults(entity, userId);
+        // 匿名の結果を伏せる理由は、本来なら見られる閲覧者にだけ返す（CMP-261231-0026）
+        boolean authorized = resultAccessGuard.canViewResults(entity, userId);
+        ResultsWithheldReason withheldReason = authorized ? SurveyResultAccessGuard.withheldBeforeClose(entity) : null;
         // CMP-041: 管理操作可否も BE の判定点（SurveyAccessGuard）から載せる。
         // FE がロール名で操作ボタンを出し分けると、権限を持たない DEPUTY_ADMIN に
         // 「押すと必ず 403 になるボタン」が見えるため、判定は BE 側に一本化する。
@@ -212,7 +223,8 @@ public class SurveyService {
                 userId, entity.getCreatedBy(), entity.getScopeId(), entity.getScopeType());
         boolean viewerCanViewTeamBreakdown = surveyAccessGuard.hasSurveyAdminPermission(
                 userId, entity.getScopeId(), entity.getScopeType());
-        return SurveyDetailResponse.of(surveyResponse, questions, viewerCanViewResults,
+        return SurveyDetailResponse.of(surveyResponse, questions,
+                authorized && withheldReason == null, withheldReason,
                 viewerCanManage, viewerCanViewTeamBreakdown);
     }
 
@@ -568,7 +580,7 @@ public class SurveyService {
     /**
      * アンケート締切を延長する（F05.4 §4.7 extend）。
      *
-     * <p>認可: 作成者 / ADMIN+。状態は PUBLISHED のみ受付。
+     * <p>認可: 作成者 / ADMIN+。状態は PUBLISHED のみ受付。匿名は期限を過ぎたら延長できない。
      * 短縮は不可（既に期限内の回答者への約束を守るため）。
      * カウンタ・受信者への通知も送信する。</p>
      *
@@ -595,6 +607,12 @@ public class SurveyService {
 
         // 状態: PUBLISHED のみ
         if (entity.getStatus() != SurveyStatus.PUBLISHED) {
+            throw new BusinessException(SurveyErrorCode.INVALID_SURVEY_STATUS);
+        }
+
+        // 匿名は期限を過ぎると結果が見えるため、その後に受付を再開しない。
+        // 見た後に1人加わると、差からその人の回答が分かる（CMP-261231-0026）。
+        if (Boolean.TRUE.equals(entity.getIsAnonymous()) && entity.isPastClose()) {
             throw new BusinessException(SurveyErrorCode.INVALID_SURVEY_STATUS);
         }
 

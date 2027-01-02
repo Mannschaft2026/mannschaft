@@ -103,7 +103,7 @@ test.describe('AC-17 公開大会詳細の SSR', () => {
     expect(html).not.toContain('data-testid="matrix-table"')
   })
 
-  test('AC-17 KNOCKOUT の画面: トーナメント表の各枠にチーム名が入り、BYE の相手と未確定の枠は「未定」', async ({ page }) => {
+  test('AC-17 KNOCKOUT の画面: トーナメント表の各枠にチーム名が入り、BYE の相手は「相手なし」（不戦勝の印）、未確定の枠は「未定」', async ({ page }) => {
     const res = await page.goto(detailPath(PUB, seed.tournaments.knockout.id))
     expect(res?.status()).toBe(200)
     await waitForHydration(page)
@@ -116,9 +116,11 @@ test.describe('AC-17 公開大会詳細の SSR', () => {
     await expect(matches.nth(0)).toContainText(seed.teams.publicA.name)
     await expect(matches.nth(0)).toContainText(seed.teams.publicB.name)
     await expect(matches.nth(0)).toContainText('2')
-    // 準決勝 2: 非公開の加盟チーム（名前だけ）と BYE
+    // 準決勝 2: 非公開の加盟チーム（名前だけ）と BYE（相手なし・不戦勝の印。CMP-261216-1827 確認アリシゼーション A）
     await expect(matches.nth(1)).toContainText(seed.teams.private.name)
-    await expect(matches.nth(1)).toContainText('未定')
+    await expect(matches.nth(1)).toContainText('相手なし')
+    await expect(matches.nth(1)).toContainText('不戦勝')
+    await expect(matches.nth(1)).not.toContainText('未定')
     // 決勝: 勝ち上がった 2 チーム
     await expect(matches.nth(2)).toContainText(seed.teams.publicA.name)
     await expect(matches.nth(2)).toContainText(seed.teams.private.name)
@@ -148,13 +150,13 @@ test.describe('AC-17 公開大会詳細の SSR', () => {
 })
 
 test.describe('AC-19 名前 null・非公開チーム', () => {
-  test('AC-19 非加盟チームは「—」、非公開の加盟チームは名前だけ（リンクなし）、公開チームはリンク', async ({ page }) => {
+  test('AC-19 非加盟チームは「非表示のチーム」、非公開の加盟チームは名前だけ（リンクなし）、公開チームはリンク', async ({ page }) => {
     await page.goto(detailPath(PUB, seed.tournaments.league.id))
     await waitForHydration(page)
     const standings = page.getByTestId('standings-table')
     await expect(standings).toBeVisible()
     await expect(standings).not.toContainText(seed.teams.outsider.name)
-    await expect(standings).toContainText('—')
+    await expect(standings).toContainText('非表示のチーム')
     await expect(standings).toContainText(seed.teams.private.name)
     await expect(standings.getByRole('link', { name: seed.teams.private.name })).toHaveCount(0)
     await expect(standings.getByRole('link', { name: seed.teams.publicA.name })).toHaveAttribute('href', `/public/teams/${seed.teams.publicA.slug}`)
