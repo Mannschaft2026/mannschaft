@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mountSuspended, mockNuxtImport } from '@nuxt/test-utils/runtime'
 import EmergencyClosureForm from '~/components/reservation/EmergencyClosureForm.vue'
 import EmergencyClosureConfirmDialog from '~/components/reservation/emergency-closure/EmergencyClosureConfirmDialog.vue'
@@ -64,7 +64,7 @@ function postCalls(): Array<[string, MockOpts]> {
   return mockApi.mock.calls.filter(c => (c[1] as MockOpts | undefined)?.method === 'POST') as Array<[string, MockOpts]>
 }
 
-async function fill(wrapper: Awaited<ReturnType<typeof mountSuspended>>, v: { reason?: string, subject?: string, body?: string }) {
+async function fill(wrapper: Awaited<ReturnType<typeof mountTracked>>, v: { reason?: string, subject?: string, body?: string }) {
   if (v.reason !== undefined) await wrapper.find('[data-testid="closure-reason"]').setValue(v.reason)
   if (v.subject !== undefined) await wrapper.find('[data-testid="closure-subject"]').setValue(v.subject)
   if (v.body !== undefined) await wrapper.find('[data-testid="closure-body"]').setValue(v.body)
@@ -307,3 +307,120 @@ describe('EmergencyClosureForm 休業理由 (CMP-261030-0649)', () => {
     wrapper.unmount()
   }, 60000)
 })
+
+const originalScroll = HTMLElement.prototype.scrollIntoView
+async function mountTracked() {
+  return await mountSuspended(EmergencyClosureForm, { props: { teamId: 'team-slug' } })
+}
+afterEach(() => {
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: originalScroll })
+})
+async function clickLabel(wrapper: Awaited<ReturnType<typeof mountTracked>>, key: string) {
+  const button = wrapper.findAll('button').find(item => item.text().includes(tr(key)))
+  expect(button).toBeDefined()
+  await button!.trigger('click')
+}
+
+it('必須欄のエラーを欄に表示し、最初の欄へスクロールして修正後に消す', async () => {
+  const scroll = vi.fn()
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll })
+  const wrapper = await mountTracked()
+  await wrapper.find('[data-testid="closure-start-date"]').setValue('')
+  await wrapper.find('[data-testid="closure-end-date"]').setValue('')
+  await clickLabel(wrapper, 'emergency_closure.button.bulk_send')
+  await wrapper.vm.$nextTick()
+  await new Promise(resolve => setTimeout(resolve, 30))
+  await wrapper.vm.$nextTick()
+  for (const field of ['start-date', 'end-date', 'reason', 'subject', 'body']) {
+    expect(wrapper.find(`[data-testid="closure-${field}-error"]`).exists()).toBe(true)
+    expect(wrapper.find(`[data-testid="closure-${field}"]`).attributes('aria-invalid')).toBe('true')
+  }
+  expect(scroll).toHaveBeenCalledOnce()
+  expect(scroll.mock.instances[0]).toBe(wrapper.find('[data-testid="closure-start-date"]').element)
+  expect(postCalls()).toHaveLength(0)
+  await wrapper.find('[data-testid="closure-reason"]').setValue('reason')
+  await wrapper.vm.$nextTick()
+  expect(wrapper.find('[data-testid="closure-reason-error"]').exists()).toBe(false)
+}, 60000)
+
+
+it('時間帯の未選択とプレビューの日付欠落を入力欄に示す', async () => {
+  const scroll = vi.fn()
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll })
+  const wrapper = await mountTracked()
+  const vm = wrapper.vm as unknown as FormVm & { loadPreview: () => Promise<void>, useTimeRange: boolean, startHour: number | null, endHour: number | null }
+  await wrapper.find('[data-testid="closure-start-date"]').setValue('')
+  await clickLabel(wrapper, 'emergency_closure.button.check_preview')
+  await wrapper.vm.$nextTick()
+  expect(wrapper.find('[data-testid="closure-start-date-error"]').exists()).toBe(true)
+  await wrapper.find('[data-testid="closure-start-date"]').setValue('2030-01-01')
+  vm.useTimeRange = true
+  await wrapper.vm.$nextTick()
+  await clickLabel(wrapper, 'emergency_closure.button.bulk_send')
+  await wrapper.vm.$nextTick()
+  const selects = wrapper.findAll('select')
+  expect(selects).toHaveLength(2)
+  expect(selects[0]!.attributes('aria-invalid')).toBe('true')
+  expect(selects[1]!.attributes('aria-invalid')).toBe('true')
+  expect((scroll.mock.instances.at(-1) as HTMLElement).dataset.closureField).toBe('startHour')
+  vm.startHour = 9
+  await wrapper.vm.$nextTick()
+  vm.endHour = null
+  await wrapper.vm.$nextTick()
+  await clickLabel(wrapper, 'emergency_closure.button.bulk_send')
+  await wrapper.vm.$nextTick()
+  const updated = wrapper.findAll('select')
+  expect(updated[0]!.attributes('aria-invalid')).toBe('false')
+  expect(updated[1]!.attributes('aria-invalid')).toBe('true')
+  expect((scroll.mock.instances.at(-1) as HTMLElement).dataset.closureField).toBe('endHour')
+  expect(postCalls()).toHaveLength(0)
+}, 60000)
+
+it('プレビューの期間検証は他の欄とサーバーエラーを保持する', async () => {
+  const scroll = vi.fn()
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: scroll })
+  const wrapper = await mountTracked()
+  const vm = wrapper.vm as unknown as FormVm & { loadPreview: () => Promise<void>, sendFieldErrors: Record<string, string> }
+  await clickLabel(wrapper, 'emergency_closure.button.bulk_send')
+  await wrapper.vm.$nextTick()
+  vm.sendFieldErrors = { reason: 'server reason', subject: 'server subject' }
+  await wrapper.find('[data-testid="closure-end-date"]').setValue('')
+  await clickLabel(wrapper, 'emergency_closure.button.check_preview')
+  await wrapper.vm.$nextTick()
+  expect(wrapper.find('[data-testid="closure-reason-error"]').exists()).toBe(true)
+  expect(wrapper.find('[data-testid="closure-subject-error"]').text()).toBe(tr('emergency_closure.error.subject_required'))
+  expect(vm.sendFieldErrors).toEqual({ reason: 'server reason', subject: 'server subject' })
+  await wrapper.find('[data-testid="closure-reason"]').setValue('fixed')
+  expect(vm.sendFieldErrors).toEqual({ subject: 'server subject' })
+  expect(wrapper.find('[data-testid="closure-reason-error"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="closure-end-date-error"]').exists()).toBe(true)
+  expect(scroll.mock.instances.at(-1)).toBe(wrapper.find('[data-testid="closure-end-date"]').element)
+}, 60000)
+
+it('初期表示でエラーを出さず、送信後の翻訳と修正結果が遅い検証でも維持される', async () => {
+  Object.defineProperty(HTMLElement.prototype, 'scrollIntoView', { configurable: true, value: vi.fn() })
+  const wrapper = await mountTracked()
+  await new Promise(resolve => setTimeout(resolve, 40))
+  expect(wrapper.find('[data-testid="closure-start-date-error"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="closure-end-date-error"]').exists()).toBe(false)
+  expect((wrapper.find('[data-testid="closure-start-date"]').element as HTMLInputElement).value).not.toBe('')
+  expect((wrapper.find('[data-testid="closure-end-date"]').element as HTMLInputElement).value).not.toBe('')
+  expect(wrapper.find('[data-testid="closure-reason-error"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="closure-subject-error"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="closure-body-error"]').exists()).toBe(false)
+  await wrapper.find('[data-testid="closure-start-date"]').setValue('')
+  await wrapper.find('[data-testid="closure-end-date"]').setValue('')
+  await clickLabel(wrapper, 'emergency_closure.button.bulk_send')
+  await new Promise(resolve => setTimeout(resolve, 40))
+  expect(wrapper.find('[data-testid="closure-start-date-error"]').text()).toBe(tr('emergency_closure.error.period_required'))
+  expect(wrapper.find('[data-testid="closure-end-date-error"]').text()).toBe(tr('emergency_closure.error.period_required'))
+  expect(wrapper.find('[data-testid="closure-reason-error"]').text()).toBe(tr('emergency_closure.error.reason_required'))
+  expect(wrapper.find('[data-testid="closure-subject-error"]').text()).toBe(tr('emergency_closure.error.subject_required'))
+  expect(wrapper.find('[data-testid="closure-body-error"]').text()).toBe(tr('emergency_closure.error.body_required'))
+  await wrapper.find('[data-testid="closure-start-date"]').setValue('2030-01-01')
+  await wrapper.find('[data-testid="closure-reason"]').setValue('fixed')
+  await new Promise(resolve => setTimeout(resolve, 40))
+  expect(wrapper.find('[data-testid="closure-reason-error"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="closure-start-date-error"]').exists()).toBe(false)
+  expect(wrapper.find('[data-testid="closure-end-date-error"]').text()).toBe(tr('emergency_closure.error.period_required'))
+}, 60000)

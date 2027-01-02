@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import dayjs from 'dayjs'
+import { useForm } from 'vee-validate'
+import { z } from 'zod'
+import { toTypedSchema } from '~/utils/toTypedSchema'
 import type { ClosurePreviewItem, ClosureHistoryItem, ClosureConfirmationItem } from '~/composables/useEmergencyClosureApi'
 import type { EmergencyClosureConnectionState } from '~/composables/useEmergencyClosureLive'
 
@@ -21,8 +24,30 @@ const { canManageReservation, loadPermissions } = useReservationPermission(compu
 
 // --- 日付 ---
 const today = dayjs().tz(userTimezone.value).format('YYYY-MM-DD')
-const startDate = ref(today)
-const endDate = ref(today)
+const requiredFields = ['startDate', 'endDate', 'reason', 'subject', 'messageBody'] as const
+const periodFields = ['startDate', 'endDate'] as const
+type RequiredField = typeof requiredFields[number]
+const messages: Record<RequiredField, string> = {
+  startDate: 'period_required', endDate: 'period_required', reason: 'reason_required',
+  subject: 'subject_required', messageBody: 'body_required',
+}
+const requiredSchema = computed(() => z.object({
+  startDate: z.string().trim().min(1, t('emergency_closure.error.period_required')),
+  endDate: z.string().trim().min(1, t('emergency_closure.error.period_required')),
+  reason: z.string().trim().min(1, t('emergency_closure.error.reason_required')),
+  subject: z.string().trim().min(1, t('emergency_closure.error.subject_required')),
+  messageBody: z.string().trim().min(1, t('emergency_closure.error.body_required')),
+}))
+type RequiredValues = z.infer<(typeof requiredSchema)['value']>
+const { errors: requiredErrors, setFieldError, defineField } = useForm<RequiredValues>({
+  validationSchema: computed(() => toTypedSchema(requiredSchema.value)),
+  initialValues: { startDate: today, endDate: today, reason: '', subject: '', messageBody: '' },
+})
+const [startDate] = defineField('startDate', { validateOnModelUpdate: false })
+const [endDate] = defineField('endDate', { validateOnModelUpdate: false })
+const [reason] = defineField('reason', { validateOnModelUpdate: false })
+const [subject] = defineField('subject', { validateOnModelUpdate: false })
+const [messageBody] = defineField('messageBody', { validateOnModelUpdate: false })
 
 function setToday() {
   startDate.value = today
@@ -131,9 +156,35 @@ function applyTemplate(index: number) {
 }
 
 // --- メッセージ編集 ---
-const subject = ref('')
-const reason = ref('')
-const messageBody = ref('')
+
+const formRoot = ref<HTMLElement | null>(null)
+const timeValidationAttempted = ref(false)
+watch([startDate, endDate, reason, subject, messageBody], (values) => {
+  requiredFields.forEach((field, index) => {
+    if (values[index]?.trim()) setFieldError(field, undefined)
+  })
+})
+function validateRequired(periodOnly = false): boolean {
+  const values = { startDate: startDate.value, endDate: endDate.value, reason: reason.value, subject: subject.value, messageBody: messageBody.value }
+  const fields: readonly RequiredField[] = periodOnly ? periodFields : requiredFields
+  const schema = requiredSchema.value
+  const result = (periodOnly ? schema.pick({ startDate: true, endDate: true }) : schema).safeParse(values)
+  const fieldErrors: Partial<Record<RequiredField, string>> = {}
+  if (!result.success) {
+    for (const issue of result.error.issues) {
+      const field = issue.path[0] as RequiredField
+      fieldErrors[field] = t(`emergency_closure.error.${messages[field]}`)
+    }
+  }
+  fields.forEach(field => setFieldError(field, fieldErrors[field]))
+  timeValidationAttempted.value = true
+  const timeField = startHour.value === null ? 'startHour' : endHour.value === null ? 'endHour' : 'startHour'
+  const first = fieldErrors.startDate ? 'startDate' : fieldErrors.endDate ? 'endDate' : timeRangeError.value ? timeField : fields.find(field => fieldErrors[field])
+  if (!first) return true
+  notification.warn(first === 'startHour' || first === 'endHour' ? timeRangeError.value! : fieldErrors[first as RequiredField]!)
+  void nextTick(() => formRoot.value?.querySelector<HTMLElement>(`[data-closure-field="${first}"]`)?.scrollIntoView({ behavior: 'smooth', block: 'center' }))
+  return false
+}
 
 // 期間または時間帯が変わったときにテンプレート本文の __PERIOD__ を更新
 watch([startDate, endDate, useTimeRange, startHour, endHour], () => {
@@ -160,14 +211,7 @@ function previewSignature(): string {
 }
 
 async function loadPreview() {
-  if (!startDate.value || !endDate.value) {
-    notification.warn(t('emergency_closure.error.period_required'))
-    return
-  }
-  if (timeRangeError.value) {
-    notification.warn(timeRangeError.value)
-    return
-  }
+  if (!validateRequired(true)) return
   const request = ++previewRequest
   const signature = previewSignature()
   previewLoading.value = true
@@ -213,6 +257,13 @@ watch(() => [props.teamId, requestSignature()], () => {
 })
 /** BE の 400 fieldErrors（フィールド名 → メッセージ）。reason / subject の入力欄の下に表示する。 */
 const sendFieldErrors = ref<Record<string, string>>({})
+watch([reason, subject, messageBody], (values, previous) => {
+  const names = ['reason', 'subject', 'messageBody'] as const
+  sendFieldErrors.value = Object.fromEntries(Object.entries(sendFieldErrors.value).filter(([field]) => {
+    const index = names.findIndex(name => name === field)
+    return index < 0 || values[index] === previous[index]
+  }))
+}, { flush: 'sync' })
 
 // --- 多重送信防止（Idempotency-Key）---
 // 確認ダイアログを開いた時点で送信操作ごとのキーを発行する。失敗後に同じ内容で再送するときは同じキー、
@@ -258,26 +309,7 @@ async function openConfirm() {
   if (!componentActive || sendLoading.value || duplicateCheckLoading.value || !canManageReservation.value) return
   showConfirm.value = false
   confirmedSignature = null
-  if (!startDate.value || !endDate.value) {
-    notification.warn(t('emergency_closure.error.period_required'))
-    return
-  }
-  if (timeRangeError.value) {
-    notification.warn(timeRangeError.value)
-    return
-  }
-  if (!reason.value.trim()) {
-    notification.warn(t('emergency_closure.error.reason_required'))
-    return
-  }
-  if (!subject.value.trim()) {
-    notification.warn(t('emergency_closure.error.subject_required'))
-    return
-  }
-  if (!messageBody.value.trim()) {
-    notification.warn(t('emergency_closure.error.body_required'))
-    return
-  }
+  if (!validateRequired()) return
   const team = props.teamId
   const signature = requestSignature()
   const period = {
@@ -519,7 +551,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <div class="space-y-6">
+  <div ref="formRoot" class="space-y-6">
     <!-- Section 1: 休業期間選択 -->
     <EmergencyClosurePeriodInput
       v-model:start-date="startDate"
@@ -529,6 +561,8 @@ onUnmounted(() => {
       v-model:end-hour="endHour"
       :period-text="periodText"
       :time-range-error="timeRangeError"
+      :field-errors="requiredErrors"
+      :show-time-error="timeValidationAttempted"
       @set-today="setToday"
     />
 
@@ -553,7 +587,7 @@ onUnmounted(() => {
       v-model:subject="subject"
       v-model:reason="reason"
       v-model:message-body="messageBody"
-      :field-errors="sendFieldErrors"
+      :field-errors="{ ...sendFieldErrors, ...requiredErrors }"
     />
 
     <!-- Section 4: オプション -->
