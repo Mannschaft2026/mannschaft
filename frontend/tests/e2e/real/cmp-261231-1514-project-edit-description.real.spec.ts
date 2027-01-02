@@ -24,7 +24,7 @@ const DEVICES = Object.keys(VIEWPORTS) as Device[]
 
 const DESCRIPTION = '1行目 <b>太字</b> & "二重" \'一重\'\n2行目 \\ 100% 🏃\n\n  4行目'
 const EMOJI = '🏆'
-/** 編集欄の既定値（#3B82F6）とは違う色。 */
+/** 色見本の先頭（#3B82F6）とは違う色。 */
 const COLOR = '#EF4444'
 const DUE_DATE = day(30)
 
@@ -64,6 +64,15 @@ async function seed(type: ScopeType): Promise<Seed> {
     title, description: DESCRIPTION, emoji: EMOJI, color: COLOR, dueDate: DUE_DATE,
     visibility: type === 'PERSONAL' ? 'PRIVATE' : 'PUBLIC',
   })
+  created.push(data.id)
+  return { id: data.id, title }
+}
+
+/** 題名だけで作ったプロジェクト。ほかの項目は未設定（NULL）になる。 */
+async function seedTitleOnly(type: ScopeType): Promise<Seed> {
+  const { owner, api } = placeOf(type)
+  const title = `1514名前だけ ${RUN}-${++serial}`
+  const { data } = await must(owner, 'POST', api, { title })
   created.push(data.id)
   return { id: data.id, title }
 }
@@ -206,8 +215,10 @@ test.afterAll(async () => {
   test.setTimeout(300_000)
   for (const context of contexts.values()) await context.close()
   contexts.clear()
-  expect(await teardownWorld(), '後始末').toEqual([])
-  if (world) expect(purgeRows(world), '残ったテストデータ').toBe(0)
+  // 片方が失敗しても残りを片付けるよう、両方を終えてから判定する
+  const failures = await teardownWorld()
+  const remaining = world ? purgeRows(world) : 0
+  expect({ failures, remaining }, '後始末').toEqual({ failures: [], remaining: 0 })
 })
 
 // ── 1. 編集できる人の画面操作 ─────────────────────────────────────────
@@ -294,6 +305,27 @@ for (const device of DEVICES) {
       await page.unroute(isTarget)
       await save(page, place, project, edit)
       expect(row(project.id)).toEqual({ ...before, title: renamed, description: '失敗しても残る\n2行目' })
+    })
+
+    test(`D-6 ${label} ${device}: 題名だけのプロジェクトの題名を直しても、ほかの項目は未設定のまま残る`, async ({ browser }) => {
+      const place = placeOf(type)
+      const project = await seedTitleOnly(type)
+      const before = row(project.id)
+      const unset = { description: null, emoji: null, color: null, due_date: null }
+      expect(before, '前提: 題名のほかは未設定').toMatchObject(unset)
+      const renamed = `${project.title} 改`
+      const page = await openPage(browser, place.owner, device)
+      let edit = await openEditor(page, place, project)
+      await expect(edit.title).toHaveValue(project.title)
+      await expect(edit.description).toHaveValue('')
+      await expect(edit.dueDate).toHaveValue('')
+      await edit.title.fill(renamed)
+      await save(page, place, project, edit)
+      expect(row(project.id), '題名のほかは未設定のまま').toEqual({ ...before, ...unset, title: renamed })
+      edit = await openEditor(page, place, project)
+      await expect(edit.title).toHaveValue(renamed)
+      await expect(edit.description).toHaveValue('')
+      await shot(page, `d6-${type}-${device}`)
     })
   }
 }
