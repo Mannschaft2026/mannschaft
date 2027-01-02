@@ -8,6 +8,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.SharedRepositoryProxy;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.team.service.TeamService;
 import jakarta.persistence.EntityManager;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.aop.framework.Advised;
 import org.springframework.aop.support.NameMatchMethodPointcutAdvisor;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationContext;
 import org.springframework.cache.CacheManager;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -83,6 +85,8 @@ class FeatureGatePreHandleOrderIT extends AbstractMySqlIntegrationTest {
     private FeatureFlagService featureFlagService;
     @Autowired
     private FeatureFlagRepository featureFlagRepository;
+    @Autowired
+    private ApplicationContext applicationContext;
     @Autowired
     private CacheManager cacheManager;
     @Autowired
@@ -347,7 +351,7 @@ class FeatureGatePreHandleOrderIT extends AbstractMySqlIntegrationTest {
                 AtomicInteger evaluations = new AtomicInteger();
                 AtomicInteger dbReads = new AtomicInteger();
                 MvcResult result = probe(featureFlagService, "isEnabled", evaluations,
-                        () -> probe(featureFlagRepository, "findByFlagKey", dbReads,
+                        () -> probe(SharedRepositoryProxy.of(applicationContext, FeatureFlagRepository.class), "findByFlagKey", dbReads,
                                 () -> mockMvc.perform(get(c[1]).with(authed())).andReturn()));
                 System.out.printf("[CMP-2339 二重評価] %s %s: status=%d isEnabled=%d回 findByFlagKey=%d回%n",
                         c[0], cache, result.getResponse().getStatus(), evaluations.get(), dbReads.get());

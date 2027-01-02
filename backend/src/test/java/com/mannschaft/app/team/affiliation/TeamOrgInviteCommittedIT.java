@@ -10,6 +10,7 @@ import com.mannschaft.app.notification.fanout.NotificationFanoutWorker;
 import com.mannschaft.app.notification.outbox.NotificationOutboxIngestService;
 import com.mannschaft.app.notification.outbox.NotificationOutboxRelay;
 import com.mannschaft.app.auth.AuditEventType;
+import com.mannschaft.app.support.test.SharedRepositoryProxy;
 import com.mannschaft.app.team.entity.TeamOrgAffiliationDirection;
 import com.mannschaft.app.team.entity.TeamOrgAffiliationRestrictionKind;
 import com.mannschaft.app.team.entity.TeamOrgAffiliationRestrictionReason;
@@ -25,8 +26,10 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.Timeout;
 import org.junit.jupiter.api.condition.EnabledIf;
+import org.springframework.aop.framework.Advised;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.context.ApplicationContext;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.http.MediaType;
@@ -136,7 +139,7 @@ class TeamOrgInviteCommittedIT extends TeamOrgInviteItSupport {
     private TeamAffiliationOrganizationPort organizationPortSpy;
 
     @Autowired
-    private TeamOrgMembershipRepository membershipRepository;
+    private ApplicationContext applicationContext;
 
     @MockitoSpyBean
     private TeamAffiliationAuditRecorder auditSpy;
@@ -750,7 +753,7 @@ class TeamOrgInviteCommittedIT extends TeamOrgInviteItSupport {
         doThrow(new IllegalStateException("取消制限の注入失敗（元競合の原因証明ではない）"))
                 .when(target).record(eq(fixture.org().id()), eq(fixture.team().id()), any(), any(), any(), any(), any());
 
-        try (TeamOrgInviteRaceProbe probe = new TeamOrgInviteRaceProbe(membershipRepository,
+        try (TeamOrgInviteRaceProbe probe = new TeamOrgInviteRaceProbe(sharedMembershipRepository(),
                 fixture.membershipId(), fixture.team().id(), fixture.org().id(), null)) {
             Result result = probe.run(TeamOrgInviteRaceProbe.Operation.CANCEL, () -> raceRequest(cancelRequest(fixture)));
 
@@ -766,6 +769,10 @@ class TeamOrgInviteCommittedIT extends TeamOrgInviteItSupport {
     }
 
     private record RaceEffects(long acceptedOutbox, long acceptedAudits, long cancelledAudits, long restrictions) {
+    }
+
+    private Advised sharedMembershipRepository() {
+        return SharedRepositoryProxy.of(applicationContext, TeamOrgMembershipRepository.class);
     }
 
     private RaceFixture newRaceFixture() throws Exception {
@@ -791,7 +798,7 @@ class TeamOrgInviteCommittedIT extends TeamOrgInviteItSupport {
 
     private void runInviteRace(RaceFixture fixture, TeamOrgInviteRaceProbe.Operation winner) throws Exception {
         long started = System.nanoTime();
-        try (TeamOrgInviteRaceProbe probe = new TeamOrgInviteRaceProbe(membershipRepository,
+        try (TeamOrgInviteRaceProbe probe = new TeamOrgInviteRaceProbe(sharedMembershipRepository(),
                 fixture.membershipId(), fixture.team().id(), fixture.org().id(), winner)) {
             observeRaceAudit(fixture, probe);
             List<Result> results = executeInviteRace(fixture, winner, probe);

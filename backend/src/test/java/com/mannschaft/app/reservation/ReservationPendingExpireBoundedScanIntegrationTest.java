@@ -17,6 +17,7 @@ import com.mannschaft.app.reservation.service.ReservationPendingExpireBatchServi
 import com.mannschaft.app.reservation.service.ReservationPendingExpireProgressService;
 import com.mannschaft.app.reservation.service.ReservationPendingExpireService;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.SharedRepositoryProxy;
 import com.mannschaft.app.team.repository.TeamRepository;
 import com.mannschaft.app.team.service.TeamService;
 import jakarta.persistence.EntityManager;
@@ -33,6 +34,7 @@ import org.springframework.aop.support.DefaultPointcutAdvisor;
 import org.springframework.aop.support.StaticMethodMatcherPointcut;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.context.ApplicationContext;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.test.util.AopTestUtils;
@@ -97,6 +99,7 @@ class ReservationPendingExpireBoundedScanIntegrationTest extends AbstractMySqlIn
     @Autowired @Qualifier("notification-dispatch-pool") private ThreadPoolTaskExecutor dispatch;
     @Autowired private NotificationDispatchService notificationDispatch;
     @Autowired private DataSource dataSource;
+    @Autowired private ApplicationContext applicationContext;
 
     private final List<Long> reservationIds = new ArrayList<>();
     private final List<Long> slotIds = new ArrayList<>();
@@ -116,6 +119,7 @@ class ReservationPendingExpireBoundedScanIntegrationTest extends AbstractMySqlIn
     private Object progressTarget;
     private Clock originalExpireClock;
     private Clock originalProgressClock;
+    private Advised reservationsProxy;
     private DefaultPointcutAdvisor candidateObserver;
     private DefaultPointcutAdvisor unitObserver;
     private DefaultPointcutAdvisor scanObserver;
@@ -236,7 +240,8 @@ class ReservationPendingExpireBoundedScanIntegrationTest extends AbstractMySqlIn
             }
             return result;
         });
-        ((Advised) reservations).addAdvisor(0, candidateObserver);
+        reservationsProxy = SharedRepositoryProxy.of(applicationContext, ReservationRepository.class);
+        reservationsProxy.addAdvisor(0, candidateObserver);
         ((Advised) expire).addAdvisor(unitObserver);
         ((Advised) expire).addAdvisor(scanObserver);
         slugObserver = observer(List.of("getSlugsByIds"), invocation -> {
@@ -316,7 +321,7 @@ class ReservationPendingExpireBoundedScanIntegrationTest extends AbstractMySqlIn
                         stateId.toString());
             }
         } finally {
-            if (candidateObserver != null) ((Advised) reservations).removeAdvisor(candidateObserver);
+            if (reservationsProxy != null) reservationsProxy.removeAdvisor(candidateObserver);
             if (unitObserver != null) ((Advised) expire).removeAdvisor(unitObserver);
             if (scanObserver != null) ((Advised) expire).removeAdvisor(scanObserver);
             if (dispatchObserver != null) ((Advised) notificationDispatch).removeAdvisor(dispatchObserver);

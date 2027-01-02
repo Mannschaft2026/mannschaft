@@ -17,10 +17,12 @@ import org.springframework.test.context.event.ApplicationEvents;
 import org.springframework.test.context.event.RecordApplicationEvents;
 import org.springframework.test.util.AopTestUtils;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.context.ApplicationContext;
 import org.springframework.context.PayloadApplicationEvent;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.SharedRepositoryProxy;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -89,6 +91,8 @@ class ShiftScheduleFeatureGateContractIT extends AbstractMySqlIntegrationTest {
 
     @Autowired
     private MockMvc mockMvc;
+    @Autowired
+    private ApplicationContext applicationContext;
     @Autowired
     private ShiftScheduleRepository scheduleRepository;
     @Autowired
@@ -461,7 +465,8 @@ class ShiftScheduleFeatureGateContractIT extends AbstractMySqlIntegrationTest {
         AtomicInteger repositoryCalls = new AtomicInteger();
         AtomicInteger lockCalls = new AtomicInteger();
         Advised service = (Advised) scheduleService;
-        Advised repository = (Advised) scheduleRepository;
+        // 注入された proxy に足しても Service の呼び出しに届かず、「0回」が空振りで緑になるため、Bean 本体に足す。
+        Advised repository = SharedRepositoryProxy.of(applicationContext, ShiftScheduleRepository.class);
         Advised lock = (Advised) scopeLifecycleLockService;
         DefaultPointcutAdvisor serviceProbe = probe(serviceCalls);
         DefaultPointcutAdvisor repositoryProbe = probe(repositoryCalls);

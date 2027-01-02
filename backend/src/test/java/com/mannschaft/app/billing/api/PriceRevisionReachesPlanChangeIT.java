@@ -51,8 +51,9 @@ class PriceRevisionReachesPlanChangeIT extends AbstractBillingPlanChangeApiIT {
      * activate 時点では確実に過ぎているようにするための実行バッファ。短すぎると
      * create→provision→activate の実処理時間だけで使い切ってしまいflakyになるため、
      * 実測（本IT実測: 3ステップで概ね数十〜数百ms）に対し十分な余裕を持たせる。
+     * test プロファイルは Repository を遅延生成するため、最初の create には初回生成の時間も乗る。
      */
-    private static final Duration EFFECTIVE_FROM_BUFFER = Duration.ofMillis(800);
+    private static final Duration EFFECTIVE_FROM_BUFFER = Duration.ofSeconds(5);
 
     @Autowired
     private PlanRepository planRepository;
