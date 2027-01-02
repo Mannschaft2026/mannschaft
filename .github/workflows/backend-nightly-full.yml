@@ -73,7 +73,7 @@ jobs:
       # nightly はキャッシュを消費するだけにして、PR ビルドが育てたキャッシュを
       # 上書き・汚染しないよう read-only とする。
       - name: Set up Gradle（依存＋ビルドキャッシュ）
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: true
           gradle-home-cache-includes: |
@@ -164,7 +164,7 @@ jobs:
           distribution: temurin
 
       - name: Set up Gradle（依存＋ビルドキャッシュ）
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: true
           gradle-home-cache-includes: |

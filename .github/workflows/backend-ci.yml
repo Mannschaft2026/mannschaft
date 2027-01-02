@@ -308,7 +308,7 @@ jobs:
 
       - name: Set up Gradle（依存＋ビルドキャッシュ。shard ジョブと同じキーを共有）
         if: steps.changes.outputs.backend_changed == 'true'
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           # PR / merge_group の唯一の書き手。後続の検査・コンパイル後、ジョブ終了時に保存する。
           # 手動実行は書き込まない。main は ER drift-check の push が書く。
@@ -378,7 +378,7 @@ jobs:
           distribution: temurin
 
       - name: Set up Gradle（依存＋ビルドキャッシュ。shard ジョブと同じキーを共有）
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           # 書き込みは shard 0 だけに限る（CMP-261120-1042）。複数ジョブが同じ依存キャッシュへ使用範囲の違う状態を
           # 書くと、部分集合の状態が他ジョブに復元されて jar 欠落（Could not find）が起きるため。
@@ -460,7 +460,7 @@ jobs:
           distribution: temurin
 
       - name: Set up Gradle（依存＋ビルドキャッシュ）
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           # 書き込みは shard 0 だけに限る（CMP-261120-1042）。複数ジョブが同じ依存キャッシュへ使用範囲の違う状態を
           # 書くと、部分集合の状態が他ジョブに復元されて jar 欠落（Could not find）が起きるため。
@@ -585,7 +585,7 @@ jobs:
       # ref を越えて他の PR・列へは共有されない。main は ER drift-check の push が書く。
       # cleanup は jar 欠落を防ぐため無効にし、キャッシュキーは setup-gradle の既定に任せる。
       - name: Set up Gradle（依存＋ビルドキャッシュ）
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           # detect を唯一の書き手とし、shard はすべて読み取り専用とする。
           cache-read-only: true
@@ -730,7 +730,7 @@ jobs:
           java-version: ${{ env.JAVA_VERSION }}
           distribution: temurin
       - name: Set up Gradle
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           cache-read-only: true
           cache-cleanup: never

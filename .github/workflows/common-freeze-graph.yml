@@ -36,7 +36,7 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
-      - uses: gradle/actions/setup-gradle@v4
+      - uses: gradle/actions/setup-gradle@v6
         env:
           GRADLE_USER_HOME: ${{ runner.temp }}/common-freeze-graph/gradle-home
         with:
