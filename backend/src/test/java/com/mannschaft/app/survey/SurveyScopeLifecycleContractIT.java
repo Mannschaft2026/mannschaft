@@ -26,11 +26,13 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.Arguments;
 import org.junit.jupiter.params.provider.MethodSource;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.scheduling.concurrent.ThreadPoolTaskExecutor;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -64,6 +66,7 @@ class SurveyScopeLifecycleContractIT extends AbstractMySqlIntegrationTest {
     @Autowired private UserRepository users;
     @Autowired private SurveyRepository surveys;
     @Autowired private SurveyQuestionRepository questions;
+    @Autowired @Qualifier("event-pool") private ThreadPoolTaskExecutor eventPool;
     // 掲示板リスナーの別トランザクションは本試験の対象外。アンケート・認可・親削除は実Beanを使う。
     @PersistenceContext private EntityManager em;
 
@@ -237,14 +240,10 @@ class SurveyScopeLifecycleContractIT extends AbstractMySqlIntegrationTest {
 
     private void cleanup(Fixture fixture) {
         try {
-            if (fixture.surveyId() == null && jdbc.queryForObject(
-                    "SELECT COUNT(*) FROM surveys WHERE scope_type = ? AND scope_id = ?",
-                    Long.class, fixture.scope().name(), fixture.id()) > 0) {
-                await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(jdbc.queryForObject("""
-                        SELECT COUNT(*) FROM bulletin_threads b JOIN surveys s ON b.source_id = s.id
-                        WHERE b.source_type = 'SURVEY' AND s.scope_type = ? AND s.scope_id = ?
-                        """, Long.class, fixture.scope().name(), fixture.id())).isEqualTo(1L));
-            }
+            // アンケート作成後の非同期リスナーより削除が先なら、スレッドは作られない。
+            await("アンケートの非同期リスナーが終わる")
+                    .atMost(Duration.ofSeconds(60)).pollInterval(Duration.ofMillis(50))
+                    .until(() -> eventPool.getActiveCount() == 0 && eventPool.getThreadPoolExecutor().getQueue().isEmpty());
             if (deletedParents(fixture) > 0) {
                 await().atMost(Duration.ofSeconds(15)).untilAsserted(() -> assertThat(jdbc.queryForObject(
                         "SELECT COUNT(*) FROM audit_logs WHERE " + fixture.parentColumn() + " = ? AND event_type = ?",
