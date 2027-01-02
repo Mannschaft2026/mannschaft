@@ -1,5 +1,6 @@
 package com.mannschaft.app.social.announcement;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.social.announcement.adapter.AnnouncementChannelAdapter;
@@ -45,12 +46,14 @@ class AnnouncementBroadcastServicePushLinkTest {
     @Mock private AnnouncementPushEnqueuer pushEnqueuer;
     @Mock private com.mannschaft.app.common.ScopeContentAccessGate scopeContentAccessGate;
 
+    @Mock private ScopeLifecycleLockService scopeLocks;
+
     private AnnouncementBroadcastService service;
 
     @BeforeEach
     void setUp() {
         service = new AnnouncementBroadcastService(announcementFeedService, adapterRegistry, templateRepository,
-                accessControlService, new ObjectMapper(), pushEnqueuer, scopeContentAccessGate);
+                accessControlService, new ObjectMapper(), pushEnqueuer, scopeContentAccessGate, scopeLocks);
         com.mannschaft.app.support.test.ScopeContentAccessGateDelegation.delegateTo(scopeContentAccessGate, accessControlService);
         given(accessControlService.isAdminOrAbove(USER_ID, ORG_ID, "ORGANIZATION")).willReturn(true);
         AnnouncementChannelAdapter adapter = mock(AnnouncementChannelAdapter.class);

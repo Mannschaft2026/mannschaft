@@ -1,6 +1,7 @@
 package com.mannschaft.app.social.announcement;
 
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
 import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
@@ -38,13 +39,18 @@ public class AnnouncementWritePrecheck {
     private final AnnouncementScopedWriteTransaction writeTransaction;
 
     /** 認可前の親世代を保持する。拒否される要求ではロック行を作成しない。 */
-    public ExpectedGeneration captureScope(AnnouncementScopeType type, Long scopeId, AnnouncementErrorCode rejection) {
+    public ExpectedGeneration captureScope(AnnouncementScopeType type, Long scopeId, ErrorCode rejection) {
         var kind = ScopeLifecycleKind.valueOf(type.name());
         return new ExpectedGeneration(kind, scopeId, locks.readGeneration(kind, scopeId), rejection);
     }
 
     /** 認可・応答用作者照会の後、業務取引と同じ行ロックで親削除と直列化する。 */
     public <T> T writeInLiveScope(ExpectedGeneration scope, Supplier<T> write) {
+        requireLiveScope(scope);
+        return writeTransaction.execute(scope, write);
+    }
+
+    public void requireLiveScope(ExpectedGeneration scope) {
         var parent = switch (scope.kind()) {
             case TEAM -> teams.readCommittedState(scope.id());
             case ORGANIZATION -> organizations.readCommittedState(scope.id());
@@ -52,7 +58,6 @@ public class AnnouncementWritePrecheck {
         if (parent.isEmpty() || parent.get().deleted()) {
             throw new BusinessException(scope.rejectionCode());
         }
-        return writeTransaction.execute(scope, write);
     }
 
     /** 解除の著者・管理者判定をロック前にも行う。呼び出し元で可視性を確認済み。 */

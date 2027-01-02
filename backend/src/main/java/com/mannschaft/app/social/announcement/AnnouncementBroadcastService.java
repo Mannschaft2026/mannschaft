@@ -6,6 +6,7 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.EnumInputParser;
 import com.mannschaft.app.common.ScopeContentAccessGate;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.social.announcement.adapter.AnnouncementChannelAdapter;
 import com.mannschaft.app.social.announcement.adapter.AnnouncementChannelAdapterRegistry;
 import com.mannschaft.app.social.announcement.audience.ResolvedBroadcastAudience;
@@ -41,6 +42,7 @@ public class AnnouncementBroadcastService {
     private final AnnouncementPushEnqueuer pushEnqueuer;
     /** 送信者の在籍確認（中身を返さない書き込み。F00 §20.5.1・CMP-261124-0159 PR-Z）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final ScopeLifecycleLockService scopeLocks;
 
     /**
      * 告知ウィザードを実行し、コンテンツを作成してお知らせフィードに登録する。
@@ -104,6 +106,10 @@ public class AnnouncementBroadcastService {
         // 抑止する印を載せる。push はこのあと同一トランザクションで1件に一本化して enqueue する（F01.2.1 §8.5.3）。
         boolean narrowedOrgAudience = "ORGANIZATION".equals(req.getScopeType())
                 && audience.mode() != ResolvedBroadcastAudience.Mode.ALL;
+        if (sourceType == AnnouncementSourceType.TIMELINE_POST) {
+            var scope = java.util.Objects.requireNonNull(req.getTimelineScope(), "timelineScope");
+            scopeLocks.lockAndCheckGeneration(scope.kind(), scope.id(), scope.generation(), scope.rejectionCode());
+        }
         Long contentId;
         if (sourceType == AnnouncementSourceType.TODO) {
             contentId = adapter.createContentWithMutationScope(req.getContent(), req.getScopeType(), req.getScopeId(),
