@@ -2,8 +2,6 @@
 # 列（タブ区切り）: method	path	subject	invariant	reason
 DELETE	/api/v1/bulletin/categories/{categoryId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_001（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/bulletin/categories/{categoryId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_001（要確認: 製品の欠陥か台帳の誤りか未断定）
-DELETE	/api/v1/bulletin/reactions	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
-DELETE	/api/v1/bulletin/reactions	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/bulletin/replies/{replyId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_003（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/bulletin/replies/{replyId}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_003（要確認: 製品の欠陥か台帳の誤りか未断定）
 DELETE	/api/v1/bulletin/threads/{threadId}	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）
@@ -19,16 +17,6 @@ GET	/api/v1/activities/{id}	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊�
 GET	/api/v1/admin/business-alerts/summary	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/blog/feed	CROSS_TENANT_ADMIN	CROSS_TENANT_ADMIN_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/blog/feed	OUTSIDER	OUTSIDER_2XX	初回実測: 200（要確認: 製品の欠陥か台帳の誤りか未断定）
-GET	/api/v1/bulletin/reactions	ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
-GET	/api/v1/bulletin/reactions	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
-GET	/api/v1/bulletin/reactions	GUEST	SERVER_5XX	第2段・主体隊の実測（観測の GET）: GUEST でも 500 COMMON_999（ADMIN・別テナント管理者・非所属と同じ既存の 5xx。要確認）
-GET	/api/v1/bulletin/reactions	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
-GET	/api/v1/bulletin/reactions	SUPPORTER	SERVER_5XX	第2段・主体隊の実測（観測の GET）: SUPPORTER でも 500 COMMON_999（ADMIN・別テナント管理者・非所属と同じ既存の 5xx。要確認）
-GET	/api/v1/bulletin/reactions/summary	ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
-GET	/api/v1/bulletin/reactions/summary	CROSS_TENANT_ADMIN	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
-GET	/api/v1/bulletin/reactions/summary	GUEST	SERVER_5XX	第2段・主体隊の実測（観測の GET）: GUEST でも 500 COMMON_999（ADMIN・別テナント管理者・非所属と同じ既存の 5xx。要確認）
-GET	/api/v1/bulletin/reactions/summary	OUTSIDER	SERVER_5XX	初回実測: 500 COMMON_999（要確認: 製品の欠陥か台帳の誤りか未断定）
-GET	/api/v1/bulletin/reactions/summary	SUPPORTER	SERVER_5XX	第2段・主体隊の実測（観測の GET）: SUPPORTER でも 500 COMMON_999（ADMIN・別テナント管理者・非所属と同じ既存の 5xx。要確認）
 GET	/api/v1/bulletin/replies/{replyId}/attachments	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 BULLETIN_002 / 不在の子=404 BULLETIN_025（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/bulletin/replies/{replyId}/attachments	OUTSIDER	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=404 BULLETIN_002 / 不在の子=404 BULLETIN_025（要確認: 製品の欠陥か台帳の誤りか未断定）
 GET	/api/v1/bulletin/threads/{threadId}/readers	CROSS_TENANT_ADMIN	CHILD_EXISTENCE_HIDING	第2段・統合隊の実測: 実在の子=403 COMMON_002 / 不在の子=404 BULLETIN_002（要確認: 製品の欠陥か台帳の誤りか未断定）

@@ -93,7 +93,7 @@ public class BulletinReactionService {
      */
     @Transactional
     public void removeReaction(Long userId, String targetType, Long targetId, String emoji) {
-        TargetType type = TargetType.valueOf(targetType);
+        TargetType type = EnumInputParser.parse(TargetType.class, targetType, "targetType");
         checkTargetMembership(userId, type, targetId);
         BulletinReactionEntity entity = reactionRepository
                 .findByTargetTypeAndTargetIdAndUserIdAndEmoji(type, targetId, userId, emoji)
@@ -113,7 +113,7 @@ public class BulletinReactionService {
      * @return リアクションレスポンスリスト
      */
     public List<ReactionResponse> listReactions(Long userId, String targetType, Long targetId) {
-        TargetType type = TargetType.valueOf(targetType);
+        TargetType type = EnumInputParser.parse(TargetType.class, targetType, "targetType");
         checkTargetMembership(userId, type, targetId);
         List<BulletinReactionEntity> reactions = reactionRepository.findByTargetTypeAndTargetId(type, targetId);
         return bulletinMapper.toReactionResponseList(reactions);
@@ -128,7 +128,7 @@ public class BulletinReactionService {
      * @return リアクション集計レスポンスリスト
      */
     public List<ReactionSummaryResponse> getReactionSummary(Long userId, String targetType, Long targetId) {
-        TargetType type = TargetType.valueOf(targetType);
+        TargetType type = EnumInputParser.parse(TargetType.class, targetType, "targetType");
         checkTargetMembership(userId, type, targetId);
         List<Object[]> results = reactionRepository.countByTargetGroupedByEmoji(type, targetId);
         return results.stream()

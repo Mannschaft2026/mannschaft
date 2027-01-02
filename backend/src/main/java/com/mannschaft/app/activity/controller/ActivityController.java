@@ -13,6 +13,7 @@ import com.mannschaft.app.activity.dto.UpdateActivityRequest;
 import com.mannschaft.app.activity.entity.ActivityResultEntity;
 import com.mannschaft.app.activity.service.ActivityResultService;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.EnumInputParser;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -91,7 +92,7 @@ public class ActivityController {
             @RequestParam(defaultValue = "0") @Min(0) int page) {
         Page<ActivityRecordResponse> result = automaticActivityLists.list(
                 SecurityUtils.getCurrentUserId(),
-                ActivityScopeType.valueOf(scopeType), scopeId, templateId, PageRequest.of(page, limit));
+                EnumInputParser.parse(ActivityScopeType.class, scopeType, "scope_type"), scopeId, templateId, PageRequest.of(page, limit));
         return ResponseEntity.ok(com.mannschaft.app.common.PagedResponse.of(result.getContent(),
                 new com.mannschaft.app.common.PagedResponse.PageMeta(result.getTotalElements(),
                         result.getNumber(), result.getSize(), result.getTotalPages())));
@@ -117,7 +118,7 @@ public class ActivityController {
             @RequestParam("scope_type") String scopeType,
             @RequestParam("scope_id") Long scopeId,
             @Valid @RequestBody CreateActivityRequest request) {
-        ActivityScopeType scope = ActivityScopeType.valueOf(scopeType);
+        ActivityScopeType scope = EnumInputParser.parse(ActivityScopeType.class, scopeType, "scope_type");
         activityAttachments.requireAttachableForCreate(scope, scopeId, request.getFileIds(), SecurityUtils.getCurrentUserId());
         ActivityRecordResponse response = activityCreation.create(
                 scope, scopeId, SecurityUtils.getCurrentUserId(), request);
@@ -147,7 +148,7 @@ public class ActivityController {
             @RequestParam("scope_id") Long scopeId,
             @Valid @RequestBody CreateDraftActivityRequest request) {
         ActivityResultEntity response = activityService.createDraftActivity(
-                SecurityUtils.getCurrentUserId(), ActivityScopeType.valueOf(scopeType), scopeId, request);
+                SecurityUtils.getCurrentUserId(), EnumInputParser.parse(ActivityScopeType.class, scopeType, "scope_type"), scopeId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(activityMapper.toActivityRecordResponse(response)));
     }
 
