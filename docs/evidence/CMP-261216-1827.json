@@ -1,0 +1,404 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261216-1827",
+  "scope": "app",
+  "implementation": {
+    "pr": 7127,
+    "sha": "6c957e5eb67708835db7b8107c0e11e6bfbc7577"
+  },
+  "implementationLineage": {
+    "note": "大会の公開ページは BE・FE・表示の修正・確認アリシゼーションの修正の 4 本で実装した。implementation は画面を入れた FE の PR。ほかの 3 本も main にマージ済み",
+    "prs": [
+      {
+        "pr": 6966,
+        "role": "BE: 公開 API 3 本の追加と公開 12 経路の入口の一本化",
+        "headSha": "9f49b2cf2733de112ac31e10050d567e1df440e3",
+        "mergeCommit": "664fd9adcb30303af019f63d1072654b3af4b7d8"
+      },
+      {
+        "pr": 7127,
+        "role": "FE: 大会の公開ページ（一覧・詳細）と公開組織ページの大会タブ",
+        "headSha": "6c957e5eb67708835db7b8107c0e11e6bfbc7577",
+        "mergeCommit": "77148672e295cbdde85036c1256a90894308ec6b"
+      },
+      {
+        "pr": 7169,
+        "role": "表示の欠陥の修正と FixtureService のトーナメントの節番号を 1回戦から昇順に",
+        "headSha": "8205d3d3ca773c25bcdcf256a61d40a0c5a0ebb7",
+        "mergeCommit": "d0292b9b75eb1e0099e977eb56a677d2f53d0869"
+      },
+      {
+        "pr": 7190,
+        "role": "確認アリシゼーションの所見の修正（不戦勝・非表示のチーム・横に送る案内・タップ領域）",
+        "headSha": "39b2cf289757d064830fa3298abd166ab9264c5c",
+        "mergeCommit": "ccdc0206ad83f679143154630b036401d5e545f2"
+      }
+    ]
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "公開の部門一覧 API が未認証で 200 を返し、id・名前・表示順を出す",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC1_部門一覧は未認証で200_id名前表示順",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "公開の参加チーム一覧 API が 200 を返し、表示名・公開チームの slug・参加状態を出す",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC2_参加チーム一覧は200_表示名と公開slugと参加状態",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "公開の節ごとの結果 API が 200 を返し、notes と userId を含まない",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC3_節ごとの結果は200_notesとuserIdを含まない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "公開・埋め込みの全 12 経路の応答に内部情報（作成者 ID・version・notes・userId・代わり名）が出ない",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC4_全12経路の応答に内部情報が出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "公開でない大会は一覧に出ず、全経路で不在と同じ 404",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC5_公開でない大会は一覧に出ず全経路で不在と同じ404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        },
+        {
+          "name": "AC-21 直打ちの HTTP 404（非公開・下書き・中止の大会）",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "公開でない組織の大会は全経路 404（公開組織 API と同じコード）。非公開組織の slug と存在しない slug で応答が同じ",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC6_公開でない組織の大会は全経路404_公開組織APIと同じコード",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        },
+        {
+          "name": "PublicTournamentPageApiIT AC6_非公開組織のslugと存在しないslugで応答が同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        },
+        {
+          "name": "AC-21 直打ちの HTTP 404（非公開・アーカイブ済み・承諾前・削除済みの組織）",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "別組織・別大会の部門への差し替えは 404",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC7_別組織と別大会部門への差し替えは404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        },
+        {
+          "name": "AC-21 直打ちの HTTP 404（別組織の大会 ID）",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "存在しない ID は 404、数値でない ID は 400",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC8_存在しないIDは404_数値でないIDは400",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "一覧とランキングの page・size を丸め、meta に丸めた後の値を返す",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC9_一覧とランキングのpageとsizeは丸める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "0 件と順位未計算は 200 と空配列",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC10_0件と順位未計算は200と空配列",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "機能フラグ OFF で新 3 経路も既存と同じ閉鎖応答",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC11_機能フラグOFFで新3経路も既存と同じ閉鎖応答",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "SQL 数が件数で変わらない",
+      "tests": [
+        {
+          "name": "PublicTournamentQueryCountIT AC12_SQL数は件数で変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentQueryCountIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "ログイン済みでも公開範囲は未認証と同じ",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC13_ログイン済みでも公開範囲は未認証と同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        },
+        {
+          "name": "ロール横断（未ログイン・ログイン済みの部外者・主催組織の管理者）",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "ブラケットの各枠にチーム表示名を出し、BYE と未確定は null",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC14_ブラケットの各枠にチーム表示名_BYEと未確定はnull",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "新 3 経路のレート制限区分（部門・参加チームは TOURNAMENT_LIST、節は TOURNAMENT_AGGREGATE）",
+      "tests": [
+        {
+          "name": "PublicTournamentPageApiIT AC15_新3経路のレート制限区分",
+          "evidence": "backend/src/test/java/com/mannschaft/app/tournament/controller/PublicTournamentPageApiIT.java"
+        },
+        {
+          "name": "PublicApiRateLimitFilterTest ac15_publicDivisions_isTournamentListZone ほか",
+          "evidence": "backend/src/test/java/com/mannschaft/app/publicview/filter/PublicApiRateLimitFilterTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "公開大会一覧を SSR で出し、非公開・下書き・中止の大会は出さない",
+      "tests": [
+        {
+          "name": "public-tournament-pages.spec.ts 一覧",
+          "evidence": "frontend/tests/unit/pages/public/public-tournament-pages.spec.ts"
+        },
+        {
+          "name": "AC-16 JS 無しの HTML に公開大会名が入り、非公開・下書き・中止の大会名は入らない",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-17",
+      "description": "詳細に部門タブ・順位表・節ごとの結果、LEAGUE はマトリクス、KNOCKOUT はトーナメント表、GROUP_KNOCKOUT は部門ごと",
+      "tests": [
+        {
+          "name": "public-tournament-pages.spec.ts 詳細",
+          "evidence": "frontend/tests/unit/pages/public/public-tournament-pages.spec.ts"
+        },
+        {
+          "name": "AC-17 LEAGUE・KNOCKOUT・GROUP_KNOCKOUT・部門タブ",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts"
+        },
+        {
+          "name": "③④ トーナメント表のチーム名・A 不戦勝",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-display.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-18",
+      "description": "公開組織ページの大会タブから一覧・詳細へクリックで行ける",
+      "tests": [
+        {
+          "name": "public-pages-closure.spec.ts 大会タブ",
+          "evidence": "frontend/tests/unit/pages/public/public-pages-closure.spec.ts"
+        },
+        {
+          "name": "AC-18 大会タブ → 詳細、大会タブ → 一覧へクリックで行ける",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-19",
+      "description": "0 件・未計算・名前 null・日時 null・BYE の空状態と表示",
+      "tests": [
+        {
+          "name": "tournamentView.spec.ts",
+          "evidence": "frontend/tests/unit/utils/tournamentView.spec.ts"
+        },
+        {
+          "name": "AC-19 非加盟チーム・非公開の加盟チーム・公開チーム",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts"
+        },
+        {
+          "name": "B 名前を解決できないチームは「非表示のチーム」",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-display.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-20",
+      "description": "大会 API の 5xx・通信失敗は 404 にせず再試行の表示、SSR は 503・noindex",
+      "tests": [
+        {
+          "name": "public-tournament-pages.spec.ts 5xx",
+          "evidence": "frontend/tests/unit/pages/public/public-tournament-pages.spec.ts"
+        },
+        {
+          "name": "AC-20 詳細・一覧の 5xx は 503・再試行",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-21",
+      "description": "非公開・別組織・存在しない ID・数値でない ID の直打ちは 404、レート制限は 429",
+      "tests": [
+        {
+          "name": "public-tournament-pages.spec.ts createError",
+          "evidence": "frontend/tests/unit/pages/public/public-tournament-pages.spec.ts"
+        },
+        {
+          "name": "AC-21 直打ちの HTTP 404・レート制限の 429",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-22",
+      "description": "title・description・OGP・canonical・hreflang を出し、404・503 には出さない",
+      "tests": [
+        {
+          "name": "useSeoPublicPage.enabled.spec.ts",
+          "evidence": "frontend/tests/unit/composables/useSeoPublicPage.enabled.spec.ts"
+        },
+        {
+          "name": "AC-22 一覧・詳細の HTML に title・description・OGP・canonical・hreflang",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-23",
+      "description": "閉鎖中は新ルートを SSR でも 404、公開組織ページは大会タブを出さず大会 API を呼ばない",
+      "tests": [
+        {
+          "name": "public-pages-closure.spec.ts",
+          "evidence": "frontend/tests/unit/pages/public/public-pages-closure.spec.ts"
+        },
+        {
+          "name": "AC-23 閉鎖中の一覧・詳細・公開組織ページ（3 つの立場）",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-closure.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-24",
+      "description": "6 言語の文言、英語でキー・日本語が出ず、狭い幅で崩れない",
+      "tests": [
+        {
+          "name": "public-tournament-locale.spec.ts",
+          "evidence": "frontend/tests/unit/i18n/public-tournament-locale.spec.ts"
+        },
+        {
+          "name": "AC-24 英語でキーの生文字列・日本語の UI 文言が出ず、崩れない",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-pages.real.spec.ts"
+        },
+        {
+          "name": "①② 360px 幅・D 横に送る案内・G タップ領域 44px",
+          "evidence": "frontend/tests/e2e/real/cmp-261216-1827-public-tournament-display.real.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-25",
+      "description": "公開系の呼び出しの URL・引数・戻り値の型（CANCELLED を含む 6 値）",
+      "tests": [
+        {
+          "name": "useTournamentBase.public.spec.ts",
+          "evidence": "frontend/tests/unit/composables/tournament/useTournamentBase.public.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-26",
+      "description": "1 表示の呼び出しは大会・部門一覧・選択中の部門だけ（集計区分 3 本以内）",
+      "tests": [
+        {
+          "name": "public-tournament-pages.spec.ts 呼び出し回数",
+          "evidence": "frontend/tests/unit/pages/public/public-tournament-pages.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53082145375
+    },
+    {
+      "runId": 53082145353
+    },
+    {
+      "runId": 53082145421
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7127",
+      "note": "自己検分（code-review high）と独立検分。Codex は未ログインで使えなかったため、別の Opus・別セッションが独立検分を代行した（#6966・#7127・#7169・#7190 の本文）"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-1827-real.md",
+      "note": "実機 E2E は #7159（main 77148672e）・#7187（main 10f5ed6c3）・最終の再実機（main 169485f7f、ccdc0206a を含む）。最終: display 7・pages 35（閉鎖キー開）、closure 4（閉）がすべて合格"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261216-1827-exploratory.md"
+    }
+  },
+  "verification": {
+    "finalSha": "169485f7f887266a4c6fb27588d5a3ed494f0842",
+    "includes": "ccdc0206ad83f679143154630b036401d5e545f2"
+  },
+  "regressions": []
+}
