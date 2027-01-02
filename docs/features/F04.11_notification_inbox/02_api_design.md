@@ -90,13 +90,15 @@
 ```json
 {
   "data": {
-    "byState": { "INBOX": 12, "SNOOZED": 3, "ARCHIVED": 40 },
-    "byPriority": { "URGENT": 2, "HIGH": 5, "NORMAL": 5, "LOW": 0 },
-    "bySourceType": { "NOTIFICATION": 4, "ANNOUNCEMENT": 3, "MENTION": 2, "CONFIRMABLE": 1, "TODO_DUE": 2 },
+    "byState": { "UNREAD": 12, "READ": 5, "SNOOZED": 3, "ARCHIVED": 40 },
+    "byPriority": { "URGENT": 12, "HIGH": 5, "NORMAL": 43 },
+    "bySourceType": { "NOTIFICATION": 30, "ANNOUNCEMENT": 15, "MENTION": 8, "CONFIRMABLE": 2, "TODO_DUE": 5 },
     "truncated": false
   }
 }
 ```
+
+> `byState` のキーはカードの状態（`UNREAD` / `READ` / `SNOOZED` / `ARCHIVED`）で、一覧の `state` パラメータの `INBOX` は無い。0 件の状態はキーごと省かれる（`byPriority`・`bySourceType` も同じ）。受信箱のバッジ（受信箱タブ・ヘッダー・サイドバー）は未読だけを数え、`byState.UNREAD` を使う（既読は含めない。CMP-270101-0902）。
 
 > 件数は一覧と同じ判定（全項目）で数える。`truncated` の意味も一覧と同じ（CMP-270101-0901）。
 
