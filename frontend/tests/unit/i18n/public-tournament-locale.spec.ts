@@ -79,5 +79,16 @@ describe('AC-24 大会の公開ページの文言（vitest）', () => {
     for (const s of ['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'POSTPONED', 'CANCELLED']) {
       expect(typeof lookup(locale, `match.fixtures.status.${s}`), s).toBe('string')
     }
+    // 順位表の略記・正式名・直近フォームの文字の凡例（アリシゼーションで足した動的キー）
+    for (const c of ['played', 'winDrawLoss', 'goalDiff', 'setsWonLost', 'points', 'form']) {
+      for (const kind of ['short', 'full']) {
+        const v = lookup(locale, `tournament.standings.${kind}.${c}`)
+        expect(typeof v === 'string' && v.trim() !== '', `${kind}.${c}`).toBe(true)
+      }
+    }
+    for (const c of ['W', 'D', 'L']) {
+      const v = lookup(locale, `tournament.standings.formLetter.${c}`)
+      expect(typeof v === 'string' && v.trim() !== '', `formLetter.${c}`).toBe(true)
+    }
   })
 })

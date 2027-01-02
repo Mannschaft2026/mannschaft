@@ -7,6 +7,7 @@ import com.mannschaft.app.event.dto.TicketTypeResponse;
 import com.mannschaft.app.event.dto.UpdateTicketTypeRequest;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import com.mannschaft.app.event.service.EventTicketTypeService;
+import com.mannschaft.app.event.service.EventWriteFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -39,6 +40,7 @@ public class EventTicketTypeController {
 
     private final EventTicketTypeService ticketTypeService;
     private final EventScopeAccessGuard eventScopeAccessGuard;
+    private final EventWriteFacade eventWrites;
 
     /**
      * チケット種別一覧を取得する。
@@ -77,8 +79,7 @@ public class EventTicketTypeController {
     public ResponseEntity<ApiResponse<TicketTypeResponse>> createTicketType(
             @PathVariable Long eventId,
             @Valid @RequestBody CreateTicketTypeRequest request) {
-        eventScopeAccessGuard.requireAdminByEventId(SecurityUtils.getCurrentUserId(), eventId);
-        TicketTypeResponse response = ticketTypeService.createTicketType(eventId, request);
+        TicketTypeResponse response = eventWrites.createTicketType(eventId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -92,8 +93,8 @@ public class EventTicketTypeController {
             @PathVariable Long eventId,
             @PathVariable Long ticketTypeId,
             @Valid @RequestBody UpdateTicketTypeRequest request) {
-        eventScopeAccessGuard.requireAdminByEventId(SecurityUtils.getCurrentUserId(), eventId);
-        TicketTypeResponse response = ticketTypeService.updateTicketType(eventId, ticketTypeId, request);
+        TicketTypeResponse response = eventWrites.updateTicketType(
+                eventId, ticketTypeId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

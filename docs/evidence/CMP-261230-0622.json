@@ -1,0 +1,257 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-0622",
+  "scope": "app",
+  "implementation": {
+    "pr": 7063,
+    "sha": "f172da5b999c778b8b4361945a87dca479f651c7"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "「管理者のみ」の詳細・写真一覧・個別DL・一括DLは、メンバー・サポーター・ゲストに404。署名も ZIP の作成もしない",
+      "tests": [
+        {
+          "name": "AC-1: 管理者のみのアルバムは、メンバー・サポーター・ゲストに詳細・写真一覧・個別DL・一括DLを返さず 404。署名も ZIP の作成もしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-1 の実機確認",
+          "evidence": "docs/evidence/CMP-261230-0622-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "公開範囲3種×閲覧者×チーム/組織の可否が表どおりで、一覧に出るかどうかとも一致する",
+      "tests": [
+        {
+          "name": "AC-2: 公開範囲×閲覧者の表どおりに、チームでも組織でも4つの読み取りの可否が決まり、一覧に出るかどうかとも一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-2 の実機確認",
+          "evidence": "docs/evidence/CMP-261230-0622-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "副管理者は「管理者のみ」を一覧・検索・詳細・写真一覧・DLで見られ、総件数にも入る",
+      "tests": [
+        {
+          "name": "AC-3: 副管理者は管理者のみのアルバムを一覧・詳細・写真一覧・DL で見られ、検索・ページングの総件数にも入る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-3 の実機確認",
+          "evidence": "docs/evidence/CMP-261230-0622-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "見られないアルバム・写真への10入口の応答が、存在しない ID・論理削除済みと同じ",
+      "tests": [
+        {
+          "name": "AC-4: 見られない・論理削除済みのアルバムと写真への10入口の応答（状態・コード・文面）は、存在しない ID と同じで、何も変えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-4 の実機確認",
+          "evidence": "docs/evidence/CMP-261230-0622-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "見られるが権限の無い操作は403。正規の操作は通る。非公開チームの在籍の無い元管理者の更新・削除は404",
+      "tests": [
+        {
+          "name": "AC-5（回帰の守り）: 見られるが権限の無いメンバーの更新・削除は、投稿者本人でも 403（COMMON_002）のまま",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-5: 投稿できないアルバムは、見られる人には 403（GALLERY_007）、見られない人には 404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-5: ダウンロードできないアルバムは、見られる人には 403（GALLERY_004）、見られない人には 404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-5: 発行は入力の検証より先に権限を見る（権限の無い人には不正な型でも 403、権限のある人には 400）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-5（回帰の守り）: 管理者・副管理者は、管理者のみのアルバムの発行・登録・写真の更新と削除・アルバムの更新と削除ができる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-5: 在籍の無い元管理者の更新・削除は、非公開チームでは 404、公開チームでは従来どおり通る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-5 の実機確認",
+          "evidence": "docs/evidence/CMP-261230-0622-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "断った発行・登録は、台帳・写真・枚数・容量・イベントに何も残さない",
+      "tests": [
+        {
+          "name": "AC-6a: 管理者のみで投稿可のアルバムへ、メンバーは URL を発行できず、署名も台帳も作らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-6b・6c: 発行した後に管理者のみへ狭められたら登録は 404 で、台帳は未使用のまま、写真・枚数・容量・イベントに変化が無い",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-6 の実機確認",
+          "evidence": "docs/evidence/CMP-261230-0622-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "公開範囲を狭めた直後から取れない。登録と変更が重なっても、変更後に登録が通らない",
+      "tests": [
+        {
+          "name": "AC-7: 管理者のみへ変えた直後から、メンバーは4つの読み取りのどれでも取れない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-7: 管理者のみへの変更と登録が重なり、変更が先に確定したら、待っていた登録は 404 で何も残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-7（回帰の守り）: 登録が先に確定したら、待っていた変更も通り、登録した写真も残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-7 の実機確認",
+          "evidence": "docs/evidence/CMP-261230-0622-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "非公開チームのサポーター・ゲストは、どの公開範囲でも取れない",
+      "tests": [
+        {
+          "name": "AC-8: 非公開チームでは、サポーター・ゲスト・在籍の無い元管理者は、どの公開範囲でも取れない（SYSTEM_ADMIN を兼ねていても）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "写真一覧の SQL 数は枚数に比例しない。0枚の見られるアルバムは200と空",
+      "tests": [
+        {
+          "name": "AC-9a（回帰の守り）: 写真一覧の全 SQL 数は、写真が2枚でも12枚でも同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-9c（回帰の守り）: 写真が0枚でも、見られるアルバムの写真一覧は 200・空・総件数0",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-9c: 写真が0枚の見られないアルバムは、空ではなく 404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-8: ZIP の台帳照合は写真数に比例しない（2枚でも12枚でも同じクエリ数で、必ず台帳を引く）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryPhotoStorageAclContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "「管理者のみ」の拒否は監査に残る。未認証は401",
+      "tests": [
+        {
+          "name": "AC-10: 管理者のみのアルバムへの拒否は、10入口のどれでも監査（VISIBILITY_DENIED）に残る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-10（回帰の守り）: 未認証は10入口とも 401",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-10 の実機確認",
+          "evidence": "docs/evidence/CMP-261230-0622-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "表紙には同じアルバムの写真だけを指定でき、断ったときは何も変わらない",
+      "tests": [
+        {
+          "name": "AC-11a・11b（回帰の守り）: 同じアルバムの写真は表紙にでき、null を送ると外れる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-11・11d: このアルバムに属さない写真を表紙にすると、どれも同じ 4xx で、同時に送った題名・公開範囲も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-11c: 表紙の変更と写真の削除が重なってもデッドロックせず、消えた写真を指さない（削除が先なら存在しない写真と同じ 4xx）",
+          "evidence": "backend/src/test/java/com/mannschaft/app/gallery/GalleryAlbumVisibilityContractIT.java"
+        },
+        {
+          "name": "AC-11 の実機確認",
+          "evidence": "docs/evidence/CMP-261230-0622-real.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53136187302
+    },
+    {
+      "runId": 53136187309
+    },
+    {
+      "runId": 53136187333
+    },
+    {
+      "runId": 53136187740
+    },
+    {
+      "runId": 53136187368
+    },
+    {
+      "runId": 53136187320
+    },
+    {
+      "runId": 53136187268
+    },
+    {
+      "runId": 53136187315
+    },
+    {
+      "runId": 53136187389
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7063"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0622-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0622-exploratory.md"
+    }
+  },
+  "regressions": []
+}

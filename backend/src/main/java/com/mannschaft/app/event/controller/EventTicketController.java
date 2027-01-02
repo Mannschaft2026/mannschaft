@@ -7,6 +7,7 @@ import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.event.dto.TicketResponse;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import com.mannschaft.app.event.service.EventTicketService;
+import com.mannschaft.app.event.service.EventWriteFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import lombok.RequiredArgsConstructor;
@@ -33,6 +34,7 @@ public class EventTicketController {
 
     private final EventTicketService ticketService;
     private final EventScopeAccessGuard eventScopeAccessGuard;
+    private final EventWriteFacade eventWrites;
 
     /**
      * チケット一覧を取得する。
@@ -92,8 +94,7 @@ public class EventTicketController {
     public ResponseEntity<ApiResponse<TicketResponse>> cancelTicket(
             @PathVariable Long eventId,
             @PathVariable Long ticketId) {
-        eventScopeAccessGuard.requireAdminByEventId(SecurityUtils.getCurrentUserId(), eventId);
-        TicketResponse response = ticketService.cancelTicket(eventId, ticketId);
+        TicketResponse response = eventWrites.cancelTicket(eventId, ticketId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }
