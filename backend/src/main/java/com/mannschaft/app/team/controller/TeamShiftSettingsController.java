@@ -5,6 +5,8 @@ import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.config.TeamScopeId;
 import com.mannschaft.app.team.dto.TeamShiftSettingsResponse;
 import com.mannschaft.app.team.dto.UpdateTeamShiftSettingsRequest;
@@ -37,6 +39,7 @@ public class TeamShiftSettingsController {
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final TeamService teamService;
+    private final ScopeLifecycleLockService lifecycleLockService;
 
     @GetMapping
     @Operation(summary = "チームシフト設定取得（メンバー限定）")
@@ -67,6 +70,7 @@ public class TeamShiftSettingsController {
             @PathVariable("slug") TeamScopeId scopeId,
             @Valid @RequestBody UpdateTeamShiftSettingsRequest request) {
         Long teamId = scopeId.value();
+        long generation = lifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, teamId);
         teamService.assertActiveTeamExists(teamId);
         // 設定変更はシフト管理の操作（CMP-261125-2114）。ADMIN と MANAGE_SHIFTS を持つ DEPUTY_ADMIN だけ。
         accessControlService.checkAdminOrHasPermissionInScope(
@@ -82,6 +86,6 @@ public class TeamShiftSettingsController {
                 && !accessControlService.isAdmin(userId, teamId, SCOPE_TYPE)) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
         }
-        return ResponseEntity.ok(settingsService.updateSettings(teamId, request));
+        return ResponseEntity.ok(settingsService.updateSettings(teamId, generation, request));
     }
 }

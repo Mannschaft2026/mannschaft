@@ -10,6 +10,7 @@ import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
@@ -95,6 +96,12 @@ public class TodoHandoffService {
 
         // (2) 認可（引き継ぐ＝担当者を変える操作）。別の所の TODO は 404、非所属・権限不足は 403
         todoAccessGuard.authorize(TodoAction.ASSIGN, todoId, TodoEntry.of(scopeType, scopeId), actorId);
+        TodoMutationScope mutationScope = request.getMutationScope();
+        if (mutationScope == null) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        todoService.requireSameMutationScope(scopeType, scopeId, mutationScope);
+        todoService.lockMutationScope(mutationScope);
         TodoEntity todo = todoRepository.findByIdAndDeletedAtIsNull(todoId)
                 .orElseThrow(() -> new BusinessException(TodoErrorCode.TODO_NOT_FOUND));
 

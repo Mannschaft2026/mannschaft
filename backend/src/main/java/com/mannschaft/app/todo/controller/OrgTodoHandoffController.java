@@ -1,11 +1,17 @@
 package com.mannschaft.app.todo.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.TodoHandoffRequest;
 import com.mannschaft.app.todo.dto.TodoHandoffResponse;
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
+import com.mannschaft.app.todo.security.TodoEntry;
 import com.mannschaft.app.todo.service.TodoHandoffService;
+import com.mannschaft.app.todo.service.TodoMutationScope;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -31,6 +37,8 @@ import java.util.List;
 public class OrgTodoHandoffController {
 
     private final TodoHandoffService handoffService;
+    private final TodoAccessGuard todoAccessGuard;
+    private final TodoWriteLifecycleService writeLifecycleService;
 
     /**
      * 組織 TODO を別メンバーへ渡す。
@@ -42,9 +50,13 @@ public class OrgTodoHandoffController {
             @PathVariable Long orgId,
             @PathVariable Long todoId,
             @Valid @RequestBody TodoHandoffRequest request) {
+        Long actorId = SecurityUtils.getCurrentUserId();
+        TodoMutationScope mutationScope = writeLifecycleService.readGeneration(TodoScopeType.ORGANIZATION, orgId);
+        todoAccessGuard.authorize(TodoAction.ASSIGN, todoId, TodoEntry.of(TodoScopeType.ORGANIZATION, orgId), actorId);
+        writeLifecycleService.requireLiveScope(mutationScope, CommonErrorCode.COMMON_002);
         // 履歴行（todo_handoffs）を1行新規作成するため、リソース新規作成を表す 201 Created を返す
         return ResponseEntity.status(HttpStatus.CREATED).body(handoffService.handoff(
-                TodoScopeType.ORGANIZATION, orgId, todoId, request, SecurityUtils.getCurrentUserId()));
+                TodoScopeType.ORGANIZATION, orgId, todoId, request.withMutationScope(mutationScope), actorId));
     }
 
     /**

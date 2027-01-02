@@ -1,11 +1,17 @@
 package com.mannschaft.app.todo.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.TodoHandoffRequest;
 import com.mannschaft.app.todo.dto.TodoHandoffResponse;
+import com.mannschaft.app.todo.policy.TodoAction;
+import com.mannschaft.app.todo.security.TodoAccessGuard;
+import com.mannschaft.app.todo.security.TodoEntry;
 import com.mannschaft.app.todo.service.TodoHandoffService;
+import com.mannschaft.app.todo.service.TodoMutationScope;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import com.mannschaft.app.team.service.TeamService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -32,6 +38,8 @@ import java.util.List;
 public class TeamTodoHandoffController {
 
     private final TodoHandoffService handoffService;
+    private final TodoAccessGuard todoAccessGuard;
+    private final TodoWriteLifecycleService writeLifecycleService;
     private final TeamService teamService;
 
     /**
@@ -45,9 +53,13 @@ public class TeamTodoHandoffController {
             @PathVariable Long todoId,
             @Valid @RequestBody TodoHandoffRequest request) {
         Long internalTeamId = teamService.resolveTeamId(teamId);
+        Long actorId = SecurityUtils.getCurrentUserId();
+        TodoMutationScope mutationScope = writeLifecycleService.readGeneration(TodoScopeType.TEAM, internalTeamId);
+        todoAccessGuard.authorize(TodoAction.ASSIGN, todoId, TodoEntry.of(TodoScopeType.TEAM, internalTeamId), actorId);
+        writeLifecycleService.requireLiveScope(mutationScope, CommonErrorCode.COMMON_002);
         // 履歴行（todo_handoffs）を1行新規作成するため、リソース新規作成を表す 201 Created を返す
         return ResponseEntity.status(HttpStatus.CREATED).body(handoffService.handoff(
-                TodoScopeType.TEAM, internalTeamId, todoId, request, SecurityUtils.getCurrentUserId()));
+                TodoScopeType.TEAM, internalTeamId, todoId, request.withMutationScope(mutationScope), actorId));
     }
 
     /**

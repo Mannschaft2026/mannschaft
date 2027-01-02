@@ -35,9 +35,14 @@ public final class TeamScopeFixture {
     public final Long systemAdminMember;
 
     public TeamScopeFixture(EntityManager em, String template) {
+        this(em, template, null, null);
+    }
+
+    /** 親のPRIMARY独立照会を使う契約では、事前に確定済みのチームを使える。 */
+    public TeamScopeFixture(EntityManager em, String template, Long committedTeamA, Long committedTeamB) {
         this.em = em;
-        teamA = insertTeam("業務画面 A " + suffix, template);
-        teamB = insertTeam("業務画面 B " + suffix, template);
+        teamA = committedTeamA == null ? insertTeam("業務画面 A " + suffix, template) : committedTeamA;
+        teamB = committedTeamB == null ? insertTeam("業務画面 B " + suffix, template) : committedTeamB;
         admin = insertUser("管理", "一郎");
         member = insertUser("山田", "太郎");
         otherMember = insertUser("佐藤", "花子");

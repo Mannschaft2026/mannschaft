@@ -9,6 +9,7 @@ import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.featuregate.ExtendedScopeGate;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
 import com.mannschaft.app.dashboard.MinRole;
 import com.mannschaft.app.dashboard.ScopeType;
 import com.mannschaft.app.dashboard.WidgetKey;
@@ -58,7 +59,6 @@ import java.util.Set;
  */
 @Slf4j
 @Service
-@Transactional(readOnly = true)
 @RequiredArgsConstructor
 public class DashboardWidgetVisibilityService {
 
@@ -81,6 +81,7 @@ public class DashboardWidgetVisibilityService {
     private final ObjectMapper objectMapper;
     /** 範囲外の開閉（閉鎖中は範囲外ウィジェットの可視性設定を出さない・触らない。先行リリース 陣 A3-3）。 */
     private final ExtendedScopeGate extendedScopeGate;
+    private final DashboardWidgetVisibilityWriteLifecycle writeLifecycle;
 
     // ─────────────────────────────────────────────
     // GET: 設定一覧取得
@@ -93,6 +94,7 @@ public class DashboardWidgetVisibilityService {
      * DB 設定がある場合はそれを、ない場合はアプリ層デフォルト値を返す。
      * フロントの設定 UI と1対1で対応する完全な集合を返す。</p>
      */
+    @Transactional(readOnly = true)
     public WidgetVisibilityResponse getSettings(Long currentUserId, ScopeType scopeType, Long scopeId) {
         validateArgs(currentUserId, scopeType, scopeId);
 
@@ -123,7 +125,6 @@ public class DashboardWidgetVisibilityService {
     /**
      * 指定スコープのウィジェット可視性設定を一括更新する。
      */
-    @Transactional
     public WidgetVisibilityResponse updateSettings(Long currentUserId,
                                                     ScopeType scopeType,
                                                     Long scopeId,
@@ -133,6 +134,8 @@ public class DashboardWidgetVisibilityService {
             throw new BusinessException(CommonErrorCode.COMMON_001);
         }
 
+        var snapshot = scopeType == ScopeType.PERSONAL ? null
+                : writeLifecycle.capture(ScopeLifecycleKind.valueOf(scopeType.name()), scopeId);
         // 認可: スコープ所属＋更新権限
         scopeContentAccessGate.checkMembershipForWrite(currentUserId, scopeId, scopeType.name());
         checkUpdatePermission(currentUserId, scopeId, scopeType.name());
@@ -141,11 +144,14 @@ public class DashboardWidgetVisibilityService {
             throw new BusinessException(CommonErrorCode.COMMON_001);
         }
 
-        // バリデーション + 差分処理 + audit log 用の変更リスト構築
-        List<Map<String, Object>> changes = new ArrayList<>();
-        for (UpdateWidgetVisibilityRequest.WidgetVisibilityUpdateItem update : request.getWidgets()) {
-            applyOneUpdate(scopeType, scopeId, currentUserId, update, changes);
-        }
+        writeLifecycle.requireLiveParent(snapshot);
+        List<Map<String, Object>> changes = writeLifecycle.execute(snapshot, () -> {
+            List<Map<String, Object>> appliedChanges = new ArrayList<>();
+            for (UpdateWidgetVisibilityRequest.WidgetVisibilityUpdateItem update : request.getWidgets()) {
+                applyOneUpdate(scopeType, scopeId, currentUserId, update, appliedChanges);
+            }
+            return appliedChanges;
+        });
 
         // 監査ログ（fire-and-forget）
         if (!changes.isEmpty()) {
