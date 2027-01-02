@@ -1,0 +1,446 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261231-1620",
+  "scope": "app",
+  "implementation": {
+    "pr": 7146,
+    "sha": "903652e00d5fc92f317ed8a887d64edc1152adba"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1620-1",
+      "description": "PUBLIC 告知×会員限定ブログは、元を読めない者（チーム SUPPORTER・組織 SUPPORTER）のダッシュボードに項目ごと出ない（プレビューは 404）",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.赤の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.上限の境界_DENIEDを含む",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "実機 項目1・2: members が T1S・OS に出ない",
+          "evidence": "docs/evidence/CMP-261231-1620-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-2",
+      "description": "PUBLIC 告知×PRIVATE／管理者限定ブログは、チーム・組織のダッシュボードで読めない者に項目が無い",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.赤の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.元の判定の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "実機 項目1・2・7: private・admins は OA だけ",
+          "evidence": "docs/evidence/CMP-261231-1620-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-3",
+      "description": "元ブログ課金 HIDDEN の告知は、管理者を含めて項目が無い",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.赤の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "実機 項目1・2: hidden は全主体で出ない",
+          "evidence": "docs/evidence/CMP-261231-1620-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-4",
+      "description": "元ブログ課金 LOCKED（未購入）は題名だけの LOCKED で、source_type・source_id・excerpt_cache・target_audience のキーが無い。宛先チームの ADMIN は素通しせず、記事の所有スコープの ADMIN は FULL",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.赤の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.元の判定の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "実機 項目4・5: LOCKED は題名だけ。T1A も LOCKED",
+          "evidence": "docs/evidence/CMP-261231-1620-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-5",
+      "description": "元を読める者（直属・委任・購入済み）の表示は変わらない",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.緑の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.元の判定の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "実機 項目1・2・6 と探索の「購入後に FULL へ戻る」",
+          "evidence": "docs/evidence/CMP-261231-1620-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-6",
+      "description": "元が掲示板: 閲覧者が読めない組み合わせ（所有スコープの不一致を含む）は項目が無く、読める組み合わせは今と同じ（読めずに消える組み合わせは実機で作れず IT で確認）",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.赤の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.緑の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.元の判定の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "実機 項目1・2: bulletin は読める主体に出る",
+          "evidence": "docs/evidence/CMP-261231-1620-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-7",
+      "description": "本文プレビューの対象外の種別（アンケート・回覧板等）は元の資格を見ず、今と同じく出る",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.緑の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.元の判定の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "AnnouncementSourceReadabilityTest.元の判定の対象種別",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourceReadabilityTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-8",
+      "description": "チーム告知（TEAM スコープ）も同じ判定（HIDDEN は項目なし、LOCKED は題名だけ、読めない組み合わせは項目なし。読める者は今と同じ）。実機では作っておらず IT で確認",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.赤の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.緑の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.元の判定の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-9",
+      "description": "不変条件: ダッシュボードの最終結果（出さない／LOCKED／FULL）が本文プレビューと一致する（開始前の告知と SYSTEM_ADMIN だけの主体は比較の対象外。2026-12-31 裁可の事項11）。合成の規則は告知の課金と元の判定で固定",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.赤の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.緑の表",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.告知の課金は元の判定に含めない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "AnnouncementSourceReadabilityTest.合成の規則",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourceReadabilityTest.java"
+        },
+        {
+          "name": "AnnouncementSourceReadabilityTest.欠けた判定は出さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourceReadabilityTest.java"
+        },
+        {
+          "name": "AnnouncementSourceReadabilityTest.告知の課金の状態",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourceReadabilityTest.java"
+        },
+        {
+          "name": "AnnouncementSourceReadabilityTest.課金の判定結果が無い告知はHIDDEN",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementSourceReadabilityTest.java"
+        },
+        {
+          "name": "実機 項目1・2: 19告知×7主体でダッシュボードとプレビューが一致",
+          "evidence": "docs/evidence/CMP-261231-1620-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-9b",
+      "description": "判定による除外と、5件の上限による非掲載を分ける（上限で出ない告知はプレビューで読める）",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.上限による非掲載はプレビューで読める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.上限による非掲載はLOCKEDでもプレビューで読める",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "実機 項目9: 6件目の FULL は直打ちで 200",
+          "evidence": "docs/evidence/CMP-261231-1620-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-10",
+      "description": "上限の境界: DENIED で抜けた分は次の候補で埋まり、全件 DENIED なら空配列で 200",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.上限の境界_DENIEDを含む",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.上限の境界_DENIEDなし",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "実機 項目9・10",
+          "evidence": "docs/evidence/CMP-261231-1620-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-11",
+      "description": "入口の応答は今と同じ（T1G・非所属・SYSTEM_ADMIN のみは 403）",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.入口の対照_チームのダッシュボード",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.入口の対照_組織のダッシュボード",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "実機 項目11・11b",
+          "evidence": "docs/evidence/CMP-261231-1620-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-12",
+      "description": "途中失敗: 元ブログの課金の一括判定が null ならブログの告知だけを出さず、判定の既知でない例外は 500",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.課金の一括判定がnullならブログの告知だけ出さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.判定の例外は500",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-13",
+      "description": "性能: 判定の部品の SQL は告知・組織・所有スコープの数に比例しない。所有スコープの混在でプレビューと一致し、告知の課金の合成の下で管理者判定・役割の解決は0回",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.a_チーム告知の件数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.b_組織告知の件数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.c_チーム側の組織告知の件数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.d_部品の単体は経路ごとに件数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.e_組織の数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.f_所有スコープの数に比例せずプレビューと一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.g3_未購入の記事の件数に比例しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.所有スコープの混在",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceCallCountIT.チームのダッシュボード",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceCallCountIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceCallCountIT.組織のダッシュボード",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceCallCountIT.java"
+        },
+        {
+          "name": "AnnouncementDelegatedAccessGuardArchTest.S7GatedFilterReachability.本番に違反がない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AnnouncementDelegatedAccessGuardArchTest.java"
+        },
+        {
+          "name": "AnnouncementDelegatedAccessGuardArchTest.S7GatedFilterReachability.負例を検出する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AnnouncementDelegatedAccessGuardArchTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-14",
+      "description": "構造: 委任の入口の許可リスト（F02）を変えず新しい経路が正規の辺を通り、部品はトランザクションの外で呼び、管理者判定を持たず、合成の規則は1か所。SYSTEM_ADMIN 短絡の基準線を増やさない",
+      "tests": [
+        {
+          "name": "AnnouncementDelegatedAccessGuardArchTest.F02.本番に違反がない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AnnouncementDelegatedAccessGuardArchTest.java"
+        },
+        {
+          "name": "AnnouncementDelegatedAccessGuardArchTest.F02.正規経路の辺が実在する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AnnouncementDelegatedAccessGuardArchTest.java"
+        },
+        {
+          "name": "AnnouncementDelegatedAccessGuardArchTest.S7SourceReadability.部品を飛ばす委任の呼び出しを検出する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AnnouncementDelegatedAccessGuardArchTest.java"
+        },
+        {
+          "name": "AnnouncementDelegatedAccessGuardArchTest.S7SourceReadability.新しい経路の辺が実在する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AnnouncementDelegatedAccessGuardArchTest.java"
+        },
+        {
+          "name": "AnnouncementDelegatedAccessGuardArchTest.S7SourceReadability.部品はtxの外で呼ぶ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AnnouncementDelegatedAccessGuardArchTest.java"
+        },
+        {
+          "name": "AnnouncementDelegatedAccessGuardArchTest.S7SourceReadability.部品は管理者判定を持たない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AnnouncementDelegatedAccessGuardArchTest.java"
+        },
+        {
+          "name": "AnnouncementDelegatedAccessGuardArchTest.S7SourceReadability.合成の規則は1か所",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AnnouncementDelegatedAccessGuardArchTest.java"
+        },
+        {
+          "name": "AnnouncementDelegatedAccessGuardArchTest.F04.本番に違反がない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/AnnouncementDelegatedAccessGuardArchTest.java"
+        },
+        {
+          "name": "SysAdminBypassGuardTest.基準線どおりである",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/SysAdminBypassGuardTest.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-15",
+      "description": "組織の告知一覧: 元ブログ課金 LOCKED の行は sourceType・sourceId・excerptCache・targetAudience を返さず（件数・未読は変えない）、元の所有スコープを照合する",
+      "tests": [
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.組織一覧の元ブログLOCKEDは抜粋を返さない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceEligibilityIT.組織一覧の元ブログLOCKEDは件数と未読を変えない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceEligibilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.組織一覧は元の所有スコープを照合する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "DashboardAnnouncementSourceReadabilityIT.組織一覧の元ブログの素通しは記事の所有スコープのADMINだけ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/DashboardAnnouncementSourceReadabilityIT.java"
+        },
+        {
+          "name": "OrgAnnouncementFeedBoundaryIT.CUSTOM課金ブログは一覧とプレビューが一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/OrgAnnouncementFeedBoundaryIT.java"
+        },
+        {
+          "name": "実機 項目12〜16",
+          "evidence": "docs/evidence/CMP-261231-1620-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-1620-16",
+      "description": "文書: F02.8 §10.3、F02.6 §4、docs/security/README.md §4.4 を実装と同期する",
+      "tests": [
+        {
+          "name": "F02.8 のダッシュボードの元コンテンツの資格",
+          "evidence": "docs/features/F02.8_dashboard_announcement.md"
+        },
+        {
+          "name": "F02.6 のダッシュボードの判定",
+          "evidence": "docs/features/F02.6_announcement_widget.md"
+        },
+        {
+          "name": "一覧に出たものはプレビューで読める（ダッシュボード）",
+          "evidence": "docs/security/README.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53266496482,
+      "note": "PR #7146 head 903652e0: Backend — CI (PR Check) success"
+    },
+    {
+      "runId": 53266496552,
+      "note": "PR #7146 head 903652e0: OpenAPI Drift Check success"
+    },
+    {
+      "runId": 53266496523,
+      "note": "PR #7146 head 903652e0: API Drift — Check (PR) success"
+    },
+    {
+      "runId": 53266496419,
+      "note": "PR #7146 head 903652e0: Task-List PR Gate (trigger) success"
+    },
+    {
+      "runId": 53266496448,
+      "note": "PR #7146 head 903652e0: ER Diagram Drift Check success"
+    },
+    {
+      "runId": 53266496409,
+      "note": "PR #7146 head 903652e0: PR 軽量検査 success"
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7146"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-1620-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261231-1620-exploratory.md"
+    }
+  },
+  "regressions": []
+}
