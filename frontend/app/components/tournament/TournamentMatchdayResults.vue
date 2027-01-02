@@ -40,8 +40,9 @@ function statusSeverityOf(status: string | null): string {
   return statusSeverity[status] ?? 'secondary'
 }
 
+/** 得点の位置の文言。未戦は対戦の区切り（「vs」）だけにする（状態は右の札が出すので「予定」を二度出さない）。 */
 function scoreText(fx: FixtureRowView): string {
-  if (fx.homeScore == null || fx.awayScore == null) return t('match.fixtures.no_score')
+  if (fx.homeScore == null || fx.awayScore == null) return t('match.fixtures.versus')
   return `${fx.homeScore} - ${fx.awayScore}`
 }
 
@@ -95,25 +96,31 @@ const isEmpty = computed(() => props.matchdays.every(md => md.groups.length === 
 
         <!-- fixture カード -->
         <ul class="divide-y divide-surface-100 dark:divide-surface-700">
+          <!--
+            対戦カード: ホーム | 得点（未戦は対戦の区切り）| アウェイ の 3 列。名前は切り詰めず折り返して全文を出す
+            （スマホ幅で両チームが「CMP1827公…」と同じに見えないように。CMP-261216-1827 アリシゼーション）。
+            状態の札と操作は、幅が足りなければ次の行の右端へ回る。
+          -->
           <li
             v-for="fx in grp.fixtures"
             :key="`fx-${fx.id}`"
-            class="flex flex-wrap items-center gap-2 px-3 py-2.5"
+            class="flex flex-wrap items-center gap-x-3 gap-y-2 px-3 py-2.5"
           >
-            <div class="flex min-w-0 flex-1 items-center gap-2">
-              <NuxtLink v-if="fx.homeHref" :to="fx.homeHref" class="truncate font-medium text-primary hover:underline">{{ fx.homeName }}</NuxtLink>
-              <span v-else class="truncate font-medium">{{ fx.homeName }}</span>
-              <span class="shrink-0 text-sm text-surface-400">{{ scoreText(fx) }}</span>
-              <NuxtLink v-if="fx.awayHref" :to="fx.awayHref" class="truncate font-medium text-primary hover:underline">{{ fx.awayName }}</NuxtLink>
-              <span v-else class="truncate font-medium">{{ fx.awayName }}</span>
+            <div class="grid min-w-0 flex-1 basis-64 grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-2">
+              <NuxtLink v-if="fx.homeHref" :to="fx.homeHref" class="break-words text-right font-medium text-primary hover:underline" data-testid="fixture-team-name">{{ fx.homeName }}</NuxtLink>
+              <span v-else class="break-words text-right font-medium" data-testid="fixture-team-name">{{ fx.homeName }}</span>
+              <span class="whitespace-nowrap text-center text-sm tabular-nums text-surface-500" data-testid="fixture-score">{{ scoreText(fx) }}</span>
+              <NuxtLink v-if="fx.awayHref" :to="fx.awayHref" class="break-words font-medium text-primary hover:underline" data-testid="fixture-team-name">{{ fx.awayName }}</NuxtLink>
+              <span v-else class="break-words font-medium" data-testid="fixture-team-name">{{ fx.awayName }}</span>
             </div>
-            <Tag
-              :value="statusLabel(fx.status)"
-              :severity="statusSeverityOf(fx.status)"
-              rounded
-              class="shrink-0"
-            />
-            <slot name="actions" :fixture="fx" />
+            <div class="ml-auto flex shrink-0 items-center gap-2">
+              <Tag
+                :value="statusLabel(fx.status)"
+                :severity="statusSeverityOf(fx.status)"
+                rounded
+              />
+              <slot name="actions" :fixture="fx" />
+            </div>
           </li>
         </ul>
       </div>

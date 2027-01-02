@@ -2,10 +2,12 @@ package com.mannschaft.app.social.announcement;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import jakarta.persistence.TypedQuery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.ArrayList;
@@ -113,6 +115,16 @@ public class AnnouncementFeedQueryRepository {
             """;
 
     /**
+     * スコープ帰属を除いた可視性の条件（期限切れ・元の削除・visibility・元の公開状態）。{@link #VISIBLE_IN_SCOPE_WHERE} の
+     * 説明のとおり、条件を変えるときは必ずここ（と {@link #SOURCE_PUBLISHED_CONDITION}）を変える。
+     */
+    private static final String VISIBLE_CONDITION = """
+              AND (a.expiresAt IS NULL OR a.expiresAt > CURRENT_TIMESTAMP)
+              AND a.sourceDeletedAt IS NULL
+              AND a.visibility IN :allowedVisibilities
+            """ + SOURCE_PUBLISHED_CONDITION;
+
+    /**
      * 「そのスコープでその閲覧者に<b>可視な</b>お知らせ」を表す正準 WHERE 句（#2494）。
      *
      * <p><b>この定数が可視性判定の単一の真実源である。</b>
@@ -135,23 +147,56 @@ public class AnnouncementFeedQueryRepository {
     private static final String VISIBLE_IN_SCOPE_WHERE = """
             WHERE a.scopeType = :scopeType
               AND a.scopeId = :scopeId
-              AND (a.expiresAt IS NULL OR a.expiresAt > CURRENT_TIMESTAMP)
-              AND a.sourceDeletedAt IS NULL
-              AND a.visibility IN :allowedVisibilities
-            """ + SOURCE_PUBLISHED_CONDITION;
+            """ + VISIBLE_CONDITION;
+
+    /**
+     * {@link #VISIBLE_IN_SCOPE_WHERE} の、同じ種別・同じ可視性集合のスコープをまとめて読む版（受信箱用。CMP-270101-0901）。
+     * 可視性の条件は同じ定数 {@link #VISIBLE_CONDITION} を使う。
+     */
+    private static final String VISIBLE_IN_SCOPES_WHERE = """
+            WHERE a.scopeType = :scopeType
+              AND a.scopeId IN :scopeIds
+            """ + VISIBLE_CONDITION;
 
     private final EntityManager em;
 
-    /** 履歴が一つでもあるscopeの投影。可視性・期限は後段の正準findByScopeで判定する。 */
-    public List<Long> findScopeIdsWithHistory(AnnouncementScopeType scopeType, List<Long> scopeIds) {
-        if (scopeIds.isEmpty()) {
-            return List.of();
-        }
-        return em.createQuery("""
-                SELECT DISTINCT a.scopeId FROM AnnouncementFeedEntity a
-                WHERE a.scopeType = :scopeType AND a.scopeId IN :scopeIds
-                """, Long.class).setParameter("scopeType", scopeType).setParameter("scopeIds", scopeIds)
-                .getResultList();
+    /**
+     * 受信箱の 1 段目: 同じ種別・同じ可視性集合のスコープ群で可視なお知らせの判定用の列（題名・抜粋は読まない）を、
+     * 優先度の高い順 → 新しい順に最大 {@code limit} 件返す（CMP-270101-0901）。
+     *
+     * @return 列は id, scopeType, scopeId, sourceType, sourceId, priority, createdAt
+     */
+    public List<Tuple> findInboxRows(AnnouncementScopeType scopeType, Collection<Long> scopeIds,
+            Set<String> allowedVisibilities, int limit) {
+        return inScopes("""
+                SELECT a.id AS id, a.scopeType AS scopeType, a.scopeId AS scopeId, a.sourceType AS sourceType,
+                       a.sourceId AS sourceId, a.priority AS priority, a.createdAt AS createdAt
+                FROM AnnouncementFeedEntity a
+                """ + VISIBLE_IN_SCOPES_WHERE + """
+                ORDER BY CASE a.priority WHEN 'URGENT' THEN 0 WHEN 'IMPORTANT' THEN 1 ELSE 2 END,
+                         a.createdAt DESC, a.id DESC
+                """, scopeType, scopeIds, allowedVisibilities).setMaxResults(limit).getResultList();
+    }
+
+    /**
+     * 受信箱の 2 段目: 指定したお知らせのうち、いまも可視なものの題名・抜粋（CMP-270101-0901）。
+     *
+     * @return 列は id, scopeType, scopeId, title, excerpt
+     */
+    public List<Tuple> findInboxContents(AnnouncementScopeType scopeType, Collection<Long> scopeIds,
+            Set<String> allowedVisibilities, Collection<Long> ids) {
+        return inScopes("""
+                SELECT a.id AS id, a.scopeType AS scopeType, a.scopeId AS scopeId, a.titleCache AS title,
+                       a.excerptCache AS excerpt
+                FROM AnnouncementFeedEntity a
+                """ + VISIBLE_IN_SCOPES_WHERE + " AND a.id IN :ids", scopeType, scopeIds, allowedVisibilities)
+                .setParameter("ids", ids).getResultList();
+    }
+
+    private TypedQuery<Tuple> inScopes(String jpql, AnnouncementScopeType scopeType, Collection<Long> scopeIds,
+            Set<String> allowedVisibilities) {
+        return em.createQuery(jpql, Tuple.class).setParameter("scopeType", scopeType)
+                .setParameter("scopeIds", scopeIds).setParameter("allowedVisibilities", allowedVisibilities);
     }
 
     /**

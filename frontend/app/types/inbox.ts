@@ -94,6 +94,8 @@ export interface InboxListResponse {
     size: number
     totalEstimated: number
     hasMore: boolean
+    /** 件数が上限を超え、古い項目の一部を読めていない（一覧・件数とも全件ではない）。 */
+    truncated: boolean
   }
 }
 

@@ -1,6 +1,5 @@
 package com.mannschaft.app.inbox.service;
 
-import com.mannschaft.app.inbox.dto.InboxItemDto;
 import com.mannschaft.app.inbox.dto.InboxItemRef;
 
 import java.util.ArrayList;
@@ -20,17 +19,17 @@ public final class InboxFoldIndex {
     private final Map<InboxItemRef, String> canonicalByRef = new HashMap<>();
     private final Map<String, List<InboxItemRef>> refsByCanonical = new LinkedHashMap<>();
 
-    InboxFoldIndex(List<InboxItemDto> items) {
-        for (InboxItemDto item : items) {
-            InboxItemRef ref = new InboxItemRef(item.sourceType(), item.sourceId());
-            String canonicalRef = InboxAggregationService.foldKey(item);
+    InboxFoldIndex(List<InboxItemRow> items) {
+        for (InboxItemRow item : items) {
+            InboxItemRef ref = item.ref();
+            String canonicalRef = item.canonicalRef();
             if (canonicalByRef.putIfAbsent(ref, canonicalRef) == null) {
                 refsByCanonical.computeIfAbsent(canonicalRef, key -> new ArrayList<>()).add(ref);
             }
         }
     }
 
-    /** 索引に載っている項目か（取得の上限より古い項目は載らない）。 */
+    /** 索引に載っている項目か（取得の上限で切られた項目は載らない）。 */
     boolean contains(InboxItemRef ref) {
         return canonicalByRef.containsKey(ref);
     }

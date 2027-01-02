@@ -3,18 +3,19 @@ package com.mannschaft.app.inbox.service.adapter;
 import com.mannschaft.app.common.MembershipScopeQueryService;
 import com.mannschaft.app.dashboard.ViewerRole;
 import com.mannschaft.app.dashboard.service.RoleResolver;
-import com.mannschaft.app.inbox.InboxPriority;
 import com.mannschaft.app.inbox.InboxSourceType;
-import com.mannschaft.app.inbox.InboxState;
-import com.mannschaft.app.inbox.dto.InboxItemDto;
-import com.mannschaft.app.inbox.dto.InboxItemRef;
 import com.mannschaft.app.inbox.service.InboxDedupeKeyResolver;
+import com.mannschaft.app.inbox.service.InboxItemContent;
+import com.mannschaft.app.inbox.service.InboxItemRow;
 import com.mannschaft.app.inbox.service.InboxPriorityNormalizer;
 import com.mannschaft.app.inbox.service.InboxSourceAdapter;
+import com.mannschaft.app.inbox.service.InboxSourceRows;
 import com.mannschaft.app.social.announcement.AnnouncementFeedEntity;
-import com.mannschaft.app.social.announcement.AnnouncementFeedQueryRepository;
 import com.mannschaft.app.social.announcement.AnnouncementFeedRepository;
-import com.mannschaft.app.social.announcement.AnnouncementReadStatusRepository;
+import com.mannschaft.app.social.announcement.AnnouncementInboxQueryService;
+import com.mannschaft.app.social.announcement.AnnouncementInboxQueryService.AnnouncementContent;
+import com.mannschaft.app.social.announcement.AnnouncementInboxQueryService.AnnouncementRow;
+import com.mannschaft.app.social.announcement.AnnouncementInboxQueryService.ScopeAccess;
 import com.mannschaft.app.social.announcement.AnnouncementScopeType;
 import com.mannschaft.app.social.announcement.AnnouncementSourcePublicationGuard;
 import com.mannschaft.app.social.announcement.AnnouncementVisibility;
@@ -23,24 +24,23 @@ import com.mannschaft.app.payment.dto.GateCheckResponse;
 import com.mannschaft.app.payment.service.PaymentGateService;
 import com.mannschaft.app.payment.spi.ContentGateTarget;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDateTime;
-import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 
 /**
  * F04.11 統合通知インボックス：ANNOUNCEMENT ソースアダプタ（F02.6/F02.8 announcement_feeds）。
  *
- * <p>本人の所属スコープ（チーム/組織）の有効なお知らせフィードを {@code AnnouncementFeedQueryRepository.findByScope}
- * で取得し（{@code DashboardService.getTeamDashboard}/{@code getOrgDashboard} と同じ経路・同じ visibility 解決を踏襲）、
- * {@code announcement_read_status} の既読有無を被せて統一 DTO へ正規化する（読み取りのみ・書き込み越境なし＝CLAUDE.md 原則5）。
+ * <p>本人の所属スコープ（チーム/組織）の有効なお知らせフィードを {@link AnnouncementInboxQueryService} で取得し
+ * （可視性の条件はダッシュボードが使う {@code findByScope} と同じ定数）、既読有無を被せて統一の形へ正規化する
+ * （読み取りのみ・書き込み越境なし＝CLAUDE.md 原則5）。
  * priority は {@code titleCache} の元コンテンツ優先度（URGENT/IMPORTANT/NORMAL）を写像する。
  * 設計書: 03_business_logic.md §2・01_data_model.md §3.2・04_security_operations.md §1.2。</p>
  *
@@ -51,16 +51,14 @@ import java.util.stream.Collectors;
  */
 @Component
 @RequiredArgsConstructor
-@Slf4j
 public class AnnouncementInboxAdapter implements InboxSourceAdapter {
 
-    private static final int CANDIDATE_BATCH_SIZE = 1000;
+    private static final int GATE_BATCH_SIZE = 1000;
 
     private final MembershipScopeQueryService membershipScopeQueryService;
     private final RoleResolver roleResolver;
-    private final AnnouncementFeedQueryRepository announcementFeedQueryRepository;
+    private final AnnouncementInboxQueryService announcementInboxQueryService;
     private final AnnouncementFeedRepository announcementFeedRepository;
-    private final AnnouncementReadStatusRepository announcementReadStatusRepository;
     private final InboxPriorityNormalizer priorityNormalizer;
     private final InboxDedupeKeyResolver dedupeKeyResolver;
     private final PaymentGateService paymentGateService;
@@ -71,67 +69,35 @@ public class AnnouncementInboxAdapter implements InboxSourceAdapter {
         return InboxSourceType.ANNOUNCEMENT;
     }
 
+    /** 上限は全スコープの合計に掛ける（課金の判定で隠れる分も数に入る）。 */
     @Override
-    public List<InboxItemDto> fetch(Long userId, int window) {
-        if (window <= 0) {
-            return List.of();
+    public InboxSourceRows fetchRows(Long userId, int maxItems) {
+        List<ScopeAccess> scopes = accessibleScopes(userId);
+        if (scopes.isEmpty()) {
+            return new InboxSourceRows(List.of(), false);
         }
-        // 1. 本人の所属スコープを列挙し、最新の閲覧者ロールを一括解決する。
-        Map<ScopeKey, String> scopeRole = resolveAccessibleScopes(userId);
-        if (scopeRole.isEmpty()) {
-            return List.of();
-        }
+        List<AnnouncementRow> fetched = announcementInboxQueryService.findRows(scopes, maxItems + 1);
+        List<AnnouncementRow> feeds = fetched.subList(0, Math.min(fetched.size(), maxItems));
+        Map<Long, GateCheckResponse> gates = checkGates(userId, feeds.stream()
+                .map(f -> target(f.id(), f.scopeType(), f.scopeId())).toList());
+        List<AnnouncementRow> visible = feeds.stream().filter(f -> isListed(gates.get(f.id()))).toList();
+        Set<Long> readIds = announcementInboxQueryService.findReadIds(userId,
+                visible.stream().map(AnnouncementRow::id).toList());
+        return new InboxSourceRows(
+                visible.stream().map(f -> toRow(f, readIds.contains(f.id()), isLocked(gates.get(f.id())))).toList(),
+                fetched.size() > maxItems);
+    }
 
-        Set<ScopeKey> candidates = findCandidateScopes(scopeRole.keySet());
-
-        // 2. 各スコープのお知らせフィードを findByScope で取得する（重複 feed.id は除外）。
-        // Phase3 ③：各スコープを window 件まで（無制限 fetch を根絶）。複数スコープの和集合から
-        // 集約側が全順序ソートで上位 window 件を選ぶため、スコープ毎に window 件取れば取りこぼさない。
-        Map<Long, AnnouncementFeedEntity> feedById = new LinkedHashMap<>();
-        for (Map.Entry<ScopeKey, String> e : scopeRole.entrySet()) {
-            ScopeKey scope = e.getKey();
-            if (!candidates.contains(scope)) {
-                continue;
-            }
-            // 閲覧者ロール → 閲覧できる visibility 集合（正準）。
-            List<AnnouncementFeedEntity> feeds = announcementFeedQueryRepository.findByScope(
-                    scope.scopeType(), scope.scopeId(),
-                    AnnouncementVisibility.allowedFor(e.getValue()), null, window);
-            for (AnnouncementFeedEntity feed : feeds) {
-                feedById.putIfAbsent(feed.getId(), feed);
-            }
-        }
-        if (feedById.isEmpty()) {
-            return List.of();
-        }
-
-        // 3. 既読状態を user_id でまとめ取り（N+1 回避＝feed 件数に依らず 1 クエリ）。
-        List<Long> feedIds = new ArrayList<>(feedById.keySet());
-        Map<Long, ContentGateTarget> targets = feedById.values().stream()
-                .filter(feed -> AnnouncementInboxAdapter.targetOf(feed) != null)
-                .collect(Collectors.toMap(
-                        AnnouncementFeedEntity::getId,
-                        AnnouncementInboxAdapter::targetOf));
-        Map<Long, GateCheckResponse> gateResults = paymentGateService == null ? Map.of()
-                : paymentGateService.checkAccessBatch(ContentGateType.ANNOUNCEMENT, feedIds, userId, targets);
-        feedById.entrySet().removeIf(e -> {
-            GateCheckResponse gate = gateResults == null ? null : gateResults.get(e.getKey());
-            return gate == null || gate.isTitleHidden();
-        });
-        feedIds = new ArrayList<>(feedById.keySet());
-        Set<Long> readFeedIds = announcementReadStatusRepository
-                .findByUserIdAndAnnouncementFeedIdIn(userId, feedIds).stream()
-                .map(r -> r.getAnnouncementFeedId())
-                .collect(Collectors.toSet());
-
-        // 4. 統一 DTO へ正規化する。
-        List<InboxItemDto> items = new ArrayList<>(feedById.size());
-        for (AnnouncementFeedEntity feed : feedById.values()) {
-            GateCheckResponse gate = gateResults == null ? null : gateResults.get(feed.getId());
-            items.add(toDto(feed, readFeedIds.contains(feed.getId()),
-                    gate != null && !gate.isAccessible() && !gate.isTitleHidden()));
-        }
-        return items;
+    /** 課金で読めないお知らせは、題名だけを返す（抜粋は返さない）。題名も秘匿のものは含めない。 */
+    @Override
+    public Map<Long, InboxItemContent> fetchContents(Long userId, List<Long> sourceIds) {
+        List<AnnouncementContent> feeds =
+                announcementInboxQueryService.findContents(accessibleScopes(userId), sourceIds);
+        Map<Long, GateCheckResponse> gates = checkGates(userId, feeds.stream()
+                .map(f -> target(f.id(), f.scopeType(), f.scopeId())).toList());
+        return feeds.stream().filter(f -> isListed(gates.get(f.id())))
+                .collect(Collectors.toMap(AnnouncementContent::id, f -> new InboxItemContent(
+                        f.title(), isLocked(gates.get(f.id())) ? null : f.excerpt(), "/announcements/" + f.id())));
     }
 
     @Override
@@ -184,34 +150,6 @@ public class AnnouncementInboxAdapter implements InboxSourceAdapter {
      * <p>batch入口のスコープ種別は {@code "TEAM"}/{@code "ORGANIZATION"} 文字列であり、
      * {@link AnnouncementScopeType} から境界で変換する。</p>
      */
-    private static ContentGateTarget targetOf(AnnouncementFeedEntity feed) {
-        if (feed == null || feed.getId() == null || feed.getScopeType() == null || feed.getScopeId() == null) {
-            return null;
-        }
-        return feed.getScopeType() == AnnouncementScopeType.TEAM
-                ? new ContentGateTarget(feed.getId(), feed.getScopeId(), null)
-                : feed.getScopeType() == AnnouncementScopeType.ORGANIZATION
-                    ? new ContentGateTarget(feed.getId(), null, feed.getScopeId()) : null;
-    }
-
-    private Set<ScopeKey> findCandidateScopes(Set<ScopeKey> all) {
-        Set<ScopeKey> result = new LinkedHashSet<>();
-        try {
-            for (AnnouncementScopeType type : List.of(AnnouncementScopeType.TEAM, AnnouncementScopeType.ORGANIZATION)) {
-                List<Long> ids = all.stream().filter(scope -> type == scope.scopeType()).map(ScopeKey::scopeId).toList();
-                for (int offset = 0; offset < ids.size(); offset += CANDIDATE_BATCH_SIZE) {
-                    List<Long> chunk = ids.subList(offset, Math.min(offset + CANDIDATE_BATCH_SIZE, ids.size()));
-                    announcementFeedQueryRepository.findScopeIdsWithHistory(type, chunk)
-                            .forEach(id -> result.add(new ScopeKey(type, id)));
-                }
-            }
-            return result;
-        } catch (RuntimeException ex) {
-            log.warn("AnnouncementInboxAdapter: 候補取得に失敗。元の全所属で取得します。", ex);
-            return all;
-        }
-    }
-
     private Map<ScopeKey, String> resolveAccessibleScopes(Long userId) {
         Map<ScopeKey, String> result = new LinkedHashMap<>();
 
@@ -247,39 +185,62 @@ public class AnnouncementInboxAdapter implements InboxSourceAdapter {
         return result;
     }
 
-    private InboxItemDto toDto(AnnouncementFeedEntity feed, boolean read, boolean locked) {
-        InboxPriority priority = priorityNormalizer.normalize(
-                InboxSourceType.ANNOUNCEMENT, feed.getPriority());
+    private List<ScopeAccess> accessibleScopes(Long userId) {
+        return resolveAccessibleScopes(userId).entrySet().stream()
+                .map(e -> new ScopeAccess(e.getKey().scopeType(), e.getKey().scopeId(), e.getValue())).toList();
+    }
 
-        InboxItemDto.ScopeDto scope = new InboxItemDto.ScopeDto(
-                feed.getScopeType() != null ? feed.getScopeType().name() : null,
-                feed.getScopeId(),
-                null);
+    // ─────────────────────────────────────────────────────────────────
+    // 課金の判定
+    // ─────────────────────────────────────────────────────────────────
 
-        // 名寄せ（Phase 3 ①）：feed は終端 sourceType + sourceId を保持するので正規化できる。
-        // 正規化不能（ReferenceType 未マッピングの ADVERTISER_CAMPAIGN 等）は ANNOUNCEMENT_FEED:{feedId}
-        // へフォールバックし畳まない（NOTIFICATION 側の "ANNOUNCEMENT:{id}" 自分自身キーとも衝突しない）。
-        String terminalType = locked || feed.getSourceType() == null ? null : feed.getSourceType().name();
-        String selfKey = "ANNOUNCEMENT_FEED:" + feed.getId();
-        String canonicalRef = locked ? selfKey : dedupeKeyResolver.canonicalRefOrSelf(
-                terminalType, feed.getSourceId(), selfKey);
+    /**
+     * 課金の判定を {@link #GATE_BATCH_SIZE} 件ずつ行う。判定は SQL が失敗すると全件を「題名も秘匿」にするため、件数が多いだけで
+     * 失敗してお知らせが黙って消えることがないよう、1 回に渡す件数を抑える。
+     */
+    private Map<Long, GateCheckResponse> checkGates(Long userId, List<ContentGateTarget> targets) {
+        Map<Long, GateCheckResponse> results = new HashMap<>();
+        for (int from = 0; from < targets.size(); from += GATE_BATCH_SIZE) {
+            Map<Long, ContentGateTarget> chunk = targets.subList(from, Math.min(from + GATE_BATCH_SIZE, targets.size()))
+                    .stream().collect(Collectors.toMap(ContentGateTarget::contentId, Function.identity()));
+            results.putAll(paymentGateService.checkAccessBatch(
+                    ContentGateType.ANNOUNCEMENT, chunk.keySet(), userId, chunk));
+        }
+        return results;
+    }
 
-        return new InboxItemDto(
-                InboxSourceType.ANNOUNCEMENT.name() + ":" + feed.getId(),
-                InboxSourceType.ANNOUNCEMENT,
-                feed.getId(),
-                feed.getTitleCache(),
-                locked ? null : feed.getExcerptCache(),
-                priority,
-                scope,
-                "/announcements/" + feed.getId(),
-                feed.getCreatedAt(),
-                read ? InboxState.READ : InboxState.UNREAD,
-                null,
-                List.of(),
-                canonicalRef,
-                1,
-                List.of(new InboxItemRef(InboxSourceType.ANNOUNCEMENT, feed.getId())));
+    /** 受信箱に出すか（判定できなかったもの・題名も秘匿のものは出さない）。 */
+    private static boolean isListed(GateCheckResponse gate) {
+        return gate != null && !gate.isTitleHidden();
+    }
+
+    /** 題名だけを見せるか（課金で本文を読めない）。{@link #isListed} のものだけに使う。 */
+    private static boolean isLocked(GateCheckResponse gate) {
+        return !gate.isAccessible();
+    }
+
+    private static ContentGateTarget targetOf(AnnouncementFeedEntity feed) {
+        return target(feed.getId(), feed.getScopeType(), feed.getScopeId());
+    }
+
+    private static ContentGateTarget target(Long feedId, AnnouncementScopeType scopeType, Long scopeId) {
+        return scopeType == AnnouncementScopeType.TEAM
+                ? new ContentGateTarget(feedId, scopeId, null)
+                : new ContentGateTarget(feedId, null, scopeId);
+    }
+
+    /**
+     * 名寄せ（Phase 3 ①）：feed は終端 sourceType + sourceId を保持するので正規化できる。
+     * 正規化不能（ReferenceType 未マッピングの ADVERTISER_CAMPAIGN 等）と課金で読めないものは ANNOUNCEMENT_FEED:{feedId}
+     * へフォールバックし畳まない（NOTIFICATION 側の "ANNOUNCEMENT:{id}" 自分自身キーとも衝突しない）。
+     */
+    private InboxItemRow toRow(AnnouncementRow feed, boolean read, boolean locked) {
+        String selfKey = "ANNOUNCEMENT_FEED:" + feed.id();
+        return new InboxItemRow(InboxSourceType.ANNOUNCEMENT, feed.id(),
+                priorityNormalizer.normalize(InboxSourceType.ANNOUNCEMENT, feed.priority()), feed.createdAt(), read,
+                feed.scopeType().name(), feed.scopeId(),
+                locked ? selfKey : dedupeKeyResolver.canonicalRefOrSelf(feed.sourceType(), feed.sourceId(), selfKey),
+                true);
     }
 
     /** スコープ識別キー（announcement_feeds の scope_type + scope_id）。 */
