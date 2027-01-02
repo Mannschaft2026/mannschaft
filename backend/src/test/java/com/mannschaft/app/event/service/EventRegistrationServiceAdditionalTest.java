@@ -1,6 +1,5 @@
 package com.mannschaft.app.event.service;
 
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.event.EventErrorCode;
 import com.mannschaft.app.event.EventMapper;
@@ -56,9 +55,6 @@ class EventRegistrationServiceAdditionalTest {
 
     @Mock
     private EventMapper eventMapper;
-
-    @Mock
-    private AccessControlService accessControlService;
 
     @org.mockito.Spy
     private com.mannschaft.app.common.token.SecretTokenVault vault = new com.mannschaft.app.common.token.SecretTokenVault();
@@ -217,7 +213,7 @@ class EventRegistrationServiceAdditionalTest {
             given(registrationRepository.findByIdAndEventId(REGISTRATION_ID, EVENT_ID)).willReturn(Optional.of(entity));
 
             // When & Then
-            assertThatThrownBy(() -> eventRegistrationService.cancelRegistration(EVENT_ID, REGISTRATION_ID, USER_ID, "理由"))
+            assertThatThrownBy(() -> eventRegistrationService.cancelRegistration(EVENT_ID, REGISTRATION_ID, "理由"))
                     .isInstanceOf(BusinessException.class);
         }
     }

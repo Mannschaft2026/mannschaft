@@ -1,6 +1,7 @@
 package com.mannschaft.app.inbox;
 
 import com.mannschaft.app.common.visibility.perf.SqlIntentCounter;
+import com.mannschaft.app.inbox.service.InboxRowFixtures;
 import com.mannschaft.app.inbox.service.adapter.AnnouncementInboxAdapter;
 import com.mannschaft.app.common.visibility.ScopeKey;
 import com.mannschaft.app.dashboard.ViewerRole;
@@ -33,7 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 
 /**
  * 実際のInbox adapterを通し、所属数に依存するrole照会の再発を検知する。
- * 履歴候補投影と非空スコープのfeed取得は別budgetであり、role SQLへ混ぜない。
+ * お知らせは同じ種別・同じ可視性のスコープをまとめて読むので、feed の SQL も所属数に依存しない（CMP-270101-0901）。
  */
 @Transactional
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
@@ -43,7 +44,7 @@ class AnnouncementInboxRoleBatchIT extends AbstractMySqlIntegrationTest {
     @PersistenceContext private EntityManager em;
 
     @Test
-    @DisplayName("空の所属1件から21件へ増えてもrole照会と履歴候補SQLは一定、feed本体は取得しない")
+    @DisplayName("空の所属1件から21件へ増えてもrole照会とfeedのSQLは一定")
     void roleQueriesStayConstantAcrossScopes() {
         long oneUser = insertUser();
         long manyUser = insertUser();
@@ -54,8 +55,8 @@ class AnnouncementInboxRoleBatchIT extends AbstractMySqlIntegrationTest {
 
         assertThat(feedQueries(one)).isEqualTo(1);
         assertThat(feedQueries(many)).isEqualTo(1);
-        assertThat(canonicalFeedQueries(one)).isZero();
-        assertThat(canonicalFeedQueries(many)).isZero();
+        assertThat(canonicalFeedQueries(one)).isEqualTo(1);
+        assertThat(canonicalFeedQueries(many)).isEqualTo(1);
         assertThat(roleQueries(one)).isPositive();
         assertThat(roleQueries(many))
                 .as("role SQL budget: 1scope=%s / 21scope=%s (feedを除外)",
@@ -64,7 +65,7 @@ class AnnouncementInboxRoleBatchIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    @DisplayName("空の所属が増えても非空scopeのfeed集合を保ち、feed本体の取得は一回だけ")
+    @DisplayName("空の所属が増えても非空scopeのfeed集合を保ち、feedの取得は判定用1回と中身1回だけ（どちらも可視性の条件つき）")
     void nonemptyFeedQueriesStayConstantAcrossScopes() {
         long oneUser = insertUser();
         long manyUser = insertUser();
@@ -78,8 +79,8 @@ class AnnouncementInboxRoleBatchIT extends AbstractMySqlIntegrationTest {
 
         assertThat(feedQueries(one)).isEqualTo(2);
         assertThat(feedQueries(many)).isEqualTo(2);
-        assertThat(canonicalFeedQueries(one)).isEqualTo(1);
-        assertThat(canonicalFeedQueries(many)).isEqualTo(1);
+        assertThat(canonicalFeedQueries(one)).isEqualTo(2);
+        assertThat(canonicalFeedQueries(many)).isEqualTo(2);
         assertThat(roleQueries(one)).isPositive();
         assertThat(roleQueries(many)).isEqualTo(roleQueries(one));
     }
@@ -96,7 +97,7 @@ class AnnouncementInboxRoleBatchIT extends AbstractMySqlIntegrationTest {
         em.flush();
         em.clear();
         try (var capture = SqlIntentCounter.captureCurrentThread()) {
-            assertThat(adapter.fetch(userId, 500)).singleElement().satisfies(item -> {
+            assertThat(InboxRowFixtures.read(adapter, userId, 500)).singleElement().satisfies(item -> {
                 assertThat(item.title()).isEqualTo("候補保持タイトル");
                 assertThat(item.excerpt()).isEqualTo("候補保持本文");
             });
@@ -150,7 +151,7 @@ class AnnouncementInboxRoleBatchIT extends AbstractMySqlIntegrationTest {
         em.flush();
         em.clear();
         assertThat(roleResolver.resolveViewerRole(user, "TEAM", team)).isEqualTo(before);
-        assertThat(adapter.fetch(user, 500)).singleElement().satisfies(item -> {
+        assertThat(InboxRowFixtures.read(adapter, user, 500)).singleElement().satisfies(item -> {
             assertThat(item.title()).isEqualTo("内輪タイトル");
             assertThat(item.excerpt()).isEqualTo("内輪本文");
         });
@@ -169,7 +170,7 @@ class AnnouncementInboxRoleBatchIT extends AbstractMySqlIntegrationTest {
         em.flush();
         em.clear();
         assertThat(roleResolver.resolveViewerRole(user, "TEAM", team)).isEqualTo(before);
-        assertThat(adapter.fetch(user, 500)).isEmpty();
+        assertThat(InboxRowFixtures.read(adapter, user, 500)).isEmpty();
         assertThat(adapter.isVisibleTo(user, feed.getId())).isFalse();
     }
 
@@ -183,7 +184,7 @@ class AnnouncementInboxRoleBatchIT extends AbstractMySqlIntegrationTest {
         em.clear();
         assertThat(roleResolver.resolveViewerRolesFresh(user, Set.of(new ScopeKey("TEAM", team))))
                 .containsEntry(new ScopeKey("TEAM", team), ViewerRole.PUBLIC);
-        assertThat(adapter.fetch(user, 500)).isEmpty();
+        assertThat(InboxRowFixtures.read(adapter, user, 500)).isEmpty();
     }
 
     @Test
@@ -197,7 +198,7 @@ class AnnouncementInboxRoleBatchIT extends AbstractMySqlIntegrationTest {
         em.persist(feed);
         em.flush();
         em.clear();
-        assertThat(adapter.fetch(outsider, 500)).isEmpty();
+        assertThat(InboxRowFixtures.read(adapter, outsider, 500)).isEmpty();
         assertThat(adapter.isVisibleTo(outsider, feed.getId())).isFalse();
     }
 
@@ -231,13 +232,12 @@ class AnnouncementInboxRoleBatchIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void emptyBatchAndZeroWindowIssueNoSql() {
+    void emptyBatchIssuesNoSql() {
         long user = insertUser();
         em.flush();
         em.clear();
         try (var capture = SqlIntentCounter.captureCurrentThread()) {
             assertThat(roleResolver.resolveViewerRolesFresh(user, Set.of())).isEmpty();
-            assertThat(adapter.fetch(user, 0)).isEmpty();
             assertThat(capture.capturedSqls()).isEmpty();
         }
     }
@@ -246,7 +246,7 @@ class AnnouncementInboxRoleBatchIT extends AbstractMySqlIntegrationTest {
         em.flush();
         em.clear();
         try (var capture = SqlIntentCounter.captureCurrentThread()) {
-            assertThat(adapter.fetch(userId, 500)).isEmpty();
+            assertThat(InboxRowFixtures.read(adapter, userId, 500)).isEmpty();
             return capture.capturedSqls();
         }
     }

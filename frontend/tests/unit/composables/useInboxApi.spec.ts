@@ -34,7 +34,7 @@ describe('useInboxApi', () => {
   describe('INBOX-API-001: buildQuery — priority[] / sourceType[] が append で展開される', () => {
     it('priority 配列が複数の同名パラメータになる', async () => {
       mockFetch.mockResolvedValueOnce({
-        data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false },
+        data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false },
       })
       const api = useInboxApi()
       await api.getInbox({ state: 'INBOX', priority: ['URGENT', 'HIGH'] })
@@ -46,7 +46,7 @@ describe('useInboxApi', () => {
 
     it('sourceType 配列が複数の同名パラメータになる', async () => {
       mockFetch.mockResolvedValueOnce({
-        data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false },
+        data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false },
       })
       const api = useInboxApi()
       await api.getInbox({ sourceType: ['NOTIFICATION', 'MENTION'] })
@@ -60,7 +60,7 @@ describe('useInboxApi', () => {
   describe('INBOX-API-002: undefined / null のパラメータはスキップされる', () => {
     it('priority 未指定のとき URL に priority が含まれない', async () => {
       mockFetch.mockResolvedValueOnce({
-        data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false },
+        data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false },
       })
       const api = useInboxApi()
       await api.getInbox({ state: 'INBOX' })
@@ -71,7 +71,7 @@ describe('useInboxApi', () => {
 
     it('空配列のとき URL に配列キーが含まれない', async () => {
       mockFetch.mockResolvedValueOnce({
-        data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false },
+        data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false },
       })
       const api = useInboxApi()
       // 空配列は undefined と同様にスキップされる（append ループが実行されない）
@@ -89,7 +89,7 @@ describe('useInboxApi', () => {
   describe('INBOX-API-003: getInbox', () => {
     it('GET /api/v1/inbox?{qs} を呼ぶ', async () => {
       mockFetch.mockResolvedValueOnce({
-        data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false },
+        data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false },
       })
       const api = useInboxApi()
       await api.getInbox({ state: 'SNOOZED', page: 0, size: 20 })
@@ -103,7 +103,7 @@ describe('useInboxApi', () => {
 
     it('引数なしでもエラーなく呼べる', async () => {
       mockFetch.mockResolvedValueOnce({
-        data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false },
+        data: { items: [], page: 0, size: 20, totalEstimated: 0, hasMore: false, truncated: false },
       })
       const api = useInboxApi()
       await api.getInbox()
@@ -119,7 +119,7 @@ describe('useInboxApi', () => {
   describe('INBOX-API-004: getSummary', () => {
     it('GET /api/v1/inbox/summary を呼ぶ', async () => {
       mockFetch.mockResolvedValueOnce({
-        data: { byState: {}, byPriority: {}, bySourceType: {} },
+        data: { byState: {}, byPriority: {}, bySourceType: {}, truncated: false },
       })
       const api = useInboxApi()
       await api.getSummary()

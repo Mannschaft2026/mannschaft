@@ -1,9 +1,7 @@
 package com.mannschaft.app.event.service;
 
 import com.mannschaft.app.common.EnumInputParser;
-import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.event.EventErrorCode;
 import com.mannschaft.app.event.EventMapper;
 import com.mannschaft.app.event.EventStatus;
@@ -24,6 +22,7 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -43,7 +42,6 @@ public class EventRegistrationService {
     private final EventWriteTransaction writeTransaction;
     private final EventTicketService ticketService;
     private final EventMapper eventMapper;
-    private final AccessControlService accessControlService;
 
     /**
      * イベントの参加登録一覧をページング取得する。
@@ -252,29 +250,14 @@ public class EventRegistrationService {
         return eventMapper.toRegistrationResponse(saved);
     }
 
-    /**
-     * 参加登録をキャンセルする。
-     *
-     * <p>親子BOLA根治: {@code registrationId} が {@code eventId} に属さない場合は 404 で秘匿する。
-     * 認可: 本人（登録の {@code userId}）または当該スコープの ADMIN/DEPUTY_ADMIN（SYSTEM_ADMIN 含む）
-     * のみキャンセル可能（他人の登録を無関係なメンバーが勝手にキャンセルできないようにする）。
-     * ゲスト登録（{@code userId=null}）は本人特定不能なため ADMIN 以上のみキャンセル可能。</p>
-     *
-     * @param eventId        イベントID（URL パス由来。親子突合に使用）
-     * @param registrationId 参加登録ID
-     * @param actorUserId    操作者ユーザーID（本人 or ADMIN 判定に使用）
-     * @param reason         キャンセル理由
-     * @return 更新された参加登録レスポンス
-     */
-    @Transactional
-    public RegistrationResponse cancelRegistration(Long eventId, Long registrationId, Long actorUserId, String reason) {
-        EventRegistrationEntity entity = findRegistrationOrThrow(eventId, registrationId);
-        if (entity.getStatus() == RegistrationStatus.CANCELLED
-                || entity.getStatus() == RegistrationStatus.REJECTED) {
-            throw new BusinessException(EventErrorCode.INVALID_REGISTRATION_STATUS);
-        }
-        requireOwnerOrAdmin(eventId, entity, actorUserId);
+    Long findCancellableRegistrationOwner(Long eventId, Long registrationId) {
+        return findCancellableRegistration(eventId, registrationId).getUserId();
+    }
 
+    /** 認可済みの参加登録と発行済みチケットを共通ロック付きの業務TXで取り消す。 */
+    @Transactional(propagation = Propagation.MANDATORY)
+    RegistrationResponse cancelRegistration(Long eventId, Long registrationId, String reason) {
+        EventRegistrationEntity entity = findCancellableRegistration(eventId, registrationId);
         entity.cancel(reason);
         EventRegistrationEntity saved = registrationRepository.save(entity);
 
@@ -283,6 +266,15 @@ public class EventRegistrationService {
 
         log.info("参加登録キャンセル: registrationId={}", registrationId);
         return eventMapper.toRegistrationResponse(saved);
+    }
+
+    private EventRegistrationEntity findCancellableRegistration(Long eventId, Long registrationId) {
+        EventRegistrationEntity entity = findRegistrationOrThrow(eventId, registrationId);
+        if (entity.getStatus() == RegistrationStatus.CANCELLED
+                || entity.getStatus() == RegistrationStatus.REJECTED) {
+            throw new BusinessException(EventErrorCode.INVALID_REGISTRATION_STATUS);
+        }
+        return entity;
     }
 
     /**
@@ -316,26 +308,6 @@ public class EventRegistrationService {
     private EventRegistrationEntity findRegistrationOrThrow(Long eventId, Long registrationId) {
         return registrationRepository.findByIdAndEventId(registrationId, eventId)
                 .orElseThrow(() -> new BusinessException(EventErrorCode.REGISTRATION_NOT_FOUND));
-    }
-
-    /**
-     * 操作者が参加登録の本人（{@code userId}）または当該イベントスコープの
-     * ADMIN/DEPUTY_ADMIN（SYSTEM_ADMIN 含む）であることを検証する。
-     * ゲスト登録（{@code userId=null}）は本人特定不能なため ADMIN 以上のみ許可する。
-     */
-    private void requireOwnerOrAdmin(Long eventId, EventRegistrationEntity entity, Long actorUserId) {
-        if (entity.getUserId() != null && entity.getUserId().equals(actorUserId)) {
-            return;
-        }
-        if (actorUserId != null && accessControlService.isSystemAdmin(actorUserId)) {
-            return;
-        }
-        EventEntity event = eventService.findEventOrThrow(eventId);
-        if (actorUserId != null
-                && accessControlService.isAdminOrAbove(actorUserId, event.getScopeId(), event.getScopeType().name())) {
-            return;
-        }
-        throw new BusinessException(CommonErrorCode.COMMON_002);
     }
 
     /**
