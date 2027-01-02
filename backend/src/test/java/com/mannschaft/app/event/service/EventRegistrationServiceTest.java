@@ -32,6 +32,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -68,6 +69,9 @@ class EventRegistrationServiceTest {
 
     @org.mockito.Spy
     private com.mannschaft.app.common.token.SecretTokenVault vault = new com.mannschaft.app.common.token.SecretTokenVault();
+
+    @Mock
+    private EventWriteTransaction writeTransaction;
 
     @InjectMocks
     private EventRegistrationService eventRegistrationService;
@@ -336,6 +340,9 @@ class EventRegistrationServiceTest {
             given(inviteTokenRepository.save(any(EventGuestInviteTokenEntity.class))).willReturn(token);
             given(ticketTypeRepository.save(any(EventTicketTypeEntity.class))).willReturn(ticketType);
             given(eventMapper.toRegistrationResponse(savedEntity)).willReturn(response);
+
+            given(writeTransaction.execute(org.mockito.ArgumentMatchers.isNull(), any()))
+                    .willAnswer(invocation -> invocation.<Supplier<?>>getArgument(1).get());
 
             // When
             RegistrationResponse result = eventRegistrationService.createGuestRegistration(EVENT_ID, request);

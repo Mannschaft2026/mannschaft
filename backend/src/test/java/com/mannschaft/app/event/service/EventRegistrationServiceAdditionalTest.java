@@ -59,6 +59,9 @@ class EventRegistrationServiceAdditionalTest {
     @org.mockito.Spy
     private com.mannschaft.app.common.token.SecretTokenVault vault = new com.mannschaft.app.common.token.SecretTokenVault();
 
+    @Mock
+    private EventWriteTransaction writeTransaction;
+
     @InjectMocks
     private EventRegistrationService eventRegistrationService;
 

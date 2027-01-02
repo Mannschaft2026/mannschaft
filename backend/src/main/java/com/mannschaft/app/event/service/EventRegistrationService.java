@@ -31,7 +31,6 @@ import org.springframework.transaction.annotation.Transactional;
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class EventRegistrationService {
 
     private final EventRegistrationRepository registrationRepository;
@@ -39,6 +38,7 @@ public class EventRegistrationService {
     private final EventGuestInviteTokenRepository inviteTokenRepository;
     private final SecretTokenVault vault;
     private final EventService eventService;
+    private final EventWriteTransaction writeTransaction;
     private final EventTicketService ticketService;
     private final EventMapper eventMapper;
 
@@ -50,6 +50,7 @@ public class EventRegistrationService {
      * @param pageable ページング情報
      * @return 参加登録レスポンスのページ
      */
+    @Transactional(readOnly = true)
     public Page<RegistrationResponse> listRegistrations(Long eventId, String status, Pageable pageable) {
         Page<EventRegistrationEntity> page;
         if (status != null) {
@@ -72,6 +73,7 @@ public class EventRegistrationService {
      * @param registrationId 参加登録ID
      * @return 参加登録レスポンス
      */
+    @Transactional(readOnly = true)
     public RegistrationResponse getRegistration(Long eventId, Long registrationId) {
         EventRegistrationEntity entity = findRegistrationOrThrow(eventId, registrationId);
         return eventMapper.toRegistrationResponse(entity);
@@ -133,20 +135,20 @@ public class EventRegistrationService {
      * @param request ゲスト登録リクエスト
      * @return 作成された参加登録レスポンス
      */
-    @Transactional
     public RegistrationResponse createGuestRegistration(Long eventId, GuestRegistrationRequest request) {
         EventEntity event = eventService.findEventOrThrow(eventId);
+        var scope = writeTransaction.capture(event.getScopeType(), event.getScopeId());
         validateRegistrationOpen(event);
+        String tokenHash = vault.hash(request.getInviteToken());
+        requireUsableInvite(eventId, tokenHash);
+        writeTransaction.requireLiveParent(scope);
+        return writeTransaction.execute(scope, () -> saveGuestRegistration(eventId, request, tokenHash));
+    }
 
-        EventGuestInviteTokenEntity token = inviteTokenRepository.findByTokenHash(vault.hash(request.getInviteToken()))
-                .orElseThrow(() -> new BusinessException(EventErrorCode.INVALID_INVITE_TOKEN));
-
-        if (!token.isUsable()) {
-            throw new BusinessException(EventErrorCode.INVALID_INVITE_TOKEN);
-        }
-        if (!token.getEventId().equals(eventId)) {
-            throw new BusinessException(EventErrorCode.INVALID_INVITE_TOKEN);
-        }
+    private RegistrationResponse saveGuestRegistration(Long eventId, GuestRegistrationRequest request, String tokenHash) {
+        EventEntity event = eventService.findEventOrThrow(eventId);
+        validateRegistrationOpen(event);
+        EventGuestInviteTokenEntity token = requireUsableInvite(eventId, tokenHash);
 
         EventTicketTypeEntity ticketType = findTicketTypeOrThrow(request.getTicketTypeId());
         int quantity = request.getQuantity() != null ? request.getQuantity() : 1;
@@ -178,6 +180,16 @@ public class EventRegistrationService {
         log.info("ゲスト参加登録作成: eventId={}, guestEmail={}, registrationId={}",
                 eventId, request.getGuestEmail(), saved.getId());
         return eventMapper.toRegistrationResponse(saved);
+    }
+
+    private EventGuestInviteTokenEntity requireUsableInvite(Long eventId, String tokenHash) {
+        EventGuestInviteTokenEntity token = inviteTokenRepository.findByTokenHash(tokenHash)
+                .orElseThrow(() -> new BusinessException(EventErrorCode.INVALID_INVITE_TOKEN));
+
+        if (!token.isUsable() || !token.getEventId().equals(eventId)) {
+            throw new BusinessException(EventErrorCode.INVALID_INVITE_TOKEN);
+        }
+        return token;
     }
 
     /**
