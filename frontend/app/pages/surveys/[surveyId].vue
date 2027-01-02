@@ -4,10 +4,6 @@ import type { BulletinThreadResponse } from '~/types/bulletin'
 import type { QuestionDraft } from '~/components/survey/SurveyQuestionEditor.vue'
 import SurveyRespondentsList from '~/components/survey/SurveyRespondentsList.vue'
 import {
-  isResultWithheldForAnonymityPrivacy,
-  MIN_RESPONSES_FOR_ANONYMOUS_REALTIME_RESULTS,
-} from '~/utils/surveyResultPrivacy'
-import {
   resolveSurveyDisplayMode,
   shouldShowRespondCta,
   type SurveyDisplayMode,
@@ -309,22 +305,10 @@ const canViewResults = computed(() => {
 })
 
 /**
- * 匿名＋リアルタイム公開かつ少数回答のとき、集計結果を伏せるか。
- *
- * 設計書 docs/features/F05.4_survey_vote.md §6 セキュリティ考慮事項の
- * 「匿名 + リアルタイム結果のプライバシー制限」に準拠（判定と閾値は
- * utils/surveyResultPrivacy.ts に集約。閾値は将来調整可能）。
- *
- * 権限（canViewResults）とは別軸のガードである。権限があっても、少数回答の匿名アンケートでは
- * 「自分が回答した直後の集計の動き」から他人の回答が推測できてしまうため伏せる。
+ * 匿名を守るため結果を伏せる理由（CMP-261231-0026）。判定は BE だけが行い、作成者・管理者にも適用される。
+ * 権限（canViewResults / resultsForbidden）とは別の理由なので、「権限がない」とは示さない。
  */
-const resultsWithheldForPrivacy = computed(() =>
-  isResultWithheldForAnonymityPrivacy({
-    isAnonymous: survey.value?.policy?.isAnonymous ?? false,
-    resultsVisibility: survey.value?.policy?.resultsVisibility,
-    responseCount: survey.value?.stats?.responseCount ?? 0,
-  }),
-)
+const resultsWithheldReason = computed(() => survey.value?.resultsWithheldReason ?? null)
 
 /**
  * 自分が回答済みか。
@@ -387,6 +371,7 @@ const showRespondCta = computed(() =>
     status: survey.value?.status,
     hasResponded: hasResponded.value,
     allowMultipleSubmissions: survey.value?.policy?.allowMultipleSubmissions ?? false,
+    resultsWithheldReason: resultsWithheldReason.value,
   }),
 )
 
@@ -397,7 +382,7 @@ const displayMode = computed<SurveyDisplayMode>(() => {
   return resolveSurveyDisplayMode({
     status: s.status,
     canViewResults: canViewResults.value,
-    resultsWithheldForPrivacy: resultsWithheldForPrivacy.value,
+    resultsWithheldReason: resultsWithheldReason.value,
     hasResponded: hasResponded.value,
     allowMultipleSubmissions: s.policy?.allowMultipleSubmissions ?? false,
     responseRequested: responseRequested.value,
@@ -728,6 +713,14 @@ onMounted(async () => {
           :allow-multiple="survey.policy?.allowMultipleSubmissions ?? false"
           @submitted="onSubmitted"
         />
+        <!-- 回答を妨げないよう、結果を伏せる理由はフォームの下に添える -->
+        <p
+          v-if="resultsWithheldReason"
+          class="mt-4 text-center text-sm text-surface-500 dark:text-surface-300"
+          data-testid="survey-results-withheld-notice"
+        >
+          <i class="pi pi-shield mr-1" />{{ t(`surveys.results.withheldForPrivacy.${resultsWithheldReason}`) }}
+        </p>
       </div>
 
       <!-- 結果パネル -->
@@ -762,8 +755,8 @@ onMounted(async () => {
         <SurveyResultsPanel :survey-id="survey.id" @refresh="fetchDetail(true)" />
       </div>
 
-      <!-- 匿名＋リアルタイム＋少数回答のプライバシーガード（設計書 §6）。
-           権限はあるが集計を伏せる状態。黙って空にせず理由を明示する。 -->
+      <!-- 匿名を守るため結果を伏せている状態。黙って空にせず理由を明示する。
+           「あと何人」など、伏せる条件がいずれ外れるような案内はしない。 -->
       <div
         v-else-if="displayMode === 'results-withheld-privacy'"
         class="flex flex-col items-center gap-2 rounded-lg border border-surface-300 bg-surface-50 p-8 text-center dark:border-surface-600 dark:bg-surface-800/60"
@@ -771,15 +764,7 @@ onMounted(async () => {
       >
         <i class="pi pi-shield text-3xl text-surface-400" />
         <p class="text-sm font-medium text-surface-700 dark:text-surface-100">
-          {{ t('surveys.results.withheldForPrivacy.title') }}
-        </p>
-        <p class="text-sm text-surface-500 dark:text-surface-300">
-          {{
-            t('surveys.results.withheldForPrivacy.description', {
-              threshold: MIN_RESPONSES_FOR_ANONYMOUS_REALTIME_RESULTS,
-              count: survey.stats?.responseCount ?? 0,
-            })
-          }}
+          {{ t(`surveys.results.withheldForPrivacy.${resultsWithheldReason}`) }}
         </p>
         <!-- 集計は伏せていても回答（および複数回答可なら修正）はできる -->
         <Button

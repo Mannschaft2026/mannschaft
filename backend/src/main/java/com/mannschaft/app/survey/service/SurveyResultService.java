@@ -9,6 +9,7 @@ import com.mannschaft.app.common.storage.MediaUrlResolver;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.survey.DistributionMode;
 import com.mannschaft.app.survey.QuestionType;
+import com.mannschaft.app.survey.ResultsWithheldReason;
 import com.mannschaft.app.survey.SurveyErrorCode;
 import com.mannschaft.app.survey.SurveyStatus;
 import com.mannschaft.app.survey.UnrespondedVisibility;
@@ -34,6 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.format.DateTimeFormatter;
 
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
@@ -50,9 +52,6 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Transactional(readOnly = true)
 public class SurveyResultService {
-
-    /** CSV エクスポート時の匿名性保証のための最小回答者数（5名未満は集計マスク）。 */
-    private static final int MIN_RESPONDENTS_FOR_DETAIL_EXPORT = 5;
 
     /** CMP-041: ADMIN+ 委任判定に用いる permission 名。 */
     private static final String PERMISSION_MANAGE_SURVEYS = "MANAGE_SURVEYS";
@@ -85,6 +84,7 @@ public class SurveyResultService {
         requireNotHiddenDraft(survey, userId);
 
         validateResultAccess(survey, userId);
+        resultAccessGuard.requireResultsDisclosed(survey);
 
         return buildResultResponse(survey);
     }
@@ -132,6 +132,7 @@ public class SurveyResultService {
      *   <li>{@code unresponded_visibility = ALL_MEMBERS} かつ MEMBER（本人が survey_targets に含まれる）
      *       → 未回答者のみ（user_id, display_name, avatar_url のみ。responded_at は null）</li>
      *   <li>それ以外 → {@link SurveyErrorCode#RESPONDENTS_ACCESS_DENIED}</li>
+     *   <li>匿名アンケート → 回答の有無は返すが {@code respondedAt} は常に null（CMP-261231-0026）</li>
      *   <li>サポート閲覧（F10.9）中の匿名アンケート → 立場によらず 403（SUPPORT_ACCESS_004。CMP-261228-0549）</li>
      * </ul>
      *
@@ -176,6 +177,7 @@ public class SurveyResultService {
 
         Set<Long> respondedUserIds = new HashSet<>();
         Map<Long, SurveyResponseEntity> firstResponseByUser = new HashMap<>();
+        boolean isAnonymous = Boolean.TRUE.equals(survey.getIsAnonymous());
         for (SurveyResponseEntity r : allResponses) {
             respondedUserIds.add(r.getUserId());
             firstResponseByUser.putIfAbsent(r.getUserId(), r);
@@ -202,7 +204,8 @@ public class SurveyResultService {
                 }
                 result.add(new RespondentResponse(u.id(), u.lastName() + " " + u.firstName(), mediaUrlResolver.resolve(u.avatarUrl()), false, null));
             } else {
-                java.time.LocalDateTime respondedAt = hasResponded
+                // 匿名では回答時刻も回答の手がかりになるため返さない（CMP-261231-0026）
+                java.time.LocalDateTime respondedAt = hasResponded && !isAnonymous
                         ? firstResponseByUser.get(uid).getCreatedAt()
                         : null;
                 result.add(new RespondentResponse(u.id(), u.lastName() + " " + u.firstName(), mediaUrlResolver.resolve(u.avatarUrl()),
@@ -216,8 +219,8 @@ public class SurveyResultService {
      * 集計結果と全回答の生データを CSV として返す（F05.4 §4.5 results/export）。
      *
      * <p>認可: ADMIN+ / 作成者 / {@code survey_result_viewers} 登録者。
-     * 匿名アンケート（{@code is_anonymous=true}）の場合は「回答者」列を「匿名」と表示する。
-     * 5名未満の場合は匿名性保証のため詳細データをマスクし、集計サマリのみ返す。</p>
+     * 匿名アンケート（{@code is_anonymous=true}）の場合は「回答者」列を「匿名」と表示し、「回答日時」列を出さず、
+     * 行を内容の順に並べる。5名未満の場合と匿名アンケートの締切前は、匿名性保証のため集計サマリのみ返す。</p>
      *
      * <p>BOM 付き UTF-8 で出力し、Excel での文字化けを防ぐ。</p>
      *
@@ -251,23 +254,27 @@ public class SurveyResultService {
                 questionRepository.findBySurveyIdOrderByDisplayOrderAsc(surveyId);
         long uniqueRespondents = responseRepository.countDistinctUsersBySurveyId(surveyId);
         boolean isAnonymous = Boolean.TRUE.equals(survey.getIsAnonymous());
-        boolean maskDetails = uniqueRespondents < MIN_RESPONDENTS_FOR_DETAIL_EXPORT;
+        boolean beforeClose = resultAccessGuard.resultsWithheldReason(survey) == ResultsWithheldReason.BEFORE_CLOSE;
+        boolean maskDetails = beforeClose
+                || uniqueRespondents < SurveyResultAccessGuard.MIN_RESPONDENTS_FOR_DETAIL_EXPORT;
 
         StringBuilder sb = new StringBuilder();
         // BOM 付き UTF-8 のため、先頭に "﻿" を付ける（後で getBytes(UTF_8)）
         sb.append('﻿');
 
         if (maskDetails) {
-            // 5名未満: 集計サマリのみ
+            // 5名未満・匿名の締切前: 集計サマリのみ
             sb.append("項目,値\n");
             sb.append("アンケート名,").append(escape(survey.getTitle())).append('\n');
             sb.append("回答者数,").append(uniqueRespondents).append('\n');
-            sb.append("注記,匿名性保証のため5名未満の場合は集計詳細を表示していません\n");
+            sb.append(beforeClose
+                    ? "注記,匿名性保証のため締切後まで集計詳細を表示していません\n"
+                    : "注記,匿名性保証のため5名未満の場合は集計詳細を表示していません\n");
             return sb.toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
         }
 
-        // ヘッダー行: 回答日時, 回答者, Q1_..., Q2_..., ...
-        sb.append("回答日時,回答者");
+        // ヘッダー行: 回答日時（記名のみ）, 回答者, Q1_..., Q2_..., ...
+        sb.append(isAnonymous ? "回答者" : "回答日時,回答者");
         for (SurveyQuestionEntity q : questions) {
             sb.append(',').append(escape("Q" + q.getDisplayOrder() + "_" + q.getQuestionText()));
         }
@@ -307,34 +314,41 @@ public class SurveyResultService {
 
         DateTimeFormatter fmt = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
+        List<String> rows = new ArrayList<>();
         for (Map.Entry<Long, List<SurveyResponseEntity>> entry : byUser.entrySet()) {
             Long uid = entry.getKey();
             List<SurveyResponseEntity> userResponses = entry.getValue();
-            java.time.LocalDateTime respondedAt = userResponses.get(0).getCreatedAt();
-            sb.append(respondedAt != null ? respondedAt.format(fmt) : "").append(',');
+            StringBuilder row = new StringBuilder();
 
-            // 回答者カラム
+            // 回答日時（記名のみ）・回答者カラム
             if (isAnonymous) {
-                sb.append("匿名");
+                row.append("匿名");
             } else {
+                java.time.LocalDateTime respondedAt = userResponses.get(0).getCreatedAt();
+                row.append(respondedAt != null ? respondedAt.format(fmt) : "").append(',');
                 Respondent u = usersById.get(uid);
                 String name = u != null
                         ? ((u.lastName() != null ? u.lastName() : "") + " "
                            + (u.firstName() != null ? u.firstName() : "")).trim()
                         : "";
-                sb.append(escape(name));
+                row.append(escape(name));
             }
 
             // 設問ごとの回答
             Map<Long, List<SurveyResponseEntity>> byQuestion = userResponses.stream()
                     .collect(Collectors.groupingBy(SurveyResponseEntity::getQuestionId));
             for (SurveyQuestionEntity q : questions) {
-                sb.append(',');
+                row.append(',');
                 List<SurveyResponseEntity> qResponses = byQuestion.getOrDefault(q.getId(), List.of());
-                sb.append(escape(formatAnswerForCsv(q, qResponses, optionsById)));
+                row.append(escape(formatAnswerForCsv(q, qResponses, optionsById, isAnonymous)));
             }
-            sb.append('\n');
+            rows.add(row.append('\n').toString());
         }
+        if (isAnonymous) {
+            // 回答順・userId 順を読み取れないよう、内容そのもので並べる
+            rows.sort(null);
+        }
+        rows.forEach(sb::append);
 
         log.info("アンケート結果 CSV エクスポート: surveyId={}, rows={}, by={}",
                 surveyId, byUser.size(), currentUserId);
@@ -343,24 +357,30 @@ public class SurveyResultService {
 
     /**
      * 設問単位の回答を CSV セル用文字列にフォーマットする。
+     * 匿名では、選んだ順を読み取れないよう選択肢を表示順に並べる。
      */
     private String formatAnswerForCsv(SurveyQuestionEntity question, List<SurveyResponseEntity> responses,
-                                      Map<Long, SurveyOptionEntity> optionsById) {
+                                      Map<Long, SurveyOptionEntity> optionsById, boolean isAnonymous) {
         if (responses.isEmpty()) {
             return "";
         }
         if (question.getQuestionType() == QuestionType.SINGLE_CHOICE
                 || question.getQuestionType() == QuestionType.MULTIPLE_CHOICE) {
-            List<String> labels = new ArrayList<>();
+            List<SurveyOptionEntity> selected = new ArrayList<>();
             for (SurveyResponseEntity r : responses) {
                 if (r.getOptionId() != null) {
                     SurveyOptionEntity option = optionsById.get(r.getOptionId());
                     if (option != null) {
-                        labels.add(option.getOptionText());
+                        selected.add(option);
                     }
                 }
             }
-            return String.join(",", labels);
+            if (isAnonymous) {
+                // 表示順が同じ選択肢どうしは選択肢 ID（回答とは無関係）で決める
+                selected.sort(Comparator.comparing(SurveyOptionEntity::getDisplayOrder)
+                        .thenComparing(SurveyOptionEntity::getId));
+            }
+            return selected.stream().map(SurveyOptionEntity::getOptionText).collect(Collectors.joining(","));
         }
         // FREE_TEXT / SCALE は最初の textResponse を使用
         return responses.get(0).getTextResponse() != null ? responses.get(0).getTextResponse() : "";
@@ -390,7 +410,7 @@ public class SurveyResultService {
 
         List<QuestionResultResponse> questionResults = new ArrayList<>();
         for (SurveyQuestionEntity question : questions) {
-            questionResults.add(buildQuestionResult(survey.getId(), question, totalRespondents));
+            questionResults.add(buildQuestionResult(survey, question, totalRespondents));
         }
 
         return new SurveyResultResponse(
@@ -405,8 +425,9 @@ public class SurveyResultService {
     /**
      * 設問ごとの結果を構築する。
      */
-    private QuestionResultResponse buildQuestionResult(Long surveyId, SurveyQuestionEntity question,
+    private QuestionResultResponse buildQuestionResult(SurveyEntity survey, SurveyQuestionEntity question,
                                                         long totalRespondents) {
+        Long surveyId = survey.getId();
         List<OptionResultResponse> optionResults = new ArrayList<>();
         List<String> textResponses = new ArrayList<>();
 
@@ -433,6 +454,10 @@ public class SurveyResultService {
                 if (resp.getTextResponse() != null) {
                     textResponses.add(resp.getTextResponse());
                 }
+            }
+            if (Boolean.TRUE.equals(survey.getIsAnonymous())) {
+                // 回答順を読み取れないよう、内容そのもので並べる（CMP-261231-0026）
+                textResponses.sort(null);
             }
         }
 
@@ -466,7 +491,7 @@ public class SurveyResultService {
      * （{@link OrganizationMembershipService#resolveMemberTeams(Long, boolean)} の重複計上前提）。
      * したがって byTeam 各チームの回答者数の合計は total の実回答者数以上になりうる。</p>
      *
-     * <p><b>御裁可B（5名未満マスク）</b>: 非匿名でも回答者 {@value #MIN_RESPONDENTS_FOR_DETAIL_EXPORT}
+     * <p><b>御裁可B（5名未満マスク）</b>: 非匿名でも回答者 {@value SurveyResultAccessGuard#MIN_RESPONDENTS_FOR_DETAIL_EXPORT}
      * 名未満のチームは {@code masked = true} とし、設問ごとの内訳（optionResults）を出さない。</p>
      *
      * <p><b>チーム別回答率の分母</b>: 当該チームの実回答者数（チーム内 DISTINCT user_id）。
@@ -496,6 +521,8 @@ public class SurveyResultService {
         // MANAGE_SURVEYS 保有 DEPUTY_ADMIN へ委任（CMP-041）。COMMON_002 は従来どおり維持。
         accessControlService.checkAdminOrHasPermissionInScope(
                 userId, survey.getScopeId(), survey.getScopeType(), PERMISSION_MANAGE_SURVEYS);
+        // 匿名は total も選択肢ごとの集計を含むため、結果取得と同じ条件で断る（CMP-261231-0026）
+        resultAccessGuard.requireResultsDisclosed(survey);
 
         List<SurveyQuestionEntity> questions =
                 questionRepository.findBySurveyIdOrderByDisplayOrderAsc(survey.getId());
@@ -564,7 +591,7 @@ public class SurveyResultService {
             Long teamKey = e.getKey();
             int teamRespondentCount = respondentsByTeam.getOrDefault(teamKey, Set.of()).size();
             // 御裁可B: 5名未満のチームは内訳をマスク（設問内訳を出さない）。
-            boolean masked = teamRespondentCount < MIN_RESPONDENTS_FOR_DETAIL_EXPORT;
+            boolean masked = teamRespondentCount < SurveyResultAccessGuard.MIN_RESPONDENTS_FOR_DETAIL_EXPORT;
             List<SurveyTeamBreakdownResponse.TeamQuestionResult> teamQuestionResults = masked
                     ? List.of()
                     : aggregateQuestionResults(questions, optionsByQuestion, e.getValue(), teamRespondentCount);
