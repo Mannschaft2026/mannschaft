@@ -11,6 +11,7 @@ import com.mannschaft.app.event.dto.RollCallSessionResponse;
 import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.service.EventRollCallService;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
+import com.mannschaft.app.event.service.EventWriteFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -45,6 +46,7 @@ import java.util.List;
 public class EventRollCallController {
 
     private final EventRollCallService rollCallService;
+    private final EventWriteFacade eventWrites;
     private final EventScopeAccessGuard eventScopeAccessGuard;
     /** 管理者向けの閲覧に親チーム上限を AND する共通の門（CMP-261124-0159 PR-W9）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
@@ -95,9 +97,7 @@ public class EventRollCallController {
             @PathVariable Long eventId,
             @Valid @RequestBody RollCallSessionRequest request) {
         Long operatorUserId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireScopeAdmin(operatorUserId, EventScopeType.TEAM, teamId, eventId);
-        RollCallSessionResponse response =
-                rollCallService.submitRollCall(eventId, teamId, operatorUserId, request);
+        RollCallSessionResponse response = eventWrites.submitRollCall(teamId, eventId, operatorUserId, request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -141,8 +141,7 @@ public class EventRollCallController {
             @PathVariable Long userId,
             @Valid @RequestBody RollCallEntryRequest entry) {
         Long operatorUserId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireScopeAdmin(operatorUserId, EventScopeType.TEAM, teamId, eventId);
-        rollCallService.patchRollCallEntry(eventId, userId, entry, operatorUserId);
+        eventWrites.patchRollCall(teamId, eventId, userId, operatorUserId, entry);
         return ResponseEntity.noContent().build();
     }
 
