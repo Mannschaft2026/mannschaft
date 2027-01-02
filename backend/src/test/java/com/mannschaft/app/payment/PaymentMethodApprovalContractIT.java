@@ -118,9 +118,6 @@ class PaymentMethodApprovalContractIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("本人確認なしではSetupIntentを発行しない")
     void rejectsUnapprovedSetup() throws Exception {
-        when(stripe.createSetupIntent(CUSTOMER)).thenReturn(new StripePaymentProvider.SetupIntentInfo(
-                "seti_membership_fixture", "setup_fixture_secret", "requires_payment_method"));
-
         mvc.perform(post("/api/v1/me/payment-methods/setup-intent").header("Authorization", authorization))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));

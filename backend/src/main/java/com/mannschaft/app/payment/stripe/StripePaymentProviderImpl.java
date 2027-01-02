@@ -685,25 +685,6 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     }
 
     @Override
-    public String createRefund(String stripePaymentIntentId, Long memberPaymentId, Long refundedBy) {
-        try {
-            RefundCreateParams params = RefundCreateParams.builder()
-                    .setPaymentIntent(stripePaymentIntentId)
-                    .putMetadata("memberPaymentId", memberPaymentId.toString())
-                    .putMetadata("refundedBy", refundedBy.toString())
-                    .build();
-            Refund refund = Refund.create(params);
-            log.info("Stripe Refund 作成: refundId={}, paymentIntentId={}, memberPaymentId={}",
-                    refund.getId(), stripePaymentIntentId, memberPaymentId);
-            return refund.getId();
-        } catch (StripeException e) {
-            log.error("Stripe Refund 作成失敗: paymentIntentId={}, memberPaymentId={}",
-                    stripePaymentIntentId, memberPaymentId, e);
-            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
-        }
-    }
-
-    @Override
     public RefundableCharge retrieveRefundableCharge(String stripePaymentIntentId) {
         if (stripePaymentIntentId == null || stripePaymentIntentId.isBlank()) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
@@ -1569,24 +1550,6 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
     // ========================================
 
     @Override
-    public SetupIntentInfo createSetupIntent(String customerId) {
-        try {
-            // usage=off_session: 将来の自動課金（次サイクル以降）に再利用する PM として登録する（02 §4.1）。
-            SetupIntentCreateParams params = SetupIntentCreateParams.builder()
-                    .setCustomer(customerId)
-                    .setUsage(SetupIntentCreateParams.Usage.OFF_SESSION)
-                    .build();
-            SetupIntent intent = SetupIntent.create(params);
-            log.info("Stripe SetupIntent 作成: id={}, customer={}, status={}",
-                    intent.getId(), customerId, intent.getStatus());
-            return new SetupIntentInfo(intent.getId(), intent.getClientSecret(), intent.getStatus());
-        } catch (StripeException e) {
-            log.error("Stripe SetupIntent 作成失敗: customer={}", customerId, e);
-            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
-        }
-    }
-
-    @Override
     public String createApprovedMembershipCustomer(String email, Long userId, String idempotencyKey) {
         try {
             CustomerCreateParams params = CustomerCreateParams.builder()
@@ -1634,27 +1597,6 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
                     RequestOptions.builder().setIdempotencyKey(idempotencyKey).build());
         } catch (StripeException e) {
             throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR, e);
-        }
-    }
-
-    @Override
-    public void attachPaymentMethodAndSetDefault(String customerId, String paymentMethodId) {
-        try {
-            // (1) confirm 済み PM を Customer に attach（既に attach 済みでも冪等・Stripe が no-op 化）。
-            PaymentMethod paymentMethod = PaymentMethod.retrieve(paymentMethodId);
-            paymentMethod.attach(PaymentMethodAttachParams.builder().setCustomer(customerId).build());
-
-            // (2) Customer の invoice_settings.default_payment_method に設定（次サイクル invoice の off_session 既定）。
-            Customer customer = Customer.retrieve(customerId);
-            customer.update(CustomerUpdateParams.builder()
-                    .setInvoiceSettings(CustomerUpdateParams.InvoiceSettings.builder()
-                            .setDefaultPaymentMethod(paymentMethodId)
-                            .build())
-                    .build());
-            log.info("Stripe PaymentMethod attach＋default 設定: customer={}, pm={}", customerId, paymentMethodId);
-        } catch (StripeException e) {
-            log.error("Stripe PaymentMethod attach/default 設定失敗: customer={}, pm={}", customerId, paymentMethodId, e);
-            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
         }
     }
 
@@ -2110,68 +2052,6 @@ public class StripePaymentProviderImpl implements StripePaymentProvider {
             // retrieve 失敗は症状を隠さず上申（呼び出し側が Stripe 再送に委ねる）。
             log.error("Stripe Webhook data.object のフォールバック retrieve 失敗: object={}, id={}", objectType, id, e);
             throw new BusinessException(ConnectPaymentErrorCode.STRIPE_API_ERROR, e);
-        }
-    }
-
-    // ========================================
-    // 柱③-B PR-2 請求支払者の引継（設計書 billing_payer_handover_design.md §2.3・§3.2・§3.4）
-    // ========================================
-
-    @Override
-    public CheckoutSessionInfo createBillingHandoverSubscriptionCheckoutSession(
-            String stripeCustomerId, long priceJpy, String productName,
-            String billingContractId, String handoverRequestId, String oldContractId,
-            long trialEndEpochSec, String successUrl, String cancelUrl, String idempotencyKey) {
-        try {
-            // 引継用サブスク: trial_end＝旧契約の current_period_end に揃えることで、旧期末までは
-            // 一切請求が発生しない（新旧併存期間の二重課金がゼロ・設計書 §2.3・AC-4/AC-5）。
-            // proration_behavior=none で trial 終了時の日割りを発生させない。
-            // Connect 項目（transfer_data/on_behalf_of/application_fee）は自社受取のため一切含めない（D-2）。
-            SessionCreateParams params = SessionCreateParams.builder()
-                    .setMode(SessionCreateParams.Mode.SUBSCRIPTION)
-                    .setCustomer(stripeCustomerId)
-                    .setSuccessUrl(successUrl)
-                    .setCancelUrl(cancelUrl)
-                    .addLineItem(SessionCreateParams.LineItem.builder()
-                            .setQuantity(1L)
-                            .setPriceData(SessionCreateParams.LineItem.PriceData.builder()
-                                    .setCurrency("jpy")
-                                    .setUnitAmount(priceJpy)
-                                    .setRecurring(SessionCreateParams.LineItem.PriceData.Recurring.builder()
-                                            .setInterval(SessionCreateParams.LineItem.PriceData.Recurring.Interval.MONTH)
-                                            .build())
-                                    .setProductData(SessionCreateParams.LineItem.PriceData.ProductData.builder()
-                                            .setName(productName)
-                                            .build())
-                                    .build())
-                            .build())
-                    .setSubscriptionData(SessionCreateParams.SubscriptionData.builder()
-                            .setTrialEnd(trialEndEpochSec)
-                            .setProrationBehavior(SessionCreateParams.SubscriptionData.ProrationBehavior.NONE)
-                            // 回復経路（§3.2・AC-7/AC-25/AC-33）の突合キー。DB へ psp_new_subscription_ref を
-                            // 書き戻す前に落ちても、List 全ページ走査＋本 metadata で実物を回収できる。
-                            .putMetadata("handoverRequestId", handoverRequestId)
-                            .putMetadata("oldContractId", oldContractId)
-                            .build())
-                    .putMetadata("billingContractId", billingContractId)
-                    .putMetadata("handoverRequestId", handoverRequestId)
-                    .build();
-            RequestOptions options = RequestOptions.builder()
-                    .setIdempotencyKey(idempotencyKey)
-                    .build();
-            Session session = Session.create(params, options);
-
-            LocalDateTime expiresAt = LocalDateTime.ofInstant(
-                    Instant.ofEpochSecond(session.getExpiresAt()),
-                    UserZoneLocalDateTimeParser.SERVER_ZONE);
-
-            log.info("引継サブスク Checkout Session 作成: sessionId={}, billingContractId={}, handoverRequestId={}, trialEnd={}",
-                    session.getId(), billingContractId, handoverRequestId, trialEndEpochSec);
-            return new CheckoutSessionInfo(session.getId(), session.getUrl(), expiresAt);
-        } catch (StripeException e) {
-            log.error("引継サブスク Checkout Session 作成失敗: customerId={}, billingContractId={}, handoverRequestId={}",
-                    stripeCustomerId, billingContractId, handoverRequestId, e);
-            throw new BusinessException(PaymentErrorCode.STRIPE_API_ERROR);
         }
     }
 

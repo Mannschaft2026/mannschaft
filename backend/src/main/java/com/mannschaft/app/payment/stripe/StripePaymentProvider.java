@@ -120,16 +120,6 @@ public interface StripePaymentProvider {
                                                                 String successUrl, String cancelUrl,
                                                                 String idempotencyKey);
 
-    /**
-     * Stripe Refund（全額返金）を実行する。
-     *
-     * @param stripePaymentIntentId Stripe Payment Intent ID
-     * @param memberPaymentId       支払い記録 ID（metadata 用）
-     * @param refundedBy            返金操作者のユーザー ID（metadata 用）
-     * @return Stripe Refund ID（re_xxxxxxxxxx）
-     */
-    String createRefund(String stripePaymentIntentId, Long memberPaymentId, Long refundedBy);
-
     /** 確定済み Charge の返金可能残額を最小通貨単位で取得する。 */
     RefundableCharge retrieveRefundableCharge(String stripePaymentIntentId);
 
@@ -382,8 +372,7 @@ public interface StripePaymentProvider {
      *
      * <p>金を動かすのは Stripe であり、Mannschaft 側は自前の逆仕訳を作らない（{@code refunds}/{@code ledger_entries}
      * は記録・監査のみ・設計書 02 §6.1）。{@code idempotencyKey="refund-{escrowId}-{seq}"} で部分返金の連番ごとに
-     * 二重返金を Stripe 側でも拒否する（設計書 02 §9・既存全額 {@link #createRefund(String, Long, Long)} とは
-     * 別メソッドで非破壊に追加）。</p>
+     * 二重返金を Stripe 側でも拒否する（設計書 02 §9）。</p>
      *
      * <p><b>支払者負担モデル（マスター確定・2026-06-03 改訂）:</b> 全額返金で支払者へ戻す額は
      * <b>受取側が実際に受け取った正味＝transferAmount（{@code amount − application_fee}）</b>であり、
@@ -511,18 +500,6 @@ public interface StripePaymentProvider {
     // F08.9 P5 継続課金（SetupIntent 基盤＋Subscription・設計書 02 §4.1。既存メソッドは破壊しない追加）
     // ========================================
 
-    /**
-     * off_session 再利用用の SetupIntent を作成する（設計書 F08.9 02 §4.1）。
-     *
-     * <p>継続課金（案b）は次サイクル以降を off_session（カード保持者不在）で課金するため、加入前に
-     * SetupIntent でカードを保存する。{@code usage=off_session} で「将来の自動課金に使う PM」として登録する。
-     * 返り値 {@code clientSecret} を払い手本人へ返し、FE が Stripe.js で confirm（カード直送・PCI SAQ-A・03 §1）する。</p>
-     *
-     * @param customerId 払い手の Stripe Customer ID（{@code cus_xxx}）
-     * @return SetupIntent 情報（id / clientSecret / status）
-     */
-    SetupIntentInfo createSetupIntent(String customerId);
-
     String createApprovedMembershipCustomer(String email, Long userId, String idempotencyKey);
 
     SetupIntentInfo createApprovedMembershipSetupIntent(String customerId, String idempotencyKey);
@@ -532,19 +509,6 @@ public interface StripePaymentProvider {
     void setApprovedMembershipDefault(String customerId, String paymentMethodId, String idempotencyKey);
 
     record CompletedSetupIntent(String customerId, String paymentMethodId, String status) {}
-
-    /**
-     * confirm 済みの PaymentMethod を Customer に attach し、既定（invoice の default_payment_method）に設定する
-     * （設計書 F08.9 02 §4.1）。
-     *
-     * <p>FE で SetupIntent を confirm して得た {@code payment_method_id} を、(1) {@link com.stripe.model.PaymentMethod#attach}
-     * で Customer に紐付け、(2) {@code Customer.update(invoice_settings.default_payment_method=pm)} で既定に設定する。
-     * これにより次サイクルの Subscription invoice が off_session で本 PM を使う。</p>
-     *
-     * @param customerId      払い手の Stripe Customer ID（{@code cus_xxx}）
-     * @param paymentMethodId confirm 済みの PaymentMethod ID（{@code pm_xxx}）
-     */
-    void attachPaymentMethodAndSetDefault(String customerId, String paymentMethodId);
 
     /**
      * 継続課金の Stripe Subscription を作成する（案b・次サイクル開始・設計書 02 §4.1）。
@@ -958,44 +922,6 @@ public interface StripePaymentProvider {
     // ========================================
     // 柱③-B PR-2 請求支払者の引継（設計書 billing_payer_handover_design.md §2.3・§3.2・§3.4）
     // ========================================
-
-    /**
-     * 引継用の月額サブスク Checkout Session を作成する（{@code Mode.SUBSCRIPTION}・設計書 §2.3）。
-     *
-     * <p>{@link #createBillingSubscriptionCheckoutSession} との差分は3点:</p>
-     * <ol>
-     *   <li>{@code subscription_data.trial_end} に<b>旧契約の {@code current_period_end}</b>（unix 秒）を指定し、
-     *       新サブスクを {@code trialing} で作成する。旧期末までは一切請求が発生しないため、新旧併存期間の
-     *       <b>二重課金がゼロ</b>になる（設計書 §2.3・AC-4/AC-5 の核心）。</li>
-     *   <li>{@code subscription_data.metadata.handoverRequestId} を焼き付ける。DB へ
-     *       {@code psp_new_subscription_ref} を書き戻す前にプロセスが落ちた場合、
-     *       {@link #listSubscriptionsByCustomer} の全ページ走査＋本 metadata の突合で実物を回収し、
-     *       二重作成を防ぐ（設計書 §3.2・AC-7/AC-25/AC-33）。</li>
-     *   <li>{@code Idempotency-Key}（{@code billing-handover-create-{handoverRequestId}}）を付与する。
-     *       ただし Key は<b>24時間で失効する補助防御</b>にすぎず、一次防衛は上記 DB＋List 照合である
-     *       （設計書 §3.2 P0-2 根治）。</li>
-     * </ol>
-     *
-     * <p>{@code proration_behavior=none} を指定し、trial 終了時の日割りを発生させない（設計書 §2.3）。
-     * {@code metadata.billingContractId} は従来どおり焼き付け、{@code checkout.session.completed} で
-     * 契約を突合する（引継の新契約は {@code PENDING_HANDOVER} 状態で待機している）。</p>
-     *
-     * @param stripeCustomerId  新 payer の Stripe Customer ID（{@code cus_xxx}・get-or-create 済み）
-     * @param priceJpy          月額（円）
-     * @param productName       Stripe Product 表示名
-     * @param billingContractId 引継先の {@code billing_contracts.id}（{@code metadata.billingContractId}）
-     * @param handoverRequestId {@code billing_payer_handover_requests.id}（回復経路の突合キー）
-     * @param oldContractId     引継元の {@code billing_contracts.id}（監査用 metadata）
-     * @param trialEndEpochSec  旧契約の {@code current_period_end}（unix 秒・<b>未来時刻でなければならない</b>）
-     * @param successUrl        決済成功時の遷移先
-     * @param cancelUrl         決済中断時の遷移先
-     * @param idempotencyKey    冪等性キー（{@code billing-handover-create-{handoverRequestId}}）
-     * @return Checkout Session 情報（sessionId / checkoutUrl / expiresAt）
-     */
-    CheckoutSessionInfo createBillingHandoverSubscriptionCheckoutSession(
-            String stripeCustomerId, long priceJpy, String productName,
-            String billingContractId, String handoverRequestId, String oldContractId,
-            long trialEndEpochSec, String successUrl, String cancelUrl, String idempotencyKey);
 
     /**
      * Stripe Subscription の実物を取得する（設計書 §3.6.1(b)・§3.6 二段検証の2段目）。

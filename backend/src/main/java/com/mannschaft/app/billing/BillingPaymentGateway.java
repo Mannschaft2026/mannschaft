@@ -113,33 +113,6 @@ public interface BillingPaymentGateway {
     // ========================================
 
     /**
-     * 引継用の新サブスク Checkout Session を生成する（{@code trial_end}＝旧期末・設計書 §2.3・AC-4/AC-5）。
-     *
-     * <p>新サブスクは {@code trialing} で作成され、<b>旧契約の期末まで一切請求されない</b>。trial 終了時刻を
-     * 旧 {@code current_period_end} と同一 unix 秒に揃えるため、旧期末と新開始の間に<b>隙間も重複も生じない</b>。</p>
-     *
-     * @param newPayerUserId    新 payer（承諾した ADMIN・Stripe Customer の get-or-create キー）
-     * @param priceJpy          月額（円）
-     * @param displayName       Stripe Product 表示名
-     * @param newContractId     引継先 {@code billing_contracts.id}（{@code PENDING_HANDOVER} で先行作成済み）
-     * @param oldContractId     引継元 {@code billing_contracts.id}（監査用 metadata）
-     * @param handoverRequestId {@code billing_payer_handover_requests.id}（回復経路の突合キー・冪等キーの単位）
-     * @param trialEnd          旧契約の {@code current_period_end}（<b>未来時刻必須</b>・過去なら要求作成時点で拒否済み）
-     * @param successUrl        決済成功時の遷移先
-     * @param cancelUrl         決済中断時の遷移先
-     * @return Checkout Session 情報（sessionId / url）
-     */
-    CheckoutSessionInfo createHandoverSubscriptionCheckout(
-            Long newPayerUserId, int priceJpy, String displayName,
-            UUID newContractId, UUID oldContractId, UUID handoverRequestId,
-            Instant trialEnd, String successUrl, String cancelUrl);
-
-    CheckoutSessionInfo createApprovedHandoverSubscriptionCheckout(
-            String stripeCustomerId, int priceJpy, String displayName,
-            UUID newContractId, UUID oldContractId, UUID handoverRequestId,
-            Instant trialEnd, String successUrl, String cancelUrl);
-
-    /**
      * 承諾確定と同時に旧サブスクを期末解約予約する（{@code cancel_at_period_end=true}・設計書 §2.3 R3-P1-3）。
      *
      * <p>これを承諾確定（{@code checkout.session.completed}）の時点で行うことが、二重課金を<b>構造的に</b>
@@ -206,19 +179,6 @@ public interface BillingPaymentGateway {
      * @return 既存サブスクの ID（無ければ空）
      */
     java.util.Optional<String> findHandoverSubscriptionRef(Long newPayerUserId, UUID handoverRequestId);
-
-    java.util.Optional<String> findHandoverSubscriptionForCustomer(String stripeCustomerId, UUID handoverRequestId);
-
-    /**
-     * 新 payer が有効な支払い手段（既定 PaymentMethod）を持つかを判定する（設計書 §3.6・AC-16/AC-19）。
-     *
-     * <p>ACCEPTED→SWITCHING の前（二段検証の1段目）に必須。未登録のまま新サブスクを作ると、trial 終了時に
-     * {@code past_due} または {@code canceled} へ落ちるため、事前に {@code REQUIRES_PAYMENT_METHOD} へ差し戻す。</p>
-     *
-     * @param userId 対象ユーザー
-     * @return 既定 PaymentMethod が登録済みなら true
-     */
-    boolean hasUsablePaymentMethod(Long userId);
 
     /**
      * Stripe Subscription の metadata から operationId を読み出す（Billing Center PR6a・AC-77/AC-78）。

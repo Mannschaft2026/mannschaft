@@ -1027,69 +1027,6 @@ public class MembershipSubscriptionService {
                 subscription.getPayeeConnectAccountId(), item.getName(), subscription.getSkipUntil(), stripe);
     }
 
-    /**
-     * 継続課金のスキップ（{@code pause_collection}）を解除して再開する（設計書 02 §4.3）。
-     *
-     * <p>フロー:</p>
-     * <ol>
-     *   <li>404 確認・認可（{@link #isOwnerOrGuardian}。無権原も不在と同一の 404 {@code SUBSCRIPTION_NOT_FOUND}）。</li>
-     *   <li>ACTIVE 以外→{@code SUBSCRIPTION_NOT_ACTIVE}、期末解約の予約中→{@code SUBSCRIPTION_ENDING_AT_PERIOD_END}、
-     *       利用者の期末解約を処理中（意図が残存）→{@code SUBSCRIPTION_CANCEL_IN_PROGRESS}（いずれも 409）。</li>
-     *   <li>スキップ未適用の場合→{@code SUBSCRIPTION_NOT_SKIPPED}（409・MEMBERSHIP_BILLING_022）。</li>
-     *   <li>Stripe 先（pause_collection 解除）・DB 後（{@link MembershipSubscriptionEntity#clearSkip}）。</li>
-     * </ol>
-     *
-     * @param subscriptionId 継続課金 ID
-     * @param actorUserId    操作者（払い手本人 or 後見保護者）
-     * @return resume 後の継続課金（skipUntil=null）
-     */
-    @Transactional
-    public MembershipSubscriptionEntity resume(UUID subscriptionId, Long actorUserId) {
-        MembershipSubscriptionEntity subscription = membershipSubscriptionRepository
-                .findByIdAndDeletedAtIsNull(subscriptionId)
-                .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND));
-
-        // 認可: 払い手本人 or 受益者の後見保護者（サブスク所有権・03 §1）。
-        if (!isOwnerOrGuardian(subscription, actorUserId)) {
-            log.info("継続課金 再開 拒否（所有者/後見でない）: subscriptionId={}, actor={}, payer={}",
-                    subscriptionId, actorUserId, subscription.getPayerUserId());
-            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_FOUND);
-        }
-
-        // 二重の防御（CMP-261203-1520）: 入口（PaymentItemAccessFacade.resume）が受益者適格と合わせて検査済みだが、
-        // 本メソッドも ACTIVE 以外・期末解約の予約中を拒否する（予約中の契約のスキップ解除は全件拒否）。
-        if (subscription.getStatus() != MembershipSubscriptionStatus.ACTIVE) {
-            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
-        }
-        if (Boolean.TRUE.equals(subscription.getCancelAtPeriodEnd())) {
-            throw endingAtPeriodEnd(subscription.getCurrentPeriodEnd());
-        }
-        requireNoUserCancelInProgress(subscription);
-
-        // スキップ未適用の場合は 409（MEMBERSHIP_BILLING_022）。
-        if (subscription.getSkipUntil() == null) {
-            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_SKIPPED);
-        }
-
-        // Stripe Subscription ID 未連結は整合性異常として 409。
-        if (subscription.getStripeSubscriptionId() == null) {
-            log.warn("継続課金 再開 不能（stripe_subscription_id 未連結・異常）: subscriptionId={}", subscriptionId);
-            throw new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_ACTIVE);
-        }
-
-        // Stripe 先（pause_collection 解除）・DB 後。
-        stripePaymentProvider.resumeSubscriptionCollection(
-                subscription.getStripeSubscriptionId(),
-                "sub-resume-" + subscriptionId);
-
-        subscription.clearSkip();
-        subscription = membershipSubscriptionRepository.save(subscription);
-
-        log.info("継続課金 再開（スキップ解除）: subscriptionId={}, stripeSub={}",
-                subscriptionId, subscription.getStripeSubscriptionId());
-        return subscription;
-    }
-
     MembershipSubscriptionEntity findResumeReplay(UUID subscriptionId, Long actorUserId) {
         findOwnedOrThrow(subscriptionId, actorUserId);
         return membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(subscriptionId)

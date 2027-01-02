@@ -24,10 +24,7 @@ import org.springframework.http.MediaType;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.verifyNoInteractions;
-import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -63,7 +60,6 @@ class RefundApprovalContractIT extends AbstractMySqlIntegrationTest {
                 .amountPaid(new BigDecimal("3000.00")).currency("JPY").paymentMethod(PaymentMethod.STRIPE)
                 .status(PaymentStatus.PAID).stripePaymentIntentId("pi_refund_test").paidAt(LocalDateTime.now()).build());
         em.flush();
-        when(stripe.createRefund(anyString(), anyLong(), anyLong())).thenReturn("re_test");
         String token = tokens.issueAccessToken(admin, List.of("USER"));
         mvc.perform(post("/api/v1/organizations/{id}/payment-items/{itemId}/payments/{pid}/refund", org, item.getId(), payment.getId())
                         .header("Authorization", "Bearer " + token)
