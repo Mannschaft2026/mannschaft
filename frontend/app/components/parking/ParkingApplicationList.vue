@@ -14,10 +14,14 @@ const props = defineProps<{
   vehicleLabels: Record<number, string>
   /** ログイン中の本人。他人の申請（管理者の全件表示時）には取消を出さない。 */
   currentUserId: number | null
+  canManage?: boolean
+  managementDisabled?: boolean
 }>()
 
 const emit = defineEmits<{
   cancel: [app: ApplicationResponse]
+  approve: [app: ApplicationResponse]
+  reject: [app: ApplicationResponse]
   page: [page: number]
 }>()
 
@@ -49,9 +53,14 @@ function canCancel(app: ApplicationResponse): boolean {
 }
 
 function spaceName(app: ApplicationResponse): string {
-  return (app.spaceId != null ? props.spaceNumbers[app.spaceId] : undefined) ?? `#${app.spaceId}`
+  return app.space?.spaceNumber ?? (app.spaceId != null ? props.spaceNumbers[app.spaceId] : undefined) ?? `#${app.spaceId}`
 }
 function vehicleName(app: ApplicationResponse): string {
+  if (app.vehicle?.nickname || app.vehicle?.vehicleType) {
+    const kind = app.vehicle.vehicleType
+    const key = `parking.vehicle.kind.${kind}`
+    return [app.vehicle.nickname, kind && te(key) ? t(key) : null].filter(Boolean).join(' / ') || t('parking.applications.otherVehicle')
+  }
   const label = app.vehicleId != null ? props.vehicleLabels[app.vehicleId] : undefined
   if (label) return label
   // 他の利用者の車両名は取得できないため、ID を生表示せず汎用ラベルにする
@@ -79,6 +88,7 @@ function vehicleName(app: ApplicationResponse): string {
               >{{ statusLabel(app.status) }}</span
             >
           </p>
+          <p v-if="canManage && app.userId != null" class="text-xs text-surface-500">{{ t('parking.management.applicant') }}: {{ app.user?.displayName || `#${app.userId}` }}</p>
           <p class="text-xs text-surface-500">
             {{ t('parking.applications.vehicle') }}: {{ vehicleName(app) }} /
             {{ formatDateTime(app.createdAt) }}
@@ -88,6 +98,10 @@ function vehicleName(app: ApplicationResponse): string {
             {{ t('parking.applications.rejectionReason', { reason: app.rejectionReason }) }}
           </p>
         </div>
+        <div v-if="canManage && isCancellableApplication(app)" class="flex gap-2">
+          <Button :label="t('parking.management.approve')" data-testid="parking-application-approve" :disabled="managementDisabled" @click="emit('approve', app)" />
+          <Button :label="t('parking.management.reject')" data-testid="parking-application-reject" :disabled="managementDisabled" @click="emit('reject', app)" />
+        </div>
         <Button
           v-if="canCancel(app)"
           :label="t('parking.applications.cancel')"
@@ -95,6 +109,7 @@ function vehicleName(app: ApplicationResponse): string {
           outlined
           class="min-h-11 min-w-11"
           data-testid="parking-application-cancel"
+          :disabled="managementDisabled"
           @click="emit('cancel', app)"
         />
       </li>
@@ -104,7 +119,7 @@ function vehicleName(app: ApplicationResponse): string {
       :first="page * rows"
       :rows="rows"
       :total-records="total"
-      @page="(e: { page: number }) => emit('page', e.page)"
+      @page="(e: { page: number }) => { if (!managementDisabled) emit('page', e.page) }"
     />
   </div>
 </template>

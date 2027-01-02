@@ -7,6 +7,8 @@ import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.repository.query.Param;
 
 import java.util.List;
@@ -28,6 +30,15 @@ public interface ParkingSpaceRepository extends JpaRepository<ParkingSpaceEntity
     List<ParkingSpaceEntity> findByScopeTypeAndScopeIdAndStatus(String scopeType, Long scopeId, SpaceStatus status);
 
     Optional<ParkingSpaceEntity> findByIdAndScopeTypeAndScopeId(Long id, String scopeType, Long scopeId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM ParkingSpaceEntity s WHERE s.id = :id")
+    Optional<ParkingSpaceEntity> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT s FROM ParkingSpaceEntity s WHERE s.id = :id AND s.scopeType = :scopeType AND s.scopeId = :scopeId")
+    Optional<ParkingSpaceEntity> findScopedForUpdate(
+            @Param("id") Long id, @Param("scopeType") String scopeType, @Param("scopeId") Long scopeId);
 
     long countByScopeTypeAndScopeId(String scopeType, Long scopeId);
 

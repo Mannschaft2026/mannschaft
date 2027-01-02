@@ -1,6 +1,7 @@
 package com.mannschaft.app.parking.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.ErrorResponse;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.parking.ParkingScopeType;
@@ -12,6 +13,8 @@ import com.mannschaft.app.parking.service.ParkingApplicationAccessPolicy;
 import com.mannschaft.app.parking.service.ParkingApplicationService;
 import com.mannschaft.app.parking.service.ParkingSpaceService;
 import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Min;
@@ -62,6 +65,11 @@ public class OrgParkingApplicationController {
 
     @PostMapping
     @Operation(summary = "組織区画申請")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201",
+            description = "申請した", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "区画・受付状態・重複申請・車両割当または利用数上限の競合",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<ApiResponse<ApplicationResponse>> create(
             @PathVariable Long organizationId,
             @Valid @RequestBody CreateApplicationRequest request) {
@@ -76,6 +84,11 @@ public class OrgParkingApplicationController {
 
     @PatchMapping("/{id}/approve")
     @Operation(summary = "組織申請承認")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "承認した", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "申請または区画の状態、車両割当または利用数上限の競合",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<ApiResponse<ApplicationResponse>> approve(
             @PathVariable Long organizationId, @PathVariable Long id) {
         accessPolicy.requireManage(SCOPE_TYPE, organizationId, SecurityUtils.getCurrentUserId());
@@ -103,6 +116,14 @@ public class OrgParkingApplicationController {
 
     @PostMapping("/lottery")
     @Operation(summary = "組織抽選実行")
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "200",
+            description = "抽選を確定した", useReturnTypeSchema = true)
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "409",
+            description = "区画の状況・抽選受付・利用資格制約と競合",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
+    @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "422",
+            description = "抽選候補が2件未満",
+            content = @Content(mediaType = "application/json", schema = @Schema(implementation = ErrorResponse.class)))
     public ResponseEntity<ApiResponse<List<ApplicationResponse>>> lottery(
             @PathVariable Long organizationId,
             @RequestParam Long spaceId) {

@@ -70,11 +70,10 @@ export function useParkingApplicationsApi() {
   async function runApplicationLottery(
     scopeType: 'team' | 'organization',
     scopeId: string,
-    body?: Record<string, unknown>,
+    spaceId: number,
   ) {
-    return api(`${buildBase(scopeType, scopeId)}/parking/applications/lottery`, {
+    return api<{ data: ApplicationResponse[] }>(`${buildBase(scopeType, scopeId)}/parking/applications/lottery?spaceId=${encodeURIComponent(spaceId)}`, {
       method: 'POST',
-      body,
     })
   }
 

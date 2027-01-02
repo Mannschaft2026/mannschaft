@@ -102,7 +102,9 @@
       "visitorReservationNotFound": "No se encontró la reserva de visitante. Se actualizó la lista",
       "visitorInvalidStatus": "Esta reserva de visitante no se puede modificar en su estado actual. Se actualizó la lista",
       "visitorSelfCheckInDisabled": "En este aparcamiento, solo recepción y los administradores pueden registrar la llegada o finalizar las reservas de visitantes",
-      "visitorSelfApprovalForbidden": "Como hay otros administradores que pueden aprobarla, no puede aprobar su propia reserva de visitante. Pida a otro administrador que la apruebe"
+      "visitorSelfApprovalForbidden": "Como hay otros administradores que pueden aprobarla, no puede aprobar su propia reserva de visitante. Pida a otro administrador que la apruebe",
+      "vehicleAssigned": "Este vehículo ya está asignado.",
+      "lotteryNotReady": "Esta plaza no está lista para el sorteo."
     },
     "settings": {
       "title": "Configuración del aparcamiento",
@@ -111,6 +113,23 @@
       "visitorSelfCheckInAllowedHint": "Si se desactiva, solo recepción y los administradores pueden hacerlo",
       "save": "Guardar",
       "saved": "Se guardó la configuración del aparcamiento"
+    },
+    "management": {
+      "approve": "Aprobar",
+      "reject": "Rechazar",
+      "lottery": "Ejecutar sorteo",
+      "approveConfirm": "¿Aprobar esta solicitud?",
+      "rejectConfirm": "¿Rechazar esta solicitud?",
+      "lotteryConfirm": "¿Ejecutar el sorteo?",
+      "success": "Actualizado",
+      "refreshRequired": "Actualiza las solicitudes y plazas para comprobar el resultado.",
+      "refresh": "Actualizar",
+      "space": "Plaza",
+      "selectSpace": "Selecciona una plaza",
+      "applicant": "Solicitante",
+      "winner": "Seleccionado",
+      "notSelected": "No seleccionado",
+      "lotteryResultFor": "Resultado del sorteo para la plaza {space}"
     }
   }
 }

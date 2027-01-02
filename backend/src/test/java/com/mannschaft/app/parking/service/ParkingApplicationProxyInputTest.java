@@ -1,5 +1,7 @@
 package com.mannschaft.app.parking.service;
 
+import com.mannschaft.app.auth.service.UserRowLockService;
+import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.parking.ApplicationStatus;
 import com.mannschaft.app.parking.ParkingApplicationStatus;
 import com.mannschaft.app.parking.ParkingMapper;
@@ -62,6 +64,10 @@ class ParkingApplicationProxyInputTest {
     @Mock
     private ProxyInputRecordRepository proxyInputRecordRepository;
 
+    @Mock private ParkingAssignmentWriter assignmentWriter;
+    @Mock private UserRowLockService userRowLockService;
+    @Mock private AccessControlService accessControlService;
+
     @InjectMocks
     private ParkingApplicationService parkingApplicationService;
 
@@ -111,9 +117,8 @@ class ParkingApplicationProxyInputTest {
         void create_通常申請_isProxyInputがfalse() {
             // Given
             given(proxyInputContext.isProxy()).willReturn(false);
-            given(spaceRepository.findById(SPACE_ID)).willReturn(Optional.of(createAcceptingSpace()));
-            given(applicationRepository.findBySpaceIdAndUserIdAndStatusIn(eq(SPACE_ID), eq(USER_ID), anyList()))
-                    .willReturn(Optional.empty());
+            given(spaceRepository.findByIdForUpdate(SPACE_ID)).willReturn(Optional.of(createAcceptingSpace()));
+            given(userRowLockService.lock(USER_ID)).willReturn(UserRowLockService.UserState.ACTIVE);
             given(applicationRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
             given(parkingMapper.toApplicationResponse(any())).willReturn(createApplicationResponse());
 
@@ -151,9 +156,8 @@ class ParkingApplicationProxyInputTest {
             given(proxyInputContext.getInputSource()).willReturn("PAPER_FORM");
             given(proxyInputContext.getOriginalStorageLocation()).willReturn("管理室棚A");
 
-            given(spaceRepository.findById(SPACE_ID)).willReturn(Optional.of(createAcceptingSpace()));
-            given(applicationRepository.findBySpaceIdAndUserIdAndStatusIn(eq(SPACE_ID), eq(USER_ID), anyList()))
-                    .willReturn(Optional.empty());
+            given(spaceRepository.findByIdForUpdate(SPACE_ID)).willReturn(Optional.of(createAcceptingSpace()));
+            given(userRowLockService.lock(USER_ID)).willReturn(UserRowLockService.UserState.ACTIVE);
 
             // 1回目のsave（初回保存）
             ParkingApplicationEntity initialEntity = ParkingApplicationEntity.builder()

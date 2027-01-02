@@ -34,6 +34,16 @@ const apps = [
 ]
 
 describe('ParkingApplicationList', () => {
+  it('管理者は未決申請を承認・却下でき、非管理者には表示しない', async () => {
+    const wrapper = await mountSuspended(ParkingApplicationList, { props: { ...base, applications: apps, canManage: true }, global: { stubs } })
+    expect(wrapper.findAll('[data-testid="parking-application-approve"]')).toHaveLength(3)
+    expect(wrapper.findAll('[data-testid="parking-application-reject"]')).toHaveLength(3)
+    await wrapper.find('[data-testid="parking-application-approve"]').trigger('click')
+    expect(wrapper.emitted('approve')?.[0]?.[0]).toMatchObject({ id: 1 })
+    await wrapper.setProps({ canManage: false })
+    expect(wrapper.find('[data-testid="parking-application-approve"]').exists()).toBe(false)
+  })
+
   it('状態を表示し、取消は自分の PENDING / LOTTERY_PENDING にだけ出す', async () => {
     const wrapper = await mountSuspended(ParkingApplicationList, {
       props: { ...base, applications: apps },
@@ -45,6 +55,15 @@ describe('ParkingApplicationList', () => {
     expect(rows[0]!.text()).toContain('parking.applications.status.PENDING')
     const cancellable = rows.map((r) => r.find('[data-testid="parking-application-cancel"]').exists())
     expect(cancellable).toEqual([true, true, false, false])
+  })
+
+  it('追加情報を表示し、車種はロケールキーを使う', async () => {
+    const wrapper = await mountSuspended(ParkingApplicationList, {
+      props: { ...base, canManage: true, applications: [{ ...apps[3]!, user: { id: 200, displayName: '利用者' }, space: { id: 1, spaceNumber: 'B-2', status: 'VACANT' }, vehicle: { id: 5, nickname: '車両', vehicleType: 'CAR' } }] }, global: { stubs },
+    })
+    expect(wrapper.text()).toContain('利用者')
+    expect(wrapper.text()).toContain('B-2')
+    expect(wrapper.text()).toContain('parking.vehicle.kind.CAR')
   })
 
   it('取消ボタンで cancel を発火する', async () => {

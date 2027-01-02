@@ -733,16 +733,198 @@ abstract class AbstractParkingApplicationVisibilityContractIT extends AbstractMy
     }
 
     @Test
-    @DisplayName("AC-21: MANAGE_PARKING ありの DEPUTY_ADMIN の lottery は成功（200・申請が LOTTERY_PENDING）")
+    @DisplayName("AC-21: MANAGE_PARKING ありの DEPUTY_ADMIN の lottery は成功し、当選者を確定する")
     void AC21_権限ありDEPUTYの抽選は成功() throws Exception {
+        setLotteryWindow(-1);
+        Long first = insertApplication(spaceA1Id, memberAId, "LOTTERY_PENDING");
+        Long second = insertApplication(spaceA1Id, memberA2Id, "LOTTERY_PENDING");
+
+        MvcResult result = runDecisionLottery();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        assertThat(List.of(applicationStatus(first), applicationStatus(second)))
+                .containsExactlyInAnyOrder("APPROVED", "REJECTED");
+        assertThat(activeAssignments(spaceA1Id)).isOne();
+    }
+
+    @Test
+    void CMP2331_承認は割当と他申請の却下を同時に確定する() throws Exception {
+        Long winner = insertApplication(spaceA1Id, memberAId, "PENDING");
+        Long loser = insertApplication(spaceA1Id, memberA2Id, "PENDING");
+        Long elsewhere = insertApplication(spaceA2Id, memberA2Id, "PENDING");
+
+        MvcResult result = mockMvc.perform(as(deputyWithPermId,
+                patch(parkingBase(scopeAId) + "/applications/" + winner + "/approve"))).andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        assertThat(activeAssignments(spaceA1Id)).isOne();
+        assertThat(applicationStatus(winner)).isEqualTo("APPROVED");
+        assertThat(applicationStatus(loser)).isEqualTo("REJECTED");
+        assertThat(applicationStatus(elsewhere)).isEqualTo("PENDING");
+        assertThat(spaceStatus(spaceA1Id)).isEqualTo("OCCUPIED");
+        assertThat(objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("data").path("assignmentId").asLong()).isPositive();
+    }
+
+    @Test
+    void CMP2331_抽選は旧申請も含めて優先度で一件を確定する() throws Exception {
+        setLotteryWindow(-1);
+        Long winner = insertApplication(spaceA1Id, memberAId, "PENDING");
+        Long loser = insertApplication(spaceA1Id, memberA2Id, "LOTTERY_PENDING");
+        Long elsewhere = insertApplication(spaceA2Id, memberA2Id, "PENDING");
+        Long transfer = insertApplication(spaceA1Id, adminAId, "LOTTERY_PENDING");
+        em.createNativeQuery("UPDATE parking_applications SET source_type = 'LISTING' WHERE id = :id")
+                .setParameter("id", transfer).executeUpdate();
+        em.createNativeQuery("UPDATE parking_applications SET priority = 100 WHERE id = :id")
+                .setParameter("id", winner).executeUpdate();
+
+        JsonNode candidates = getJson(deputyWithPermId, parkingBase(scopeAId)
+                + "/applications?status=LOTTERY_PENDING");
+        MvcResult result = runDecisionLottery();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(200);
+        JsonNode data = objectMapper.readTree(result.getResponse().getContentAsString()).path("data");
+        assertThat(data.size()).isEqualTo(2);
+        assertThat(data.findValues("lotteryNumber")).hasSize(2).allSatisfy(number ->
+                assertThat(number.asInt()).isBetween(1, 10000));
+        assertThat(applicationStatus(winner)).isEqualTo("APPROVED");
+        assertThat(applicationStatus(loser)).isEqualTo("REJECTED");
+        assertThat(applicationStatus(elsewhere)).isEqualTo("PENDING");
+        assertThat(applicationStatus(transfer)).isEqualTo("LOTTERY_PENDING");
+        assertThat(activeAssignments(spaceA1Id)).isOne();
+        assertThat(idsOf(candidates)).containsExactlyInAnyOrder(winner, loser);
+        assertThat(runDecisionLottery().getResponse().getStatus()).isEqualTo(409);
+        assertThat(activeAssignments(spaceA1Id)).isOne();
+    }
+
+    @Test
+    void CMP2331_抽選はゼロ件と一件を422で拒否する() throws Exception {
+        setLotteryWindow(-1);
+        int emptyStatus = runDecisionLottery().getResponse().getStatus();
         Long appId = insertApplication(spaceA1Id, memberAId, "PENDING");
+        int singleStatus = runDecisionLottery().getResponse().getStatus();
+
+        assertThat(List.of(emptyStatus, singleStatus)).containsExactly(422, 422);
+        assertThat(applicationStatus(appId)).isEqualTo("PENDING");
+        assertThat(activeAssignments(spaceA1Id)).isZero();
+        assertThat(spaceStatus(spaceA1Id)).isEqualTo("VACANT");
+    }
+
+    @Test
+    void CMP2331_受付中の抽選申請はLOTTERY_PENDINGで期限前抽選を拒否する() throws Exception {
+        setLotteryWindow(1);
+        Long vehicle = insertVehicle(memberAId);
+        MvcResult result = mockMvc.perform(as(memberAId, post(parkingBase(scopeAId) + "/applications")
+                .contentType(MediaType.APPLICATION_JSON)
+                .content(objectMapper.writeValueAsString(Map.of("spaceId", spaceA1Id, "vehicleId", vehicle)))))
+                .andReturn();
+        insertApplication(spaceA1Id, memberA2Id, "PENDING");
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(201);
+        assertThat(objectMapper.readTree(result.getResponse().getContentAsString())
+                .path("data").path("status").asText()).isEqualTo("LOTTERY_PENDING");
+        assertThat(runDecisionLottery().getResponse().getStatus()).isEqualTo(409);
+        assertThat(activeAssignments(spaceA1Id)).isZero();
+    }
+
+    @Test
+    void CMP2331_車両の所有者が変わった申請は確定できない() throws Exception {
+        Long changed = insertApplication(spaceA1Id, memberAId, "PENDING");
+        Long other = insertApplication(spaceA1Id, memberA2Id, "PENDING");
+        em.createNativeQuery("UPDATE registered_vehicles v JOIN parking_applications a ON a.vehicle_id = v.id "
+                        + "SET v.user_id = :owner WHERE a.id = :id")
+                .setParameter("owner", memberA2Id).setParameter("id", changed).executeUpdate();
+
+        MvcResult result = mockMvc.perform(as(adminAId,
+                patch(parkingBase(scopeAId) + "/applications/" + changed + "/approve"))).andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(404);
+        assertThat(applicationStatus(changed)).isEqualTo("PENDING");
+        assertThat(applicationStatus(other)).isEqualTo("PENDING");
+        assertThat(activeAssignments(spaceA1Id)).isZero();
+        assertThat(spaceStatus(spaceA1Id)).isEqualTo("VACANT");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"vehicleDeleted", "userFrozen", "membershipEnded"})
+    void CMP2331_確定前に失われた車両や利用資格を再検証する(String change) throws Exception {
+        Long application = insertApplication(spaceA1Id, memberAId, "PENDING");
+        int expectedStatus = 403;
+        switch (change) {
+            case "vehicleDeleted" -> {
+                em.createNativeQuery("UPDATE registered_vehicles v JOIN parking_applications a ON a.vehicle_id = v.id "
+                                + "SET v.deleted_at = NOW() WHERE a.id = :id")
+                        .setParameter("id", application).executeUpdate();
+                expectedStatus = 404;
+            }
+            case "userFrozen" -> em.createNativeQuery("UPDATE users SET status = 'FROZEN' WHERE id = :id")
+                    .setParameter("id", memberAId).executeUpdate();
+            case "membershipEnded" -> em.createNativeQuery("UPDATE memberships SET left_at = NOW() "
+                            + "WHERE user_id = :userId AND scope_type = :scopeType AND scope_id = :scopeId")
+                    .setParameter("userId", memberAId).setParameter("scopeType", scopeType())
+                    .setParameter("scopeId", scopeAId).executeUpdate();
+            default -> throw new IllegalArgumentException(change);
+        }
+
+        MvcResult result = mockMvc.perform(as(adminAId,
+                patch(parkingBase(scopeAId) + "/applications/" + application + "/approve"))).andReturn();
+
+        assertThat(result.getResponse().getStatus()).isEqualTo(expectedStatus);
+        assertThat(applicationStatus(application)).isEqualTo("PENDING");
+        assertThat(activeAssignments(spaceA1Id)).isZero();
+        assertThat(spaceStatus(spaceA1Id)).isEqualTo("VACANT");
+    }
+
+    @Test
+    void CMP2331_自動却下理由だけを一覧の言語に翻訳する() throws Exception {
+        Long winner = insertApplication(spaceA1Id, memberAId, "PENDING");
+        Long loser = insertApplication(spaceA1Id, memberA2Id, "PENDING");
+        Long manual = insertApplication(spaceA2Id, memberA2Id, "PENDING");
+        String manualReason = "管理者が入力した理由";
+        MvcResult rejected = mockMvc.perform(as(adminAId,
+                        patch(parkingBase(scopeAId) + "/applications/" + manual + "/reject")
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(objectMapper.writeValueAsString(Map.of("rejectionReason", manualReason)))))
+                .andReturn();
+        assertThat(rejected.getResponse().getStatus()).isEqualTo(200);
+        MvcResult approved = mockMvc.perform(as(adminAId,
+                patch(parkingBase(scopeAId) + "/applications/" + winner + "/approve"))).andReturn();
+        assertThat(approved.getResponse().getStatus()).isEqualTo(200);
+
+        em.createNativeQuery("UPDATE users SET locale = 'en' WHERE id = :id")
+                .setParameter("id", memberA2Id).executeUpdate();
+        MvcResult list = mockMvc.perform(as(memberA2Id, get(parkingBase(scopeAId) + "/applications")
+                .header("Accept-Language", "ja"))).andReturn();
+        assertThat(list.getResponse().getStatus()).isEqualTo(200);
+        JsonNode data = objectMapper.readTree(list.getResponse().getContentAsString()).path("data");
+        Map<Long, String> reasons = new LinkedHashMap<>();
+        data.forEach(row -> reasons.put(row.path("id").asLong(), row.path("rejectionReason").asText()));
+        assertThat(reasons).containsEntry(loser, "Another application was approved").containsEntry(manual, manualReason);
+    }
+
+    private void setLotteryWindow(int daysFromToday) {
+        em.createNativeQuery("UPDATE parking_spaces SET allocation_method = 'LOTTERY', "
+                        + "application_deadline = TIMESTAMPADD(DAY, :days, NOW()) WHERE id = :id")
+                .setParameter("days", daysFromToday).setParameter("id", spaceA1Id).executeUpdate();
+    }
+
+    private MvcResult runDecisionLottery() throws Exception {
+        return mockMvc.perform(as(deputyWithPermId,
+                post(parkingBase(scopeAId) + "/applications/lottery").param("spaceId", spaceA1Id.toString())))
+                .andReturn();
+    }
+
+    private long activeAssignments(Long spaceId) {
         em.flush();
+        return ((Number) em.createNativeQuery(
+                        "SELECT COUNT(*) FROM parking_assignments WHERE space_id = :id AND released_at IS NULL")
+                .setParameter("id", spaceId).getSingleResult()).longValue();
+    }
 
-        MvcResult r = mockMvc.perform(as(deputyWithPermId,
-                post(parkingBase(scopeAId) + "/applications/lottery?spaceId=" + spaceA1Id))).andReturn();
-
-        assertThat(r.getResponse().getStatus()).as("応答: %s", r.getResponse().getContentAsString()).isEqualTo(200);
-        assertThat(applicationStatus(appId)).isEqualTo("LOTTERY_PENDING");
+    private String spaceStatus(Long spaceId) {
+        em.flush();
+        return (String) em.createNativeQuery("SELECT status FROM parking_spaces WHERE id = :id")
+                .setParameter("id", spaceId).getSingleResult();
     }
 
     // ═════════════════════════════════════════════════════════════════

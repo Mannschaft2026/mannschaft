@@ -102,7 +102,9 @@
       "visitorReservationNotFound": "未找到访客预约。已刷新列表",
       "visitorInvalidStatus": "该访客预约在当前状态下无法操作。已刷新列表",
       "visitorSelfCheckInDisabled": "此停车场的访客签到和完成仅限前台和管理员操作",
-      "visitorSelfApprovalForbidden": "由于还有其他可以审批的管理员，您不能自行审批自己的访客预约。请让其他管理员审批"
+      "visitorSelfApprovalForbidden": "由于还有其他可以审批的管理员，您不能自行审批自己的访客预约。请让其他管理员审批",
+      "vehicleAssigned": "此车辆已被分配。",
+      "lotteryNotReady": "此车位尚不能抽签。"
     },
     "settings": {
       "title": "停车场设置",
@@ -111,6 +113,23 @@
       "visitorSelfCheckInAllowedHint": "关闭后，只有前台和管理员可以操作",
       "save": "保存",
       "saved": "已保存停车场设置"
+    },
+    "management": {
+      "approve": "批准",
+      "reject": "拒绝",
+      "lottery": "执行抽签",
+      "approveConfirm": "批准此申请？",
+      "rejectConfirm": "拒绝此申请？",
+      "lotteryConfirm": "执行抽签？",
+      "success": "已更新",
+      "refreshRequired": "请刷新申请和车位以确认结果。",
+      "refresh": "刷新",
+      "space": "车位",
+      "selectSpace": "选择车位",
+      "applicant": "申请人",
+      "winner": "中选",
+      "notSelected": "未中选",
+      "lotteryResultFor": "车位 {space} 的抽签结果"
     }
   }
 }

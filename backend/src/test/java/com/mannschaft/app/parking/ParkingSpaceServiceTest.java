@@ -90,7 +90,7 @@ class ParkingSpaceServiceTest {
                 field.setAccessible(true);
                 field.set(entity, SpaceStatus.OCCUPIED);
             } catch (Exception ignored) {}
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID))
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
 
             // When / Then
@@ -104,7 +104,7 @@ class ParkingSpaceServiceTest {
         @DisplayName("異常系: 区画不在でPARKING_001例外")
         void 削除_不在_例外() {
             // Given
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID))
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.empty());
 
             // When / Then
@@ -121,7 +121,7 @@ class ParkingSpaceServiceTest {
             ParkingSpaceEntity entity = ParkingSpaceEntity.builder()
                     .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).spaceNumber("A-001")
                     .spaceType(SpaceType.INDOOR).build();
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID))
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID))
                     .willReturn(Optional.of(entity));
             given(spaceRepository.save(any())).willReturn(entity);
 
@@ -147,7 +147,7 @@ class ParkingSpaceServiceTest {
                     .applicationStatus(ApplicationStatus.NOT_ACCEPTING).createdBy(USER_ID).build();
             UpdateSpaceRequest req = new UpdateSpaceRequest("A-001-updated", "INDOOR", null,
                     BigDecimal.valueOf(10000), "2F", null);
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
             given(spaceRepository.save(any())).willReturn(entity);
             given(parkingMapper.toSpaceResponse(any())).willReturn(
                     new SpaceResponse(1L, SCOPE_TYPE, SCOPE_ID, "A-001-updated", "INDOOR",
@@ -171,7 +171,7 @@ class ParkingSpaceServiceTest {
                     .applicationStatus(ApplicationStatus.NOT_ACCEPTING).createdBy(USER_ID).build();
             UpdateSpaceRequest req = new UpdateSpaceRequest("A-001", "INDOOR", null,
                     BigDecimal.valueOf(12000), null, null);
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
             given(spaceRepository.save(any())).willReturn(entity);
             given(priceHistoryRepository.save(any())).willReturn(ParkingSpacePriceHistoryEntity.builder()
                     .spaceId(1L).changedBy(USER_ID).build());
@@ -199,7 +199,7 @@ class ParkingSpaceServiceTest {
             ParkingSpaceEntity entity = ParkingSpaceEntity.builder()
                     .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).spaceNumber("A-001")
                     .spaceType(SpaceType.INDOOR).applicationStatus(ApplicationStatus.NOT_ACCEPTING).createdBy(USER_ID).build();
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
             given(spaceRepository.save(any())).willReturn(entity);
             given(parkingMapper.toSpaceResponse(any())).willReturn(
                     new SpaceResponse(1L, SCOPE_TYPE, SCOPE_ID, "A-001", "INDOOR",
@@ -225,7 +225,7 @@ class ParkingSpaceServiceTest {
                 field.setAccessible(true);
                 field.set(entity, SpaceStatus.OCCUPIED);
             } catch (Exception ignored) {}
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
 
             // When / Then
             assertThatThrownBy(() -> service.toggleMaintenance(SCOPE_TYPE, SCOPE_ID, 1L,
@@ -245,7 +245,7 @@ class ParkingSpaceServiceTest {
                 field.setAccessible(true);
                 field.set(entity, SpaceStatus.MAINTENANCE);
             } catch (Exception ignored) {}
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
             given(spaceRepository.save(any())).willReturn(entity);
             given(parkingMapper.toSpaceResponse(any())).willReturn(
                     new SpaceResponse(1L, SCOPE_TYPE, SCOPE_ID, "A-001", "INDOOR",
@@ -271,7 +271,7 @@ class ParkingSpaceServiceTest {
             ParkingSpaceEntity entity = ParkingSpaceEntity.builder()
                     .scopeType(SCOPE_TYPE).scopeId(SCOPE_ID).spaceNumber("A-001")
                     .spaceType(SpaceType.INDOOR).applicationStatus(ApplicationStatus.NOT_ACCEPTING).createdBy(USER_ID).build();
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
             given(spaceRepository.save(any())).willReturn(entity);
             given(parkingMapper.toSpaceResponse(any())).willReturn(
                     new SpaceResponse(1L, SCOPE_TYPE, SCOPE_ID, "A-001", "INDOOR",
@@ -297,7 +297,7 @@ class ParkingSpaceServiceTest {
                 field.setAccessible(true);
                 field.set(entity, SpaceStatus.OCCUPIED);
             } catch (Exception ignored) {}
-            given(spaceRepository.findByIdAndScopeTypeAndScopeId(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
+            given(spaceRepository.findScopedForUpdate(1L, SCOPE_TYPE, SCOPE_ID)).willReturn(Optional.of(entity));
 
             // When / Then
             assertThatThrownBy(() -> service.acceptApplications(SCOPE_TYPE, SCOPE_ID, 1L,
