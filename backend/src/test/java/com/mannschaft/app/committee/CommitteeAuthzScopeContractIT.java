@@ -1,5 +1,6 @@
 package com.mannschaft.app.committee;
 
+import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.committee.entity.CommitteeEntity;
 import com.mannschaft.app.committee.entity.CommitteeInvitationEntity;
@@ -14,8 +15,10 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.N1SeedSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -29,6 +32,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -402,6 +406,156 @@ class CommitteeAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                     .andExpect(status().isOk())
                     .andExpect(jsonPath("$.data").isArray());
         }
+
+        @Test
+        @DisplayName("副委員長の招集中一覧取得は200、書記・一般委員・委員会の非メンバーは403（閲覧範囲は従来どおり）")
+        void 招集中一覧の閲覧範囲() throws Exception {
+            insertInvitation(committeeAId, orgOnlyId, chairAId);
+
+            setAuthentication(viceChairAId);
+            mockMvc.perform(get("/api/v1/committees/{id}/invitations", committeeAId))
+                    .andExpect(status().isOk())
+                    .andExpect(jsonPath("$.data.length()").value(1));
+            for (Long deniedUserId : List.of(secretaryAId, memberAId, orgOnlyId)) {
+                setAuthentication(deniedUserId);
+                mockMvc.perform(get("/api/v1/committees/{id}/invitations", committeeAId))
+                        .andExpect(status().isForbidden())
+                        .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+            }
+        }
+
+        @Test
+        @DisplayName("一覧は親組織に在籍する宛先の実名（姓 名）と状態を返す（MEMBER・SUPPORTER・期限切れ）")
+        void 一覧は在籍者の実名と状態を返す() throws Exception {
+            Long inviteeId = insertNamedUser("cmt-inv-member@example.com", "在籍", "花子");
+            MembershipTestHelper.insertMembership(
+                    em, inviteeId, ScopeType.ORGANIZATION, orgAId, RoleKind.MEMBER);
+            Long supporterId = insertNamedUser("cmt-inv-supporter@example.com", "応援", "次郎");
+            MembershipTestHelper.insertMembership(
+                    em, supporterId, ScopeType.ORGANIZATION, orgAId, RoleKind.SUPPORTER);
+            Long pendingId = insertInvitation(committeeAId, inviteeId, chairAId).getId();
+            Long expiredId = insertInvitation(
+                    committeeAId, supporterId, chairAId, LocalDateTime.now().minusDays(1)).getId();
+            em.flush();
+            em.clear();
+
+            setAuthentication(chairAId);
+            JsonNode data = listInvitations();
+
+            assertThat(data).hasSize(2);
+            assertThat(rowOf(data, pendingId).path("inviteeDisplayName").asText()).isEqualTo("在籍 花子");
+            assertThat(rowOf(data, pendingId).path("invitationStatus").asText()).isEqualTo("PENDING");
+            assertThat(rowOf(data, expiredId).path("inviteeDisplayName").asText()).isEqualTo("応援 次郎");
+            assertThat(rowOf(data, expiredId).path("invitationStatus").asText()).isEqualTo("EXPIRED");
+        }
+
+        @Test
+        @DisplayName("一覧は親組織に在籍しない宛先の実名を返さない（部外者・脱退者・GUEST・SYSTEM_ADMIN は null）")
+        void 一覧は非在籍者の実名を返さない() throws Exception {
+            Long outsiderId = insertNamedUser("cmt-inv-outsider@example.com", "部外秘密", "太郎");
+            Long leftId = insertNamedUser("cmt-inv-left@example.com", "脱退秘密", "三郎");
+            MembershipTestHelper.insertMembership(em, leftId, ScopeType.ORGANIZATION, orgAId, RoleKind.MEMBER);
+            em.createNativeQuery("UPDATE memberships SET left_at = NOW() WHERE user_id = :userId")
+                    .setParameter("userId", leftId)
+                    .executeUpdate();
+            Long guestId = insertNamedUser("cmt-inv-guest@example.com", "来客秘密", "四郎");
+            MembershipTestHelper.insertUserRole(em, guestId, "GUEST", null, orgAId);
+            Long systemAdminId = insertNamedUser("cmt-inv-sysadmin@example.com", "運営秘密", "五郎");
+            MembershipTestHelper.insertUserRole(em, systemAdminId, "SYSTEM_ADMIN", null, null);
+            for (Long inviteeId : List.of(outsiderId, leftId, guestId, systemAdminId)) {
+                insertInvitation(committeeAId, inviteeId, chairAId);
+            }
+            em.flush();
+            em.clear();
+
+            setAuthentication(chairAId);
+            JsonNode data = listInvitations();
+
+            assertThat(data).hasSize(4);
+            for (JsonNode row : data) {
+                assertThat(row.has("inviteeDisplayName")).as("キー自体は返す").isTrue();
+                assertThat(row.get("inviteeDisplayName").isNull()).as("非在籍の宛先は null").isTrue();
+            }
+            assertThat(data.toString()).doesNotContain("秘密");
+        }
+
+        @Test
+        @DisplayName("発行応答も同じ規則で、在籍者だけ実名を返し部外者は null にする")
+        void 発行応答も在籍者だけ実名を返す() throws Exception {
+            Long inviteeId = insertNamedUser("cmt-inv-issue-member@example.com", "在籍", "花子");
+            MembershipTestHelper.insertMembership(
+                    em, inviteeId, ScopeType.ORGANIZATION, orgAId, RoleKind.MEMBER);
+            Long outsiderId = insertNamedUser("cmt-inv-issue-outsider@example.com", "部外秘密", "太郎");
+            em.flush();
+            em.clear();
+
+            setAuthentication(chairAId);
+            String body = mockMvc.perform(post("/api/v1/committees/{id}/invitations", committeeAId)
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(objectMapper.writeValueAsString(
+                                    Map.of("inviteeUserIds", List.of(inviteeId, outsiderId)))))
+                    .andExpect(status().isCreated())
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8);
+            JsonNode issued = objectMapper.readTree(body).path("data").path("invitations");
+
+            assertThat(issued).hasSize(2);
+            assertThat(issued.get(0).path("inviteToken").asText()).isNotBlank();
+            assertThat(issued.get(0).path("inviteeDisplayName").asText()).isEqualTo("在籍 花子");
+            assertThat(issued.get(1).has("inviteeDisplayName")).isTrue();
+            assertThat(issued.get(1).get("inviteeDisplayName").isNull()).isTrue();
+            assertThat(body).doesNotContain("秘密");
+        }
+
+        @Test
+        @DisplayName("一覧の SQL 数は宛先の件数に依らず一定（N+1 を出さない）")
+        void 一覧のSQL数は宛先の件数に依らず一定() throws Exception {
+            Statistics statistics = new N1SeedSupport(em).stats();
+            setAuthentication(chairAId);
+            inviteOrgMembers(1, 1);
+            countListSql(statistics, 1); // 初回だけの読み込みを計測から外す
+            long one = countListSql(statistics, 1);
+
+            inviteOrgMembers(2, 7);
+            long seven = countListSql(statistics, 7);
+
+            assertThat(seven).as("宛先 1 件 = %d 本", one).isEqualTo(one);
+        }
+
+        private void inviteOrgMembers(int from, int to) {
+            for (int i = from; i <= to; i++) {
+                Long inviteeId = insertNamedUser("cmt-inv-n1-" + i + "@example.com", "在籍", "会員" + i);
+                MembershipTestHelper.insertMembership(
+                        em, inviteeId, ScopeType.ORGANIZATION, orgAId, RoleKind.MEMBER);
+                insertInvitation(committeeAId, inviteeId, chairAId);
+            }
+        }
+
+        private long countListSql(Statistics statistics, int expectedRows) throws Exception {
+            em.flush();
+            em.clear();
+            statistics.clear();
+            JsonNode data = listInvitations();
+            long count = statistics.getPrepareStatementCount();
+            assertThat(data).hasSize(expectedRows)
+                    .allSatisfy(row -> assertThat(row.path("inviteeDisplayName").asText()).startsWith("在籍 会員"));
+            return count;
+        }
+
+        private JsonNode listInvitations() throws Exception {
+            return objectMapper.readTree(mockMvc
+                    .perform(get("/api/v1/committees/{id}/invitations", committeeAId))
+                    .andExpect(status().isOk())
+                    .andReturn().getResponse().getContentAsString(StandardCharsets.UTF_8)).path("data");
+        }
+
+        private JsonNode rowOf(JsonNode data, Long invitationId) {
+            for (JsonNode row : data) {
+                if (row.path("id").asLong() == invitationId) {
+                    return row;
+                }
+            }
+            throw new AssertionError("招集状 " + invitationId + " が一覧に無い: " + data);
+        }
     }
 
     @Nested
@@ -675,6 +829,11 @@ class CommitteeAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
     private final Map<Long, String> plaintextByInvitationId = new java.util.concurrent.ConcurrentHashMap<>();
 
     private CommitteeInvitationEntity insertInvitation(Long committeeId, Long inviteeUserId, Long invitedBy) {
+        return insertInvitation(committeeId, inviteeUserId, invitedBy, LocalDateTime.now().plusDays(7));
+    }
+
+    private CommitteeInvitationEntity insertInvitation(
+            Long committeeId, Long inviteeUserId, Long invitedBy, LocalDateTime expiresAt) {
         com.mannschaft.app.common.token.IssuedToken issued =
                 new com.mannschaft.app.common.token.SecretTokenVault().issueBase64Url();
         CommitteeInvitationEntity saved = committeeInvitationRepository.save(CommitteeInvitationEntity.builder()
@@ -683,7 +842,7 @@ class CommitteeAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                 .proposedRole(CommitteeRole.MEMBER)
                 .inviteTokenHash(issued.hash())
                 .invitedBy(invitedBy)
-                .expiresAt(LocalDateTime.now().plusDays(7))
+                .expiresAt(expiresAt)
                 .build());
         plaintextByInvitationId.put(saved.getId(), issued.plaintext());
         return saved;
@@ -736,6 +895,16 @@ class CommitteeAuthzScopeContractIT extends AbstractMySqlIntegrationTest {
                                 + "AND scope_id = :scopeId ORDER BY id DESC LIMIT 1")
                 .setParameter("scopeId", committeeId)
                 .getSingleResult()).longValue();
+    }
+
+    private Long insertNamedUser(String email, String lastName, String firstName) {
+        Long userId = insertUser(email);
+        em.createNativeQuery("UPDATE users SET last_name = :lastName, first_name = :firstName WHERE id = :id")
+                .setParameter("lastName", lastName)
+                .setParameter("firstName", firstName)
+                .setParameter("id", userId)
+                .executeUpdate();
+        return userId;
     }
 
     private Long insertUser(String email) {

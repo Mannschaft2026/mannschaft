@@ -25,6 +25,7 @@ import com.mannschaft.app.committee.repository.CommitteeRepository;
 import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeDistributionService;
 import com.mannschaft.app.committee.service.CommitteeInvitationService;
+import com.mannschaft.app.committee.service.CommitteeInviteeNameResolver;
 import com.mannschaft.app.committee.service.CommitteeMinutesService;
 import com.mannschaft.app.committee.service.CommitteeService;
 import com.mannschaft.app.common.AccessControlService;
@@ -152,7 +153,9 @@ class CommitteeExistenceOracleLockOrderTest {
         CommitteeMinutesService minutesService = new CommitteeMinutesService(committeeRepository,
                 activityResultRepository, new ObjectMapper(), guard);
         committeeController = new CommitteeController(committeeService, guard, nameResolverService);
-        invitationController = new CommitteeInvitationController(invitationService, affiliationPolicy, guard, nameResolverService);
+        invitationController = new CommitteeInvitationController(invitationService, affiliationPolicy, guard,
+                nameResolverService,
+                new CommitteeInviteeNameResolver(committeeRepository, accessControlService, nameResolverService));
         distributionController = new CommitteeDistributionController(distributionService, guard, new ObjectMapper());
         minutesController = new CommitteeMinutesController(minutesService, guard);
 

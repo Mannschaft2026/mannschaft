@@ -10,7 +10,9 @@ import com.mannschaft.app.committee.entity.CommitteeInvitationEntity;
 import com.mannschaft.app.committee.entity.CommitteeMemberEntity;
 import com.mannschaft.app.committee.service.CommitteeAccessGuard;
 import com.mannschaft.app.committee.service.CommitteeInvitationService;
+import com.mannschaft.app.committee.service.CommitteeInvitationService.IssuedInvitation;
 import com.mannschaft.app.committee.service.CommitteeInvitationService.SendInvitationsResult;
+import com.mannschaft.app.committee.service.CommitteeInviteeNameResolver;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.SecurityUtils;
@@ -31,6 +33,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
+import java.util.Map;
 import java.util.stream.Collectors;
 
 /**
@@ -50,6 +53,8 @@ public class CommitteeInvitationController {
     /** 不可視・非委員の 404 を、tx の外で（保存より前に）通す門。CMP-261125-2349。 */
     private final CommitteeAccessGuard committeeAccessGuard;
     private final NameResolverService nameResolverService;
+    /** 宛先の実名は、親組織に在籍中の宛先の分だけ、取引の外で一括解決する（D-3T・N+1 回避）。 */
+    private final CommitteeInviteeNameResolver inviteeNameResolver;
 
     /**
      * 招集状送付レスポンス。送付した招集状リストとスキップ件数を返す。
@@ -86,9 +91,12 @@ public class CommitteeInvitationController {
                 platformAccountAffiliationPolicy.judge(invitees),
                 () -> committeeInvitationService.sendInvitations(committeeId, request, currentUserId));
 
+        Map<Long, String> inviteeNames = resolveInviteeNames(committeeId, result.sentInvitations().stream()
+                .map(IssuedInvitation::invitation)
+                .toList());
         List<CommitteeInvitationIssuedResponse> invitations = result.sentInvitations().stream()
                 .map(issued -> new CommitteeInvitationIssuedResponse(
-                        issued.inviteToken(), CommitteeInvitationResponse.of(issued.invitation())))
+                        issued.inviteToken(), toResponse(issued.invitation(), inviteeNames)))
                 .collect(Collectors.toList());
 
         SendInvitationsResponse response = new SendInvitationsResponse(
@@ -113,8 +121,9 @@ public class CommitteeInvitationController {
         List<CommitteeInvitationEntity> invitations =
                 committeeInvitationService.listPendingInvitations(committeeId, currentUserId);
 
+        Map<Long, String> inviteeNames = resolveInviteeNames(committeeId, invitations);
         List<CommitteeInvitationResponse> response = invitations.stream()
-                .map(CommitteeInvitationResponse::of)
+                .map(invitation -> toResponse(invitation, inviteeNames))
                 .collect(Collectors.toList());
 
         return ApiResponse.of(response);
@@ -164,5 +173,16 @@ public class CommitteeInvitationController {
         committeeInvitationService.declineInvitation(request.getInviteToken(), currentUserId);
 
         return ApiResponse.of(null);
+    }
+
+    private Map<Long, String> resolveInviteeNames(Long committeeId, List<CommitteeInvitationEntity> invitations) {
+        return inviteeNameResolver.resolve(committeeId, invitations.stream()
+                .map(CommitteeInvitationEntity::getInviteeUserId)
+                .toList());
+    }
+
+    private static CommitteeInvitationResponse toResponse(
+            CommitteeInvitationEntity invitation, Map<Long, String> inviteeNames) {
+        return CommitteeInvitationResponse.of(invitation, inviteeNames.get(invitation.getInviteeUserId()));
     }
 }

@@ -102,7 +102,15 @@
       "send": "招集状を送る",
       "cancel": "招集を取り下げる",
       "proposed_role": "招集ロール",
-      "invitee_ids": "招集対象（ユーザーID、カンマ区切り）"
+      "invitee_ids": "招集対象（ユーザーID、カンマ区切り）",
+      "invitee_unavailable": "名前を表示できません（ID: {id}）",
+      "status": {
+        "PENDING": "承諾待ち",
+        "ACCEPTED": "参加済み",
+        "DECLINED": "辞退",
+        "EXPIRED": "期限切れ",
+        "CANCELLED": "取り下げ済み"
+      }
     },
     "create_dialog": {
       "title": "委員会を設立する",

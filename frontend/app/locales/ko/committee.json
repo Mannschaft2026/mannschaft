@@ -102,7 +102,15 @@
       "send": "초대장 보내기",
       "cancel": "초대 취소",
       "proposed_role": "제안 역할",
-      "invitee_ids": "초대 대상 (사용자 ID, 쉼표로 구분)"
+      "invitee_ids": "초대 대상 (사용자 ID, 쉼표로 구분)",
+      "invitee_unavailable": "이름을 표시할 수 없습니다 (ID: {id})",
+      "status": {
+        "PENDING": "응답 대기",
+        "ACCEPTED": "참여 완료",
+        "DECLINED": "거절됨",
+        "EXPIRED": "만료됨",
+        "CANCELLED": "취소됨"
+      }
     },
     "create_dialog": {
       "title": "위원회 설립하기",

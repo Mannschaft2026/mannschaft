@@ -102,7 +102,15 @@
       "send": "Einladung senden",
       "cancel": "Einladung stornieren",
       "proposed_role": "Vorgeschlagene Rolle",
-      "invitee_ids": "Eingeladene (Benutzer-IDs, durch Kommas getrennt)"
+      "invitee_ids": "Eingeladene (Benutzer-IDs, durch Kommas getrennt)",
+      "invitee_unavailable": "Name nicht verfügbar (ID: {id})",
+      "status": {
+        "PENDING": "Ausstehend",
+        "ACCEPTED": "Angenommen",
+        "DECLINED": "Abgelehnt",
+        "EXPIRED": "Abgelaufen",
+        "CANCELLED": "Storniert"
+      }
     },
     "create_dialog": {
       "title": "Komitee gründen",

@@ -74469,8 +74469,11 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
-            invitationStatus?: string;
+            /** @enum {string} */
+            invitationStatus?: "PENDING" | "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED";
             inviteToken?: string;
+            /** @description 宛先の実名（姓 名）。親組織に在籍していない宛先では null */
+            inviteeDisplayName?: string | null;
             /** Format: int64 */
             inviteeUserId?: number;
             /** @enum {string} */
@@ -74489,7 +74492,10 @@ export interface components {
             expiresAt?: string;
             /** Format: int64 */
             id?: number;
-            invitationStatus?: string;
+            /** @enum {string} */
+            invitationStatus?: "PENDING" | "ACCEPTED" | "DECLINED" | "EXPIRED" | "CANCELLED";
+            /** @description 宛先の実名（姓 名）。親組織に在籍していない宛先では null */
+            inviteeDisplayName?: string | null;
             /** Format: int64 */
             inviteeUserId?: number;
             /** @enum {string} */

@@ -102,7 +102,15 @@
       "send": "Enviar invitación",
       "cancel": "Cancelar invitación",
       "proposed_role": "Rol propuesto",
-      "invitee_ids": "Invitados (ID de usuario, separados por comas)"
+      "invitee_ids": "Invitados (ID de usuario, separados por comas)",
+      "invitee_unavailable": "Nombre no disponible (ID: {id})",
+      "status": {
+        "PENDING": "Pendiente",
+        "ACCEPTED": "Aceptada",
+        "DECLINED": "Rechazada",
+        "EXPIRED": "Caducada",
+        "CANCELLED": "Cancelada"
+      }
     },
     "create_dialog": {
       "title": "Establecer un comité",

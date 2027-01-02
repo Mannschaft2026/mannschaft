@@ -1,3 +1,5 @@
+import type { components } from '~/types/generated'
+
 /**
  * 委員会一覧の全項目行（BE CommitteeSummaryResponse。現役委員・組織 ADMIN/DEPUTY_ADMIN 向け）。
  * `viewLevel` は BE が常に `FULL` で返す。縮小表示（{@link CommitteeLimited}）と見分けるための判別子。
@@ -69,23 +71,35 @@ export interface CommitteeMember {
   invitedBy: number | null
 }
 
-export interface CommitteeInvitation {
-  id: number
-  committeeId: number
-  inviteeUserId: number
-  inviteeDisplayName: string
-  proposedRole: CommitteeRole
-  expiresAt: string
-  status: 'PENDING' | 'ACCEPTED' | 'DECLINED' | 'EXPIRED' | 'CANCELLED'
+type CommitteeInvitationWire = components['schemas']['CommitteeInvitationResponse']
+
+/**
+ * 招集状の 1 件（BE CommitteeInvitationResponse）。生成型を土台に、API が必ず返す項目を必須に絞る。
+ * `inviteeDisplayName` は、宛先が親組織に在籍していなければ null（組織の外の人の実名は返らない）。
+ */
+export type CommitteeInvitation = Required<
+  Pick<
+    CommitteeInvitationWire,
+    | 'id'
+    | 'committeeId'
+    | 'inviteeUserId'
+    | 'inviteeDisplayName'
+    | 'proposedRole'
+    | 'expiresAt'
+    | 'invitationStatus'
+    | 'createdAt'
+  >
+> & {
+  resolvedAt: string | null
+  resolution: NonNullable<CommitteeInvitationWire['resolution']> | null
 }
 
 /**
  * 招集状の発行応答。平文の `inviteToken` を返すのは発行時の一度きり（DB にはハッシュしか残らず、
  * 一覧・詳細の {@link CommitteeInvitation} には含まれない）。
  */
-export interface CommitteeInvitationIssued extends CommitteeInvitation {
-  inviteToken: string
-}
+export type CommitteeInvitationIssued = CommitteeInvitation &
+  Required<Pick<components['schemas']['CommitteeInvitationIssuedResponse'], 'inviteToken'>>
 
 export interface CommitteeDistributionLog {
   id: number
