@@ -105,6 +105,7 @@ class TodoStatusLabelConsistencyContractIT extends AbstractMySqlIntegrationTest 
             saveSystemLabel("着手中", TodoStatusBucket.IN_PROGRESS, 1);
             saveSystemLabel("完了", TodoStatusBucket.COMPLETED, 2);
         }
+        em.flush();
         // 共有コンテキストのキャッシュを、今回のトランザクション内で用意したラベルから読み直す。
         clearSystemDefaultLabelCache();
         setAuth(userId);

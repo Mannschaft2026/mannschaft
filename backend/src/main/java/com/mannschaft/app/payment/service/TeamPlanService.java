@@ -5,7 +5,6 @@ import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.FeatureKeys;
 import com.mannschaft.app.payment.repository.TeamSubscriptionRepository;
 import lombok.RequiredArgsConstructor;
-import org.springframework.cache.annotation.Cacheable;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -16,7 +15,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <p>F20.1（課金・エンタイトルメント基盤）の Expand 期移行: {@link #hasPaidPlan(Long)} は既存
  * {@code team_subscriptions} 判定に加え、{@code isEntitled(TEAM, teamId, "legacy.paid_plan_bundle")} の
  * OR 委譲でエンタイトルメント発行の有料プランも true にする（後方互換ブリッジ・README §4.1・AC-14）。
- * シグネチャ・{@code @Cacheable("teamPlan")} は<b>変更しない</b>（呼び出し元 3 箇所を壊さない）。</p>
+ * ブリッジによる判定は、期限を持つエンタイトルメントの正準入口に委ねる。</p>
  */
 @Service
 @RequiredArgsConstructor
@@ -28,7 +27,7 @@ public class TeamPlanService {
 
     /**
      * チームが有料プランに加入しているか判定する。
-     * Valkey キャッシュで高速化する。
+     * 既存プランと権利の判定には、それぞれの取得元のキャッシュを使う。
      *
      * <p>Expand 期: {@code team_subscriptions} 判定 OR エンタイトルメントブリッジ
      * （{@code legacy.paid_plan_bundle}）のどちらかで true（README §4.1・AC-14）。</p>
@@ -36,7 +35,6 @@ public class TeamPlanService {
      * @param teamId チームID
      * @return 有料プラン加入中なら true
      */
-    @Cacheable(value = "teamPlan", key = "#teamId")
     public boolean hasPaidPlan(Long teamId) {
         return teamSubscriptionRepository.hasActivePaidPlan(teamId)
                 || entitlementQueryService.isEntitled(

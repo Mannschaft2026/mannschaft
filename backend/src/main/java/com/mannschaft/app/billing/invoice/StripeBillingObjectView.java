@@ -53,7 +53,17 @@ public final class StripeBillingObjectView {
              * 投影を全置換すると、載らなかった明細が恒久的に消える。完全性が確認できないときは
              * false とし、投影側は削除を行わない（更新と追加のみ）。</p>
              */
-            boolean linesComplete) {
+            boolean linesComplete,
+            /** 全明細が届いたか。税参照の展開が完了したかとは独立して扱う。 */
+            boolean lineListComplete) {
+        public InvoiceView(String id, String customerRef, String subscriptionRef, String status,
+                           String billingReason, String currency, long subtotal, long discount, long tax, long total,
+                           Long periodStartEpochSec, Long periodEndEpochSec, String customerName, String customerEmail,
+                           String customerAddressJson, List<InvoiceLineView> lines, boolean linesComplete) {
+            this(id, customerRef, subscriptionRef, status, billingReason, currency, subtotal, discount, tax, total,
+                    periodStartEpochSec, periodEndEpochSec, customerName, customerEmail, customerAddressJson, lines,
+                    linesComplete, linesComplete);
+        }
     }
 
     /** Stripe Invoice の明細行。 */
@@ -115,7 +125,14 @@ public final class StripeBillingObjectView {
             /** 現在の items の先頭要素が指す price（単一 item 前提。プラン変更対象の判別に使う）。 */
             String currentItemPriceRef,
             /** live な {@code pending_update.expires_at}（無ければ null＝適用済みか失効後）。 */
-            Long pendingUpdateExpiresAtEpochSec) {
+            Long pendingUpdateExpiresAtEpochSec,
+            /** 単一の全 item を取得できる場合に、承認済み契約の数量を照合する。 */
+            Long currentItemQuantity) {
+        public SubscriptionView(String id, String customerRef, String billingOperationId, Long currentPeriodEndEpochSec,
+                                String currentItemPriceRef, Long pendingUpdateExpiresAtEpochSec) {
+            this(id, customerRef, billingOperationId, currentPeriodEndEpochSec, currentItemPriceRef,
+                    pendingUpdateExpiresAtEpochSec, null);
+        }
     }
 
     /** Stripe Charge（{@code charge.refunded}）。 */

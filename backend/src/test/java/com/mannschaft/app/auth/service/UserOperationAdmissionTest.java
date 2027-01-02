@@ -11,6 +11,8 @@ import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import static com.mannschaft.app.auth.service.UserOperationAdmission.ConnectionBudget.THREE;
+import static com.mannschaft.app.auth.service.UserOperationAdmission.ConnectionBudget.TWO;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
@@ -80,6 +82,71 @@ class UserOperationAdmissionTest {
         }
     }
 
+    @ParameterizedTest
+    @CsvSource({"2", "3", "4"})
+    void threeConnectionsRequireTwoSpareConnections(int poolMaximum) {
+        try (HikariDataSource pool = pool(poolMaximum)) {
+            UserOperationAdmission admission = new UserOperationAdmission(pool, 4);
+            assertThatThrownBy(() -> admission.execute(THREE, () -> "未実行"))
+                    .isInstanceOf(UserOperationAdmission.Rejected.class);
+            assertThat(admission.execute(TWO, () -> "復旧")).isEqualTo("復旧");
+        }
+    }
+
+    @Test
+    void mixedBudgetsSharePoolReserveAndOperationLimit() throws Exception {
+        var workers = Executors.newFixedThreadPool(3);
+        CountDownLatch firstEntered = new CountDownLatch(1);
+        CountDownLatch secondEntered = new CountDownLatch(1);
+        CountDownLatch release = new CountDownLatch(1);
+        try (HikariDataSource pool = pool(10)) {
+            var admission = new UserOperationAdmission(pool, 2);
+            var first = workers.submit(() -> admission.execute(THREE, () -> hold(firstEntered, release)));
+            assertThat(firstEntered.await(5, TimeUnit.SECONDS)).isTrue();
+            var second = workers.submit(() -> admission.execute(THREE, () -> hold(secondEntered, release)));
+            assertThat(secondEntered.await(5, TimeUnit.SECONDS)).isTrue();
+            // プールに二接続の余白があっても、設定の二操作が先に埋まる。
+            assertThatThrownBy(() -> admission.execute(TWO, () -> "未実行"))
+                    .isInstanceOf(UserOperationAdmission.Rejected.class);
+            release.countDown();
+            assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo("完了");
+            assertThat(second.get(5, TimeUnit.SECONDS)).isEqualTo("完了");
+            assertThat(admission.execute(THREE, () -> "復旧")).isEqualTo("復旧");
+        } finally {
+            release.countDown();
+            workers.shutdownNow();
+        }
+
+        var singleWorker = Executors.newSingleThreadExecutor();
+        CountDownLatch entered = new CountDownLatch(1);
+        CountDownLatch finish = new CountDownLatch(1);
+        try (HikariDataSource pool = pool(6)) {
+            var admission = new UserOperationAdmission(pool, 4);
+            var first = singleWorker.submit(() -> admission.execute(THREE, () -> hold(entered, finish)));
+            assertThat(entered.await(5, TimeUnit.SECONDS)).isTrue();
+            // 予備を保つと一接続しか空いていない。別重みも受付を共有する。
+            assertThatThrownBy(() -> admission.execute(TWO, () -> "未実行"))
+                    .isInstanceOf(UserOperationAdmission.Rejected.class);
+            finish.countDown();
+            assertThat(first.get(5, TimeUnit.SECONDS)).isEqualTo("完了");
+            assertThat(admission.execute(TWO, () -> "復旧")).isEqualTo("復旧");
+        } finally {
+            finish.countDown();
+            singleWorker.shutdownNow();
+        }
+    }
+
+    private static String hold(CountDownLatch entered, CountDownLatch release) {
+        entered.countDown();
+        try {
+            if (!release.await(10, TimeUnit.SECONDS)) throw new AssertionError("本人操作の完了待ちが満了");
+            return "完了";
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError(e);
+        }
+    }
+
     @Test void failuresAndErrorsReleaseAdmission() {
         try (HikariDataSource pool = pool(4)) {
             UserOperationAdmission admission = new UserOperationAdmission(pool, 4);
@@ -108,7 +175,7 @@ class UserOperationAdmissionTest {
             UserOperationAdmission admission = new UserOperationAdmission(pool, 4);
             AtomicBoolean nested = new AtomicBoolean();
             assertThat(admission.execute(() -> {
-                assertThatThrownBy(() -> admission.execute(() -> { nested.set(true); return null; }))
+                assertThatThrownBy(() -> admission.execute(THREE, () -> { nested.set(true); return null; }))
                         .isInstanceOf(UserOperationAdmission.Rejected.class);
                 return "outer";
             })).isEqualTo("outer");

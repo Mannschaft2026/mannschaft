@@ -151,6 +151,7 @@ class PriceRevisionReachesPlanChangeIT extends AbstractBillingPlanChangeApiIT {
         UUID previewId = UUID.fromString(previewData.path("previewId").asText());
 
         // ⑥ 確定APIがそのbandを用いてBillingContractChangeを作成する
+        approvePreview(userId, contractId, previewId);
         ResultActions changeResult = change(userId, contractId, previewId, contractVersion(), newKey());
         int changeStatus = changeResult.andReturn().getResponse().getStatus();
         assertThat(changeStatus)

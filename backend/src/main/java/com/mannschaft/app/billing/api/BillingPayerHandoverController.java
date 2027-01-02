@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing.api;
 
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.api.dto.PayerHandoverAcceptResponse;
 import com.mannschaft.app.billing.api.dto.PayerHandoverRequestResponse;
@@ -12,6 +13,7 @@ import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
+import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -19,6 +21,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import jakarta.validation.Valid;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -52,6 +55,8 @@ import java.util.UUID;
 public class BillingPayerHandoverController {
 
     private final BillingPayerHandoverApplicationService payerHandoverApplicationService;
+    private final BillingHandoverAcceptanceApprovalService acceptanceApproval;
+    private final BillingHandoverRevertApprovalService revertApproval;
 
     // ============================================================
     // TEAM スコープ
@@ -74,12 +79,14 @@ public class BillingPayerHandoverController {
     @PostMapping("/teams/{teamId}/billing/payer-handover-requests/{handoverRequestId}/acceptance")
     @PreAuthorize("@billingAccessGuard.canManage(authentication, T(com.mannschaft.app.billing.EntitlementScopeKind).TEAM, #teamId)")
     @Operation(summary = "チーム契約の請求担当引継を承諾",
-            description = "新 payer となる他 ADMIN が承諾する（2段目）。支払い方法未登録なら REQUIRES_PAYMENT_METHOD で差し戻す。")
+            description = "新 payer となる他 ADMIN が専用カード・初回請求を再認証して承諾する。")
     public ResponseEntity<ApiResponse<PayerHandoverAcceptResponse>> acceptForTeam(
-            @PathVariable Long teamId, @PathVariable UUID handoverRequestId) {
-        Long operatorUserId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(ApiResponse.of(payerHandoverApplicationService.accept(
-                EntitlementScopeKind.TEAM, teamId, handoverRequestId, operatorUserId)));
+            @PathVariable Long teamId, @PathVariable UUID handoverRequestId,
+            @RequestHeader(name = "X-Payment-Approval", required = false) UUID approvalId,
+            HttpServletRequest request) {
+        PaymentApprovalActor actor = PaymentApprovalActor.require(request);
+        return ResponseEntity.ok(ApiResponse.of(acceptanceApproval.accept(
+                EntitlementScopeKind.TEAM, teamId, handoverRequestId, actor, approvalId)));
     }
 
     // ============================================================
@@ -103,12 +110,14 @@ public class BillingPayerHandoverController {
     @PostMapping("/organizations/{organizationId}/billing/payer-handover-requests/{handoverRequestId}/acceptance")
     @PreAuthorize("@billingAccessGuard.canManage(authentication, T(com.mannschaft.app.billing.EntitlementScopeKind).ORG, #organizationId)")
     @Operation(summary = "組織契約の請求担当引継を承諾",
-            description = "新 payer となる他 ADMIN が承諾する（2段目）。支払い方法未登録なら REQUIRES_PAYMENT_METHOD で差し戻す。")
+            description = "新 payer となる他 ADMIN が専用カード・初回請求を再認証して承諾する。")
     public ResponseEntity<ApiResponse<PayerHandoverAcceptResponse>> acceptForOrganization(
-            @PathVariable Long organizationId, @PathVariable UUID handoverRequestId) {
-        Long operatorUserId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(ApiResponse.of(payerHandoverApplicationService.accept(
-                EntitlementScopeKind.ORG, organizationId, handoverRequestId, operatorUserId)));
+            @PathVariable Long organizationId, @PathVariable UUID handoverRequestId,
+            @RequestHeader(name = "X-Payment-Approval", required = false) UUID approvalId,
+            HttpServletRequest request) {
+        PaymentApprovalActor actor = PaymentApprovalActor.require(request);
+        return ResponseEntity.ok(ApiResponse.of(acceptanceApproval.accept(
+                EntitlementScopeKind.ORG, organizationId, handoverRequestId, actor, approvalId)));
     }
 
     // ============================================================
@@ -132,10 +141,10 @@ public class BillingPayerHandoverController {
                     + "（旧が既に次の期間へ更新済みの場合、差し戻しは不適切なことがある）。")
     public ResponseEntity<ApiResponse<PayerHandoverResumeResponse>> resumeForTeam(
             @PathVariable Long teamId, @PathVariable UUID handoverRequestId,
-            @Valid @RequestBody PayerHandoverResumeRequest request) {
-        Long operatorUserId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(ApiResponse.of(payerHandoverApplicationService.resume(
-                EntitlementScopeKind.TEAM, teamId, handoverRequestId, operatorUserId, request)));
+            @Valid @RequestBody PayerHandoverResumeRequest request,
+            @RequestHeader(name = "X-Payment-Approval", required = false) UUID approvalId,
+            HttpServletRequest servletRequest) {
+        return resume(EntitlementScopeKind.TEAM, teamId, handoverRequestId, request, approvalId, servletRequest);
     }
 
     @AlwaysReachable(category = AlwaysReachableCategory.CORE,
@@ -148,9 +157,20 @@ public class BillingPayerHandoverController {
                     + "（旧が既に次の期間へ更新済みの場合、差し戻しは不適切なことがある）。")
     public ResponseEntity<ApiResponse<PayerHandoverResumeResponse>> resumeForOrganization(
             @PathVariable Long organizationId, @PathVariable UUID handoverRequestId,
-            @Valid @RequestBody PayerHandoverResumeRequest request) {
+            @Valid @RequestBody PayerHandoverResumeRequest request,
+            @RequestHeader(name = "X-Payment-Approval", required = false) UUID approvalId,
+            HttpServletRequest servletRequest) {
+        return resume(EntitlementScopeKind.ORG, organizationId, handoverRequestId, request, approvalId, servletRequest);
+    }
+
+    private ResponseEntity<ApiResponse<PayerHandoverResumeResponse>> resume(EntitlementScopeKind kind, Long scopeId,
+            UUID handoverId, PayerHandoverResumeRequest request, UUID approvalId, HttpServletRequest servletRequest) {
         Long operatorUserId = SecurityUtils.getCurrentUserId();
+        var approval = request.target() == PayerHandoverResumeRequest.ResumeTargetValue.FAILED
+                && request.revertOldCancelSchedule() && approvalId != null
+                ? revertApproval.requireApproval(kind, scopeId, handoverId, PaymentApprovalActor.require(servletRequest), approvalId)
+                : null;
         return ResponseEntity.ok(ApiResponse.of(payerHandoverApplicationService.resume(
-                EntitlementScopeKind.ORG, organizationId, handoverRequestId, operatorUserId, request)));
+                kind, scopeId, handoverId, operatorUserId, request, approval)));
     }
 }

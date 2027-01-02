@@ -61,7 +61,7 @@ class MembershipBeneficiaryWithdrawalCancelIT extends AbstractMySqlIntegrationTe
     @Autowired private UserService userService;
     @Autowired private TransactionTemplate transactions;
     @PersistenceContext private EntityManager entityManager;
-    @MockitoBean private StripePaymentProvider stripe;
+    @MockitoBean private StripePaymentProvider stripePaymentProvider;
     // 本テストは payment の処理順を制御する。非同期配送そのものは handler の単体テストで固定する。
     @MockitoBean private WithdrawalStripeHandler withdrawalStripeHandler;
 
@@ -72,7 +72,7 @@ class MembershipBeneficiaryWithdrawalCancelIT extends AbstractMySqlIntegrationTe
 
     @BeforeEach
     void setUp() {
-        Mockito.reset(stripe);
+        Mockito.reset(stripePaymentProvider);
         payerId = insertUser("payer");
         beneficiaryId = insertUser("beneficiary");
         otherBeneficiaryId = insertUser("other");
@@ -117,7 +117,7 @@ class MembershipBeneficiaryWithdrawalCancelIT extends AbstractMySqlIntegrationTe
         assertThat(reload(sibling).getStatus()).isEqualTo(MembershipSubscriptionStatus.ACTIVE);
         for (UUID untouched : List.of(pending, cancelled, expired, sibling)) {
             assertThat(cancellations.findBySubscriptionId(untouched)).isEmpty();
-            verify(stripe, never()).cancelBillingSubscriptionImmediately(eq(stripeId(untouched)), anyString());
+            verify(stripePaymentProvider, never()).cancelBillingSubscriptionImmediately(eq(stripeId(untouched)), anyString());
         }
         assertThat(record(active).getStatus()).isEqualTo(MembershipBeneficiaryWithdrawalCancellationStatus.SUCCEEDED);
     }
@@ -129,16 +129,16 @@ class MembershipBeneficiaryWithdrawalCancelIT extends AbstractMySqlIntegrationTe
             assertThat(reload(id).getStatus()).isEqualTo(MembershipSubscriptionStatus.CANCELLED);
             assertThat(record(id).getStatus()).isEqualTo(MembershipBeneficiaryWithdrawalCancellationStatus.PENDING);
             throw new IllegalStateException("Stripe 一時障害");
-        }).when(stripe).cancelBillingSubscriptionImmediately(eq(stripeId(id)), anyString());
+        }).when(stripePaymentProvider).cancelBillingSubscriptionImmediately(eq(stripeId(id)), anyString());
 
         assertThat(service.cancelAllForBeneficiaryOnWithdrawal(beneficiaryId)).isEmpty();
         assertThat(record(id).getStatus()).isEqualTo(MembershipBeneficiaryWithdrawalCancellationStatus.FAILED);
         assertThat(record(id).getLastError()).contains("Stripe 一時障害");
 
-        doNothing().when(stripe).cancelBillingSubscriptionImmediately(eq(stripeId(id)), anyString());
+        doNothing().when(stripePaymentProvider).cancelBillingSubscriptionImmediately(eq(stripeId(id)), anyString());
         service.retryBeneficiaryWithdrawalCancellations();
         ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
-        verify(stripe, times(2)).cancelBillingSubscriptionImmediately(eq(stripeId(id)), keys.capture());
+        verify(stripePaymentProvider, times(2)).cancelBillingSubscriptionImmediately(eq(stripeId(id)), keys.capture());
         assertThat(keys.getAllValues()).containsOnly(keys.getValue());
         assertThat(record(id).getStatus()).isEqualTo(MembershipBeneficiaryWithdrawalCancellationStatus.SUCCEEDED);
     }
@@ -157,7 +157,7 @@ class MembershipBeneficiaryWithdrawalCancelIT extends AbstractMySqlIntegrationTe
         for (UUID id : List.of(prepared, notStarted)) {
             assertThat(reload(id).getStatus()).isEqualTo(MembershipSubscriptionStatus.CANCELLED);
             assertThat(record(id).getStatus()).isEqualTo(MembershipBeneficiaryWithdrawalCancellationStatus.SUCCEEDED);
-            verify(stripe).cancelBillingSubscriptionImmediately(eq(stripeId(id)), anyString());
+            verify(stripePaymentProvider).cancelBillingSubscriptionImmediately(eq(stripeId(id)), anyString());
         }
     }
 
@@ -170,7 +170,7 @@ class MembershipBeneficiaryWithdrawalCancelIT extends AbstractMySqlIntegrationTe
 
         assertThat(reload(id).getStatus()).isEqualTo(MembershipSubscriptionStatus.ACTIVE);
         assertThat(cancellations.findBySubscriptionId(id)).isEmpty();
-        verify(stripe, never()).cancelBillingSubscriptionImmediately(anyString(), anyString());
+        verify(stripePaymentProvider, never()).cancelBillingSubscriptionImmediately(anyString(), anyString());
     }
 
     @Test
@@ -186,7 +186,7 @@ class MembershipBeneficiaryWithdrawalCancelIT extends AbstractMySqlIntegrationTe
 
         assertThat(record(old).getWithdrawalAttemptId()).isEqualTo(oldAttempt);
         assertThat(record(current).getWithdrawalAttemptId()).isNotEqualTo(oldAttempt);
-        verify(stripe).cancelBillingSubscriptionImmediately(stripeId(old),
+        verify(stripePaymentProvider).cancelBillingSubscriptionImmediately(stripeId(old),
                 "withdrawal-beneficiary-cancel-" + old + "-" + oldAttempt);
         assertThat(reload(old).getStatus()).isEqualTo(MembershipSubscriptionStatus.CANCELLED);
         // 古い世代の遅い失敗報告は新しい世代の結果へ干渉しない。
@@ -199,10 +199,10 @@ class MembershipBeneficiaryWithdrawalCancelIT extends AbstractMySqlIntegrationTe
         UUID id = insertSubscription(beneficiaryId, MembershipSubscriptionStatus.ACTIVE);
         var target = txService.reserveAndCancel(id, beneficiaryId).orElseThrow();
         String key = "withdrawal-beneficiary-cancel-" + id + "-" + target.withdrawalAttemptId();
-        stripe.cancelBillingSubscriptionImmediately(stripeId(id), key);
+        stripePaymentProvider.cancelBillingSubscriptionImmediately(stripeId(id), key);
         // Stripe 成功後、DB の成功記録前にクラッシュ。
         service.retryBeneficiaryWithdrawalCancellations();
-        verify(stripe, times(2)).cancelBillingSubscriptionImmediately(stripeId(id), key);
+        verify(stripePaymentProvider, times(2)).cancelBillingSubscriptionImmediately(stripeId(id), key);
 
         txService.markFailed(id, target.withdrawalAttemptId(), "並行した古い呼出の遅延失敗");
 
@@ -219,7 +219,7 @@ class MembershipBeneficiaryWithdrawalCancelIT extends AbstractMySqlIntegrationTe
 
         assertThat(reload(id).getStatus()).isEqualTo(MembershipSubscriptionStatus.CANCELLED);
         assertThat(cancellations.findBySubscriptionId(id)).isEmpty();
-        verify(stripe, never()).cancelBillingSubscriptionImmediately(anyString(), anyString());
+        verify(stripePaymentProvider, never()).cancelBillingSubscriptionImmediately(anyString(), anyString());
     }
 
     @Test
@@ -231,7 +231,7 @@ class MembershipBeneficiaryWithdrawalCancelIT extends AbstractMySqlIntegrationTe
             stripeEntered.countDown();
             assertThat(releaseStripe.await(20, TimeUnit.SECONDS)).isTrue();
             return null;
-        }).when(stripe).cancelBillingSubscriptionImmediately(eq(stripeId(id)), anyString());
+        }).when(stripePaymentProvider).cancelBillingSubscriptionImmediately(eq(stripeId(id)), anyString());
 
         try (var executor = Executors.newSingleThreadExecutor()) {
             var initial = executor.submit(() -> service.cancelAllForBeneficiaryOnWithdrawal(beneficiaryId));
@@ -247,12 +247,12 @@ class MembershipBeneficiaryWithdrawalCancelIT extends AbstractMySqlIntegrationTe
 
         assertThat(reload(id).getStatus()).isEqualTo(MembershipSubscriptionStatus.CANCELLED);
         assertThat(record(id).getStatus()).isEqualTo(MembershipBeneficiaryWithdrawalCancellationStatus.SUCCEEDED);
-        verify(stripe).cancelBillingSubscriptionImmediately(eq(stripeId(id)), anyString());
+        verify(stripePaymentProvider).cancelBillingSubscriptionImmediately(eq(stripeId(id)), anyString());
     }
 
     private void deletedWebhook(UUID subscriptionId) {
         String payload = "deleted-" + UUID.randomUUID();
-        when(stripe.constructInvoiceEvent(payload, "test-signature")).thenReturn(
+        when(stripePaymentProvider.constructInvoiceEvent(payload, "test-signature")).thenReturn(
                 new StripePaymentProvider.InvoiceWebhookEventInfo("evt_" + UUID.randomUUID(),
                         "customer.subscription.deleted", false, stripeId(subscriptionId),
                         null, null, null, null, null, null, null, null));

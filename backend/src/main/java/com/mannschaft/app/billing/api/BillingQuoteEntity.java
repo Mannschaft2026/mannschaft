@@ -68,6 +68,10 @@ public class BillingQuoteEntity extends UuidV7Entity {
     @Column(name = "tax_snapshot", nullable = false, columnDefinition = "JSON")
     private String taxSnapshot;
 
+    /** 承認時に確定する Stripe TaxRate。確定後は別 ID へ変更しない。 */
+    @Column(name = "stripe_tax_rate_ref", length = 255)
+    private String stripeTaxRateRef;
+
     /** 初回（日割り）と翌月満額の金額 snapshot（JSON）。 */
     @Column(name = "amount_snapshot", nullable = false, columnDefinition = "JSON")
     private String amountSnapshot;

@@ -111,6 +111,7 @@ const errorMessage = ref<string | null>(null)
 const refundDialogVisible = ref(false)
 const refundTargetEscrowId = ref<string>('')
 const refundTargetMaxAmount = ref<number | null>(null)
+const refundTargetCurrency = ref('')
 
 async function load() {
   const scope = selectedScope.value
@@ -165,6 +166,7 @@ function refundableRemaining(item: ReceivedEscrowResponse): number {
 function openRefund(item: ReceivedEscrowResponse) {
   refundTargetEscrowId.value = item.escrowTransactionId
   refundTargetMaxAmount.value = refundableRemaining(item)
+  refundTargetCurrency.value = item.currency
   refundDialogVisible.value = true
 }
 
@@ -173,9 +175,9 @@ function onRefunded() {
   void load()
 }
 
-/** 円整数を通貨フォーマットで返す（最小通貨単位＝円）。 */
-function formatYen(amount: number): string {
-  return new Intl.NumberFormat(undefined, { style: 'currency', currency: 'JPY' }).format(amount)
+/** Stripe の最小通貨単位を明示し、未対応の通貨を勝手に円換算しない。 */
+function formatAmount(amount: number, currency: string): string {
+  return t('market.refundApproval.minorUnits', { amount: amount.toLocaleString(), currency })
 }
 
 /** status に応じた Tag severity。 */
@@ -302,19 +304,19 @@ onMounted(async () => {
               <div class="mt-2 grid grid-cols-2 gap-x-4 gap-y-1 text-sm text-surface-600 sm:grid-cols-3">
                 <span>
                   <span class="text-surface-400">{{ $t('market.payment.received.col.faceAmount') }}:</span>
-                  {{ formatYen(item.faceAmount) }}
+                  {{ formatAmount(item.faceAmount, item.currency) }}
                 </span>
                 <span>
                   <span class="text-surface-400">{{ $t('market.payment.received.col.chargeAmount') }}:</span>
-                  {{ formatYen(item.chargeAmount) }}
+                  {{ formatAmount(item.chargeAmount, item.currency) }}
                 </span>
                 <span>
                   <span class="text-surface-400">{{ $t('market.payment.received.col.fee') }}:</span>
-                  {{ formatYen(item.applicationFeeAmount) }}
+                  {{ formatAmount(item.applicationFeeAmount, item.currency) }}
                 </span>
                 <span>
                   <span class="text-surface-400">{{ $t('market.payment.received.col.refunded') }}:</span>
-                  {{ formatYen(item.refundedAmount) }}
+                  {{ formatAmount(item.refundedAmount, item.currency) }}
                 </span>
                 <span>
                   <span class="text-surface-400">{{ $t('market.payment.received.col.createdAt') }}:</span>
@@ -356,6 +358,7 @@ onMounted(async () => {
       v-model:visible="refundDialogVisible"
       :escrow-id="refundTargetEscrowId"
       :max-amount="refundTargetMaxAmount"
+      :currency="refundTargetCurrency"
       @refunded="onRefunded"
     />
   </div>

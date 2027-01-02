@@ -1,18 +1,28 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
+import com.mannschaft.app.billing.BillingPayerHandoverActorOperations.LockedActor;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.token.SecretTokenVault;
+import com.mannschaft.app.payment.service.PaymentMethodService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Isolation;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Objects;
+import java.util.Optional;
 import java.util.UUID;
 
 /**
@@ -40,6 +50,7 @@ public class BillingPayerHandoverTxService {
             PayerHandoverStatus.COMPLETED, PayerHandoverStatus.FAILED, PayerHandoverStatus.EXPIRED);
 
     private final BillingPayerHandoverRequestRepository handoverRequestRepository;
+    private final BillingHandoverCardSetupRepository cardSetups;
     private final BillingContractRepository billingContractRepository;
     private final ActiveContractPointerRepository activeContractPointerRepository;
     private final BillingOperationAuthorizer billingOperationAuthorizer;
@@ -48,6 +59,8 @@ public class BillingPayerHandoverTxService {
     private final com.mannschaft.app.auth.service.WithdrawalStateQueryService withdrawalStateQueryService;
     private final ApplicationEventPublisher eventPublisher;
     private final Clock clock;
+    private final PaymentApprovalService approvals;
+    private final SecretTokenVault approvalContents;
 
     // ============================================================
     // 承諾（AC-11 / AC-12 / AC-16）
@@ -57,7 +70,7 @@ public class BillingPayerHandoverTxService {
      * 承諾可否を<b>行ロック下で</b>検証する（設計書 §5.6・AC-11/AC-12/AC-25 の前段）。
      *
      * <p>状態を変えない読み取り専用の検証だが、{@code SELECT ... FOR UPDATE} を取るため
-     * 書き込みトランザクションで実行する（{@code requireCanManage} も {@code MANDATORY}）。
+     * 外側で利用者行を保護した状態で、独立した書き込みトランザクションを実行する。
      * 期限切れだけは {@code EXPIRED} への確定を伴う（設計書 §5.3）。</p>
      *
      * <p>期限切れの {@code EXPIRED} 確定は、{@link HandoverExpiredException} を {@code noRollbackFor} に
@@ -65,10 +78,12 @@ public class BillingPayerHandoverTxService {
      *
      * @return 検証済みスナップショット（支払い手段検証は tx の外で行うため本メソッドでは行わない）
      */
-    @Transactional(noRollbackFor = HandoverExpiredException.class)
-    public AcceptValidation validateAcceptable(
-            EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId, Long operatorUserId) {
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED,
+            noRollbackFor = HandoverExpiredException.class)
+    AcceptValidation validateAcceptable(
+            EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId, LockedActor actor) {
 
+        Long operatorUserId = actor.id();
         BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverRequestId);
 
         // ★IDOR: URL 由来の scope と行の scope が一致しなければ、存在自体を明かさず 404 で畳む
@@ -76,15 +91,10 @@ public class BillingPayerHandoverTxService {
         requireSameScope(handover, scopeKind, scopeId);
 
         // 認可は「行の scope と一致確認済みの引数 scope」に対して行う（AC-11）。
-        billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
+        billingOperationAuthorizer.requireCanManageForLockedActor(actor, scopeKind, scopeId);
 
-        // ★承諾者の適格性（設計書 §5.6・§5.2・Codex検分1巡目 P1-2）。
-        //   requireCanManage は「スコープの課金を管理できるか」しか見ない。設計書が承諾者として定めるのは
-        //   一貫して「対象スコープの<b>他</b> ADMIN」（＝申請時に通知を送った引継先候補と同一集合）であり、
-        //   これを検証しないと (1) 旧 payer 本人が自己承諾して支払担当が変わらないまま SWITCHING まで進む、
-        //   (2) 候補として通知もされていない権限保持者（TEAM の DEPUTY_ADMIN 等）が承諾できる、
-        //   という2つの穴が開く。候補集合は申請時と同じ resolver に一本化して判定する。
-        requireEligibleAcceptor(handover, operatorUserId);
+        // 課金管理の委任だけでは承諾できない。確定時と同じ厳密ADMIN照合を使う。
+        billingOperationAuthorizer.requireCurrentHandoverAdmin(actor, scopeKind, scopeId, handover.getOldPayerUserId());
 
         Instant now = clock.instant();
         // 直接 EXPIRED に確定してよいのは Stripe に一切触れていない REQUESTED / REQUIRES_PAYMENT_METHOD のみ。
@@ -106,15 +116,41 @@ public class BillingPayerHandoverTxService {
         //   期末後の cancel_at_period_end=false は終了済みサブスクを復旧できないため、
         //   「期末より前に FAILED として差し戻す」という安全条件が成立しない。
         //   承諾は Stripe に新サブスクを作る不可逆な一歩なので、その直前に必ず見る。
-        requirePeriodEndHeadroom(billingContractRepository
-                .findByIdAndDeletedAtIsNull(handover.getOldContractId())
-                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND)),
-                handoverRequestId);
+        BillingContractEntity contract = billingContractRepository.findByIdForUpdate(handover.getOldContractId())
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND));
+        requirePeriodEndHeadroom(contract, handoverRequestId);
 
         return new AcceptValidation(handover.getId(), handover.getScopeKind(), handover.getScopeId(),
                 handover.getOldContractId(), handover.getStatus(), handover.getPspNewSubscriptionRef(),
-                handover.getNewContractId());
+                handover.getNewContractId(), quoteAcceptanceTerms(contract));
     }
+
+    private AcceptanceTerms acceptanceTerms(BillingContractEntity contract, UUID handoverRequestId) {
+        requirePeriodEndHeadroom(contract, handoverRequestId);
+        AcceptanceTerms terms = quoteAcceptanceTerms(contract);
+        if (terms == null) {
+            throw new BusinessException(EntitlementErrorCode.HANDOVER_CONTRACT_NOT_ELIGIBLE);
+        }
+        return terms;
+    }
+
+    private AcceptanceTerms quoteAcceptanceTerms(BillingContractEntity contract) {
+        Integer price = contract.getPriceJpySnapshot();
+        Instant firstChargeAt = toInstant(contract.getCurrentPeriodEnd());
+        // Stripe Checkout が要求する試用期間終了までの猶予も確認する。
+        if (price == null || price <= 0 || firstChargeAt.isBefore(clock.instant().plus(Duration.ofHours(48)))) {
+            return null;
+        }
+        return new AcceptanceTerms(contract.getId(), contract.getPspSubscriptionRef(), buildDisplayName(contract),
+                price, firstChargeAt);
+    }
+
+    public record AcceptanceTerms(UUID oldContractId, String oldSubscriptionRef, String productName,
+                                  int monthlyJpy, Instant firstChargeAt) { }
+
+    /** 承認後の書込みで照合する、サーバー側で取得した引継ぎ内容。 */
+    public record ApprovedAcceptance(UUID approvalId, PaymentApprovalStore.Binding binding, AcceptanceTerms terms,
+                                     PaymentMethodService.SavedPaymentIdentity payer) { }
 
     /**
      * 引継要求の発行を対象スコープの他 ADMIN 全員へ通知する（設計書 §5.2・AC-9）。
@@ -137,14 +173,22 @@ public class BillingPayerHandoverTxService {
      * <p><b>旧契約には一切触れない</b>。この時点ではまだ旧サブスクへ {@code cancel_at_period_end} を
      * 設定していないため、旧契約は完全に無傷のまま維持される。</p>
      */
-    @Transactional
-    public void transitionToRequiresPaymentMethod(
-            EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId, Long operatorUserId) {
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    void transitionToRequiresPaymentMethod(EntitlementScopeKind scopeKind, Long scopeId,
+            UUID handoverRequestId, LockedActor actor, ApprovedAcceptance approval,
+            PaymentMethodService.SavedPaymentIdentity currentPayer) {
 
+        Long operatorUserId = actor.id();
         BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverRequestId);
         requireSameScope(handover, scopeKind, scopeId);
-        requireEligibleAcceptor(handover, operatorUserId);
+        billingOperationAuthorizer.requireCurrentHandoverAdmin(
+                actor, scopeKind, scopeId, handover.getOldPayerUserId());
         requireAcceptableStatus(handover, operatorUserId);
+        if (approval != null) {
+            BillingContractEntity contract = billingContractRepository.findByIdForUpdate(handover.getOldContractId())
+                    .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND));
+            requireApproval(handover, contract, operatorUserId, approval, currentPayer);
+        }
         handover.setStatus(PayerHandoverStatus.REQUIRES_PAYMENT_METHOD);
         handoverRequestRepository.save(handover);
 
@@ -213,6 +257,10 @@ public class BillingPayerHandoverTxService {
         // 次の承諾者が別 ADMIN でも正しい payer で契約を作り直せるよう、承諾者と新契約の紐付けを外す。
         handover.setNewPayerUserId(null);
         handover.setNewContractId(null);
+        handover.setCheckoutApprovalId(null);
+        handover.setCheckoutApprovalSession(null);
+        handover.setCheckoutApprovalTermsHash(null);
+        handover.setCheckoutFirstReservedAt(null);
         handoverRequestRepository.save(handover);
 
         if (newContractId != null) {
@@ -315,15 +363,18 @@ public class BillingPayerHandoverTxService {
      * <p>行ロックを取り直したうえで状態を再検証するため、{@link #validateAcceptable} との間に
      * 別 ADMIN の承諾が割り込んでも遷移が二重に成立することはない（AC-12）。</p>
      */
-    @Transactional
-    public AcceptTransition transitionToAccepted(
-            EntitlementScopeKind scopeKind, Long scopeId, UUID handoverRequestId, Long operatorUserId) {
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    AcceptTransition transitionToAccepted(EntitlementScopeKind scopeKind, Long scopeId,
+            UUID handoverRequestId, LockedActor actor, ApprovedAcceptance approval,
+            PaymentMethodService.SavedPaymentIdentity currentPayer) {
 
+        Long operatorUserId = actor.id();
         BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverRequestId);
         requireSameScope(handover, scopeKind, scopeId);
         // 承諾者の適格性は「実際に書き込む」本メソッドでも独立に検証する（public 入口ごとの二重防御）。
         // validateAcceptable を経ずに本メソッドだけを呼ばれても穴が開かないようにするため。
-        requireEligibleAcceptor(handover, operatorUserId);
+        billingOperationAuthorizer.requireCurrentHandoverAdmin(
+                actor, scopeKind, scopeId, handover.getOldPayerUserId());
         requireAcceptableStatus(handover, operatorUserId);
 
         // ★【検証対象そのものを行ロックして読む】（PR-4 Codex検分5巡目 P1-3）
@@ -341,6 +392,7 @@ public class BillingPayerHandoverTxService {
         //   不可逆な一歩】へ進んでしまう。第2〜3巡で繰り返した「CAS を取ってから外部呼び出し」と
         //   同じ原則であり、実際に書き込むこの TX が最後の防衛線である。
         requirePeriodEndHeadroom(oldContract, handover.getId());
+        if (approval != null) requireApproval(handover, oldContract, operatorUserId, approval, currentPayer);
 
         Instant now = clock.instant();
         handover.setStatus(PayerHandoverStatus.ACCEPTED);
@@ -370,13 +422,38 @@ public class BillingPayerHandoverTxService {
                     .build();
             newContractId = billingContractRepository.save(newContract).getId();
             handover.setNewContractId(newContractId);
+            if (approval != null) handover.setCheckoutFirstReservedAt(now);
+        }
+        if (approval != null) {
+            handover.setCheckoutApprovalId(approval.approvalId());
+            handover.setCheckoutApprovalSession(approval.binding().session());
+            handover.setCheckoutApprovalTermsHash(approvalContents.hash(approval.binding().contents()));
         }
         handoverRequestRepository.save(handover);
 
         return new AcceptTransition(handover.getId(), newContractId, operatorUserId,
                 oldContract.getId(), oldContract.getPriceJpySnapshot(),
                 buildDisplayName(oldContract), toInstant(oldContract.getCurrentPeriodEnd()),
-                handover.getPspNewSubscriptionRef());
+                handover.getPspNewSubscriptionRef(), handover.getCheckoutFirstReservedAt());
+    }
+
+    private void requireApproval(BillingPayerHandoverRequestEntity handover, BillingContractEntity contract,
+                                 Long operatorUserId, ApprovedAcceptance approval,
+                                 PaymentMethodService.SavedPaymentIdentity currentPayer) {
+        if (!operatorUserId.toString().equals(approval.binding().user())
+                || !handover.getId().toString().equals(approval.binding().purchaseKey())
+                || !approval.terms().equals(acceptanceTerms(contract, handover.getId()))
+                || (handover.getCheckoutApprovalTermsHash() != null
+                    && !approvalContents.matches(approval.binding().contents(), handover.getCheckoutApprovalTermsHash()))
+                || !Objects.equals(approval.payer(), currentPayer)) {
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        if (approval.approvalId().equals(handover.getCheckoutApprovalId())
+                && approval.binding().session().equals(handover.getCheckoutApprovalSession())) {
+            approvals.requireConsumed(approval.approvalId(), approval.binding());
+        } else {
+            approvals.consume(approval.approvalId(), approval.binding());
+        }
     }
 
     /**
@@ -546,7 +623,12 @@ public class BillingPayerHandoverTxService {
     public boolean markFailedPendingCleanup(UUID handoverRequestId,
             List<PayerHandoverStatus> expectedStatuses,
             boolean revertOldCancelSchedule, boolean renotify) {
-        BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverRequestId);
+        return markFailedPendingCleanup(
+                lockOrThrow(handoverRequestId), expectedStatuses, revertOldCancelSchedule, renotify);
+    }
+
+    private boolean markFailedPendingCleanup(BillingPayerHandoverRequestEntity handover,
+            List<PayerHandoverStatus> expectedStatuses, boolean revertOldCancelSchedule, boolean renotify) {
         // ★【呼び出し元ごとの期待元状態を検証する真の CAS】（PR-4 Codex検分2巡目 P1-2）
         //   是正前は「終端でなければ何でも FAILED にする」であり、これは CAS ではない。
         //   呼び出し元ごとに期待する元状態は異なる:
@@ -558,7 +640,7 @@ public class BillingPayerHandoverTxService {
         if (!expectedStatuses.contains(handover.getStatus())) {
             log.warn("柱③-B: 期待元状態と一致しないため FAILED 確定を行いません"
                             + " handoverRequestId={}, status={}, expected={}",
-                    handoverRequestId, handover.getStatus(), expectedStatuses);
+                    handover.getId(), handover.getStatus(), expectedStatuses);
             return false;
         }
         // ★【FAILED ではなく FAILING_CLEANUP（非終端）へ倒す】（PR-4 Codex検分4巡目）
@@ -605,10 +687,37 @@ public class BillingPayerHandoverTxService {
     @Transactional
     public boolean finalizeFailure(UUID handoverRequestId, boolean renotify) {
         BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverRequestId);
-        if (handover.getStatus() != PayerHandoverStatus.FAILING_CLEANUP) {
+        if (handover.getStatus() != PayerHandoverStatus.FAILING_CLEANUP
+                || handover.getCleanupRevertApprovalId() != null) {
             return false;
         }
+        closeFailedHandover(handover);
+        if (renotify) {
+            createRenewalRequest(handover);
+        }
+        return true;
+    }
 
+    /** 別の承認世代を見ていた実行者は、手動の後始末を終端化できない。 */
+    @Transactional
+    public boolean finalizeApprovedReversion(UUID handoverId, UUID approvalId) {
+        var handover = lockOrThrow(handoverId);
+        if (!approvalId.equals(handover.getCleanupRevertApprovalId())) {
+            return false;
+        }
+        if (handover.getStatus() == PayerHandoverStatus.FAILED) {
+            return true;
+        }
+        if (handover.getStatus() != PayerHandoverStatus.FAILING_CLEANUP
+                || Boolean.FALSE.equals(handover.getCleanupRevertDispatched())
+                || !matchesRevertContractForUpdate(handover)) {
+            return false;
+        }
+        closeFailedHandover(handover);
+        return true;
+    }
+
+    private void closeFailedHandover(BillingPayerHandoverRequestEntity handover) {
         handover.setStatus(PayerHandoverStatus.FAILED);
         // 差し戻しと対で old_cancel_scheduled_at を NULL クリアする（§3.6.1 R5-P2）。
         handover.setOldCancelScheduledAt(null);
@@ -626,11 +735,6 @@ public class BillingPayerHandoverTxService {
                         billingContractRepository.save(c);
                     });
         }
-
-        if (renotify) {
-            createRenewalRequest(handover);
-        }
-        return true;
     }
 
     /**
@@ -734,7 +838,7 @@ public class BillingPayerHandoverTxService {
         boolean renotify = !Boolean.FALSE.equals(handover.getCleanupRenotify());
         return new FailureCleanupTarget(handover.getId(),
                 revert ? oldSubscriptionRef : null,
-                handover.getPspNewSubscriptionRef(), revert, renotify);
+                handover.getPspNewSubscriptionRef(), revert, renotify, handover.getCleanupRevertApprovalId());
     }
 
     /**
@@ -973,13 +1077,13 @@ public class BillingPayerHandoverTxService {
      * @throws BusinessException {@code HANDOVER_NOT_FOUND}（不存在・越境）/
      *                           {@code HANDOVER_NOT_RESUMABLE}（{@code MANUAL_INTERVENTION} 以外）
      */
-    @Transactional
-    public ResumeContext loadResumeContext(EntitlementScopeKind scopeKind, Long scopeId,
-            UUID handoverRequestId, Long operatorUserId) {
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    ResumeContext loadResumeContext(EntitlementScopeKind scopeKind, Long scopeId,
+            UUID handoverRequestId, LockedActor actor) {
 
         BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverRequestId);
         requireSameScope(handover, scopeKind, scopeId);
-        billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
+        billingOperationAuthorizer.requireCanManageForLockedActor(actor, scopeKind, scopeId);
 
         // ★RESUME は MANUAL_INTERVENTION 専用の出口である（§3.6.2 遷移表）。
         //   他状態から呼べると、正常に進行中の引継を人手で SWITCHING/FAILED へ飛ばせてしまう。
@@ -995,6 +1099,195 @@ public class BillingPayerHandoverTxService {
                 handover.getPspNewSubscriptionRef());
     }
 
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    void resumeToSwitching(EntitlementScopeKind kind, Long scopeId, UUID id, LockedActor actor) {
+        var handover = lockOrThrow(id);
+        requireSameScope(handover, kind, scopeId);
+        billingOperationAuthorizer.requireCanManageForLockedActor(actor, kind, scopeId);
+        resumeToSwitching(handover);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    boolean reserveManualFailure(EntitlementScopeKind kind, Long scopeId, UUID id, LockedActor actor) {
+        var handover = lockOrThrow(id);
+        requireSameScope(handover, kind, scopeId);
+        billingOperationAuthorizer.requireCanManageForLockedActor(actor, kind, scopeId);
+        return markFailedPendingCleanup(handover, List.of(PayerHandoverStatus.MANUAL_INTERVENTION), false, false);
+    }
+
+    /** 承認画面の見積用。確定時は予約側で権限とこのスナップショットをロック下に再照合する。 */
+    // レプリカの遅延と先行SELECTのスナップショットで廃止済み権限を読み戻さない。DMLは行わない。
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    public RevertContext loadRevertContext(EntitlementScopeKind kind, Long scopeId, UUID handoverId,
+                                          Long actorId) {
+        var handover = handoverRequestRepository.findById(handoverId)
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND));
+        requireSameScope(handover, kind, scopeId);
+        billingOperationAuthorizer.requireCanPreviewHandoverReversion(actorId, kind, scopeId);
+        boolean replacing = requireRevertableStatus(handover);
+        var old = billingContractRepository.findByIdAndDeletedAtIsNull(handover.getOldContractId())
+                .orElseThrow(BillingHandoverRevertApproval::required);
+        return revertContext(handover, old, replacing);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    ResumeContext reserveApprovedReversion(EntitlementScopeKind kind, Long scopeId, UUID handoverId,
+                                           LockedActor actor, BillingHandoverRevertApproval approval) {
+        BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverId);
+        RevertContext current = requireRevertContext(handover, kind, scopeId, actor);
+        if (!actor.id().equals(approval.actor().userId()) || !current.equals(approval.context()) || approval.id() == null
+                || !current.subscriptionRef().equals(approval.quote().subscriptionId())
+                || !current.customerRef().equals(approval.quote().customerId())) {
+            throw BillingHandoverRevertApproval.required();
+        }
+        approvals.consume(approval.id(), approval.binding(kind, scopeId, handoverId));
+        handover.setStatus(PayerHandoverStatus.FAILING_CLEANUP);
+        handover.setCleanupRevertOldCancel(true);
+        handover.setCleanupRenotify(false);
+        handover.setCleanupRevertApprovalId(approval.id());
+        handover.setCleanupRevertApproverUserId(approval.actor().userId());
+        handover.setCleanupRevertSubscriptionRef(current.subscriptionRef());
+        handover.setCleanupRevertCustomerRef(current.customerRef());
+        handover.setCleanupRevertDispatched(false);
+        handover.setCleanupRevertReapprovalRequired(false);
+        handover.setCleanupRevertNextChargeAt(approval.nextChargeAt());
+        handover.setCleanupRevertQuoteHash(approvalContents.hash(
+                BillingHandoverRevertApproval.quoteContents(approval.quote(), approval.nextChargeAt())));
+        handoverRequestRepository.save(handover);
+        return new ResumeContext(handoverId, current.subscriptionRef(), handover.getPspNewSubscriptionRef());
+    }
+
+    private RevertContext requireRevertContext(BillingPayerHandoverRequestEntity handover,
+                                               EntitlementScopeKind kind, Long scopeId, LockedActor actor) {
+        requireSameScope(handover, kind, scopeId);
+        billingOperationAuthorizer.requireCanManageForLockedActor(actor, kind, scopeId);
+        boolean replacing = requireRevertableStatus(handover);
+        var old = billingContractRepository.findByIdForUpdate(handover.getOldContractId())
+                .filter(contract -> contract.getDeletedAt() == null)
+                .orElseThrow(BillingHandoverRevertApproval::required);
+        return revertContext(handover, old, replacing);
+    }
+
+    private boolean requireRevertableStatus(BillingPayerHandoverRequestEntity handover) {
+        boolean replacing = handover.getStatus() == PayerHandoverStatus.FAILING_CLEANUP
+                && handover.getCleanupRevertApprovalId() != null
+                && Boolean.TRUE.equals(handover.getCleanupRevertOldCancel())
+                && Boolean.FALSE.equals(handover.getCleanupRenotify())
+                && Boolean.FALSE.equals(handover.getCleanupRevertDispatched())
+                && Boolean.TRUE.equals(handover.getCleanupRevertReapprovalRequired());
+        if (handover.getStatus() != PayerHandoverStatus.MANUAL_INTERVENTION && !replacing) {
+            throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_RESUMABLE);
+        }
+        return replacing;
+    }
+
+    private RevertContext revertContext(BillingPayerHandoverRequestEntity handover,
+                                        BillingContractEntity old, boolean replacing) {
+        if (old.getPspSubscriptionRef() == null || old.getPspCustomerRef() == null
+                || (replacing && (!old.getPspSubscriptionRef().equals(handover.getCleanupRevertSubscriptionRef())
+                    || !old.getPspCustomerRef().equals(handover.getCleanupRevertCustomerRef())))) {
+            throw BillingHandoverRevertApproval.required();
+        }
+        return new RevertContext(old.getId(), old.getVersion(), old.getPspSubscriptionRef(),
+                old.getPspCustomerRef(), handover.getUpdatedAt(), handover.getCleanupRevertApprovalId());
+    }
+
+    /** 認可の前に対象外の scope を隠す。本照合は確定側で行ロック後にも行う。 */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    void requireHandoverScope(EntitlementScopeKind kind, Long scopeId, UUID handoverId) {
+        var handover = handoverRequestRepository.findById(handoverId)
+                .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND));
+        requireSameScope(handover, kind, scopeId);
+    }
+
+    /** ロックすべき承認者の先読み。確定側で同じ世代と承認者を再確認する。 */
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    Optional<PendingReversion> loadPendingReversion(UUID handoverId, UUID approvalId) {
+        return handoverRequestRepository.findById(handoverId)
+                .filter(handover -> isUnsentReversion(handover, approvalId))
+                .map(handover -> new PendingReversion(handover.getCleanupRevertApproverUserId()));
+    }
+
+    record PendingReversion(Long approver) { }
+    enum RevertAdvance { UNCHANGED, REAPPROVAL_REQUIRED, DISPATCH_RESERVED }
+
+    /** Stripe に送る権利と、条件変動で再承認を待つ遷移は同じ未送信世代を競う。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW, isolation = Isolation.READ_COMMITTED)
+    RevertAdvance advanceUnsentReversion(UUID handoverId, UUID approvalId, Long expectedApprover, LockedActor actor) {
+        var handover = lockOrThrow(handoverId);
+        if (!isUnsentReversion(handover, approvalId)
+                || !Objects.equals(expectedApprover, handover.getCleanupRevertApproverUserId())) {
+            return RevertAdvance.UNCHANGED;
+        }
+        boolean awaitingApproval = actor == null
+                || !actor.id().equals(expectedApprover)
+                || !billingOperationAuthorizer.canManageForLockedActor(
+                        actor, handover.getScopeKind(), handover.getScopeId());
+        if (!awaitingApproval && !matchesRevertContractForUpdate(handover)) {
+            return RevertAdvance.UNCHANGED;
+        }
+        handover.setCleanupRevertReapprovalRequired(awaitingApproval);
+        handover.setCleanupRevertDispatched(!awaitingApproval);
+        handover.setCleanupRevertApproverUserId(null);
+        handoverRequestRepository.save(handover);
+        return awaitingApproval ? RevertAdvance.REAPPROVAL_REQUIRED : RevertAdvance.DISPATCH_RESERVED;
+    }
+
+    static boolean isUnsentReversion(BillingPayerHandoverRequestEntity handover, UUID approvalId) {
+        return handover.getStatus() == PayerHandoverStatus.FAILING_CLEANUP
+                && approvalId.equals(handover.getCleanupRevertApprovalId())
+                && Boolean.FALSE.equals(handover.getCleanupRevertDispatched())
+                && !Boolean.TRUE.equals(handover.getCleanupRevertReapprovalRequired());
+    }
+
+    /** AFTER_COMMIT の退会処理から呼ぶ。未送信の承認は再承認待ちにし、承認者との参照を消す。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void purgeRevertApprover(Long userId) {
+        handoverRequestRepository.clearRevertApprover(userId, PayerHandoverStatus.FAILING_CLEANUP, clock.instant());
+    }
+
+    /** 退会確定・再試行では、個人のカード仮登録も同じトランザクションで消去する。 */
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void purgeHandoverPersonalData(Long userId) {
+        purgeRevertApprover(userId);
+        cardSetups.deleteAllForPurge(userId);
+    }
+
+    private boolean matchesRevertContractForUpdate(BillingPayerHandoverRequestEntity handover) {
+        return billingContractRepository.findByIdForUpdate(handover.getOldContractId())
+                .filter(old -> Objects.equals(old.getPspSubscriptionRef(), handover.getCleanupRevertSubscriptionRef()))
+                .filter(old -> Objects.equals(old.getPspCustomerRef(), handover.getCleanupRevertCustomerRef()))
+                .isPresent();
+    }
+
+    @Transactional(readOnly = true)
+    public Optional<RevertIntent> loadRevertIntent(UUID handoverId) {
+        return handoverRequestRepository.findById(handoverId)
+                .filter(handover -> handover.getCleanupRevertApprovalId() != null)
+                .map(handover -> new RevertIntent(handover.getCleanupRevertApprovalId(),
+                        handover.getCleanupRevertSubscriptionRef(), handover.getCleanupRevertCustomerRef(),
+                        handover.getCleanupRevertQuoteHash(), handover.getCleanupRevertDispatched(),
+                        Boolean.TRUE.equals(handover.getCleanupRevertReapprovalRequired()),
+                        approvedRevertPeriodEnd(handover)));
+    }
+
+    private Instant approvedRevertPeriodEnd(BillingPayerHandoverRequestEntity handover) {
+        if (handover.getCleanupRevertNextChargeAt() != null) {
+            return handover.getCleanupRevertNextChargeAt();
+        }
+        // 移行前の送信結果の照合には、同じ契約に保持中の期末を使う。
+        return billingContractRepository.findByIdAndDeletedAtIsNull(handover.getOldContractId())
+                .map(BillingContractEntity::getCurrentPeriodEnd)
+                .map(this::toInstant)
+                .orElse(null);
+    }
+
+    public record RevertContext(UUID contractId, Long contractVersion, String subscriptionRef,
+                                String customerRef, Instant handoverUpdatedAt, UUID previousApprovalId) { }
+
+    public record RevertIntent(UUID approvalId, String subscriptionRef, String customerRef, String quoteHash,
+                               Boolean dispatched, boolean requiresReapproval, Instant nextChargeAt) { }
+
     /**
      * {@code RESUME → 切替再試行}: {@code MANUAL_INTERVENTION} から {@code SWITCHING} へ戻す
      * （設計書 §3.6.2 出口(i)・AC-37）。
@@ -1002,16 +1295,14 @@ public class BillingPayerHandoverTxService {
      * <p>戻したあとの再評価は切替バッチが行う（本メソッドは切替TXを実行しない）。運用者が
      * Stripe 側の実データを解消済みであれば、次回の切替バッチが実行前チェックを通して切り替える。</p>
      */
-    @Transactional
-    public void resumeToSwitching(UUID handoverRequestId) {
-        BillingPayerHandoverRequestEntity handover = lockOrThrow(handoverRequestId);
+    private void resumeToSwitching(BillingPayerHandoverRequestEntity handover) {
         if (handover.getStatus() != PayerHandoverStatus.MANUAL_INTERVENTION) {
             throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_RESUMABLE);
         }
         handover.setStatus(PayerHandoverStatus.SWITCHING);
         handoverRequestRepository.save(handover);
         log.info("柱③-B: 運用者の RESUME により引継を SWITCHING へ戻しました handoverRequestId={}",
-                handoverRequestId);
+                handover.getId());
     }
 
     /**
@@ -1156,14 +1447,6 @@ public class BillingPayerHandoverTxService {
     }
 
     /**
-     * 承諾者が「対象スコープの<b>他</b> ADMIN」であることを要求する（設計書 §5.6・Codex検分1巡目 P1-2）。
-     *
-     * <p>判定は申請時に通知先を決めたのと同一の {@link BillingPayerHandoverCandidateResolver} に委ね、
-     * 「通知を受け取る者」と「承諾できる者」が常に同じ集合であることを保証する。
-     * スコープの一致と管理権限は呼び出し側で検証済みであり、契約の存在は既に相手に見えているため、
-     * ここは 404 で畳まず 403（{@code HANDOVER_NOT_ELIGIBLE_ACCEPTOR}）を返す。</p>
-     */
-    /**
      * 承諾を受け付けてよい状態かを検証する（設計書 §3.6・Codex検分3巡目 P1）。
      *
      * <p>通常の入口は {@code REQUESTED}（新規・巻き戻し後）と {@code REQUIRES_PAYMENT_METHOD}（差し戻し後）。
@@ -1199,15 +1482,6 @@ public class BillingPayerHandoverTxService {
         throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_ACCEPTABLE);
     }
 
-    private void requireEligibleAcceptor(
-            BillingPayerHandoverRequestEntity handover, Long operatorUserId) {
-        if (!candidateResolver.isEligibleAcceptor(
-                handover.getScopeKind(), handover.getScopeId(),
-                handover.getOldPayerUserId(), operatorUserId)) {
-            throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_ELIGIBLE_ACCEPTOR);
-        }
-    }
-
     /**
      * {@code billing_contracts} の壁時計（{@link LocalDateTime}）を {@link Instant} へ変換する。
      *
@@ -1219,7 +1493,7 @@ public class BillingPayerHandoverTxService {
         return value == null ? null : value.atZone(clock.getZone()).toInstant();
     }
 
-    private String buildDisplayName(BillingContractEntity contract) {
+    static String buildDisplayName(BillingContractEntity contract) {
         return contract.getContractKind() == ContractKind.PLAN
                 ? "Mannschaft プラン: " + contract.getPlanKey()
                 : "Mannschaft 機能: " + contract.getFeatureKey();
@@ -1233,13 +1507,25 @@ public class BillingPayerHandoverTxService {
     public record AcceptValidation(
             UUID handoverRequestId, EntitlementScopeKind scopeKind, Long scopeId,
             UUID oldContractId, PayerHandoverStatus status,
-            String existingNewSubscriptionRef, UUID existingNewContractId) {
+            String existingNewSubscriptionRef, UUID existingNewContractId, AcceptanceTerms quotedTerms) {
+        public AcceptanceTerms requireQuotedTerms() {
+            if (quotedTerms == null) {
+                throw new BusinessException(EntitlementErrorCode.HANDOVER_CONTRACT_NOT_ELIGIBLE);
+            }
+            return quotedTerms;
+        }
     }
 
     /** {@code ACCEPTED} 遷移の結果（{@link #transitionToAccepted}）。 */
     public record AcceptTransition(
             UUID handoverRequestId, UUID newContractId, Long newPayerUserId, UUID oldContractId,
-            Integer priceJpy, String displayName, Instant oldPeriodEnd, String existingNewSubscriptionRef) {
+            Integer priceJpy, String displayName, Instant oldPeriodEnd, String existingNewSubscriptionRef,
+            Instant checkoutFirstReservedAt) {
+        public AcceptTransition(UUID handoverRequestId, UUID newContractId, Long newPayerUserId, UUID oldContractId,
+                Integer priceJpy, String displayName, Instant oldPeriodEnd, String existingNewSubscriptionRef) {
+            this(handoverRequestId, newContractId, newPayerUserId, oldContractId, priceJpy, displayName,
+                    oldPeriodEnd, existingNewSubscriptionRef, null);
+        }
     }
 
     /** 引継確定（{@code checkout.session.completed}）の結果（{@link #markSwitching}）。 */
@@ -1269,7 +1555,7 @@ public class BillingPayerHandoverTxService {
      */
     public record FailureCleanupTarget(
             UUID handoverRequestId, String oldSubscriptionRef, String newSubscriptionRef,
-            boolean revertOldCancelSchedule, boolean renotify) {
+            boolean revertOldCancelSchedule, boolean renotify, UUID revertApprovalId) {
     }
 
     /** {@code RESUME} の前提情報（{@link #loadResumeContext}・AC-37）。 */

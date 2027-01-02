@@ -3,17 +3,19 @@ package com.mannschaft.app.payment;
 import com.mannschaft.app.auth.service.ParentalConsentService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.family.service.CareLinkService;
 import com.mannschaft.app.organization.service.OrganizationMembershipService;
 import com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate;
 import com.mannschaft.app.payment.service.PaymentBeneficiarySettingService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 
@@ -22,6 +24,7 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -42,8 +45,15 @@ class PaymentBeneficiaryEligibilityGateTest {
     @Mock private ParentalConsentService parentalConsentService;
     @Mock private CareLinkService careLinkService;
 
-    @InjectMocks
     private PaymentBeneficiaryEligibilityGate gate;
+
+    @BeforeEach
+    void wireEligibilityGate() {
+        var scopeAccess = new ScopeContentAccessGate(accessControlService, null, null, organizationMembershipService,
+                parentalConsentService, careLinkService);
+        gate = new PaymentBeneficiaryEligibilityGate(null, scopeAccess, paymentBeneficiarySettingService,
+                parentalConsentService, careLinkService);
+    }
 
     private static final Long VIEWER_ID = 100L;
     private static final Long BENEFICIARY_ID = 200L;
@@ -109,6 +119,7 @@ class PaymentBeneficiaryEligibilityGateTest {
             given(accessControlService.hasRoleOrAbove(BENEFICIARY_ID, ORG_ID, "ORGANIZATION", "MEMBER")).willReturn(true);
 
             assertThat(gate.isBeneficiaryEligible(BENEFICIARY_ID, null, ORG_ID)).isTrue();
+            verifyNoInteractions(organizationMembershipService);
         }
 
         @Test
@@ -116,9 +127,22 @@ class PaymentBeneficiaryEligibilityGateTest {
         void 組織配下チーム会員は適格() {
             given(paymentBeneficiarySettingService.isMemberOnly(null, ORG_ID)).willReturn(true);
             given(accessControlService.hasRoleOrAbove(BENEFICIARY_ID, ORG_ID, "ORGANIZATION", "MEMBER")).willReturn(false);
-            given(organizationMembershipService.isInOrgDistributionAudience(ORG_ID, BENEFICIARY_ID, false)).willReturn(true);
+            given(organizationMembershipService.isInOrgDistributionAudience(ORG_ID, BENEFICIARY_ID, false))
+                    .willAnswer(invocation -> {
+                        assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+                        return true;
+                    });
 
-            assertThat(gate.isBeneficiaryEligible(BENEFICIARY_ID, null, ORG_ID)).isTrue();
+            TransactionSynchronizationManager.setActualTransactionActive(true);
+            try {
+                assertThat(gate.isBeneficiaryEligible(BENEFICIARY_ID, null, ORG_ID)).isTrue();
+            } finally {
+                TransactionSynchronizationManager.setActualTransactionActive(false);
+            }
+            var checks = inOrder(paymentBeneficiarySettingService, accessControlService, organizationMembershipService);
+            checks.verify(paymentBeneficiarySettingService).isMemberOnly(null, ORG_ID);
+            checks.verify(accessControlService).hasRoleOrAbove(BENEFICIARY_ID, ORG_ID, "ORGANIZATION", "MEMBER");
+            checks.verify(organizationMembershipService).isInOrgDistributionAudience(ORG_ID, BENEFICIARY_ID, false);
         }
 
         @Test

@@ -1,9 +1,8 @@
 package com.mannschaft.app.payment.service;
 
-import com.mannschaft.app.auth.service.ParentalConsentService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.family.service.CareLinkService;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
 import com.mannschaft.app.payment.PayerRelationship;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
@@ -36,9 +35,7 @@ import org.springframework.transaction.annotation.Transactional;
  * <p><b>ドメイン境界:</b> {@code @Transactional(readOnly)} は payment ドメインに閉じる。
  * user/team は ID のみ受け取り Entity を直接参照しない。ADMIN 判定は共通ヘルパー
  * {@link AccessControlService} を経由する（role ドメインへの直接越境を避ける）。
- * GUARDIAN 経路の保護者リンク照会は auth の {@link ParentalConsentService} / family の
- * {@link CareLinkService} の公開 boolean メソッド経由で行い、両ドメインの Entity / Repository を
- * 直接参照しない。</p>
+ * GUARDIAN 経路の保護者リンク照会は {@link ScopeContentAccessGate#isApprovedPaymentGuardian} に委譲する。</p>
  *
  * <p>設計書: docs/features/F08.9_membership_billing_paywall/03_security.md §2</p>
  */
@@ -49,9 +46,7 @@ import org.springframework.transaction.annotation.Transactional;
 public class PaymentAuthorizationService {
 
     private final PaymentItemService paymentItemService;
-    private final AccessControlService accessControlService;
-    private final ParentalConsentService parentalConsentService;
-    private final CareLinkService careLinkService;
+    private final ScopeContentAccessGate scopeAccess;
     /**
      * 後見切替セッション（acting-as）判定用の RequestScope Bean（F14.1）。
      * 単一スコープの本 Service へは Spring の scoped proxy（{@code @RequestScope} 既定の
@@ -98,7 +93,6 @@ public class PaymentAuthorizationService {
         // 2. GUARDIAN / GUARDIAN_PROXY — 保護者リンクによる権原（毎回実行時評価・キャッシュしない）。
         //    parental_consent_links(child=beneficiary, parent=payer).status == APPROVED → 権原成立
         //    user_care_links(recipient=beneficiary, watcher=payer, relationship=PARENT).status == ACTIVE → 権原成立
-        //    ドメイン境界遵守: auth/family の Entity/Repository を直接参照せず、各 Service の公開 boolean メソッド経由で判定する。
         if (isGuardian(payerUserId, beneficiaryUserId)) {
             // [P3c-2] 後見切替セッション中（X-Proxy-For-User-Id 付き・isProxy）の保護者代理払いは
             //   GUARDIAN_PROXY として区別記録する（「子の自己払い」と誤読させない・03_security §2）。
@@ -131,8 +125,7 @@ public class PaymentAuthorizationService {
      *   <li>family: user_care_links（recipient=beneficiary, watcher=payer, relationship=PARENT, status=ACTIVE）</li>
      * </ul>
      *
-     * <p>ドメイン境界遵守のため auth/family の Entity/Repository を直接参照せず、各 Service の
-     * 公開 boolean メソッドのみを呼ぶ。判定はキャッシュせず毎回実行時評価する
+     * <p>照会は {@link ScopeContentAccessGate#isApprovedPaymentGuardian} に委譲し、キャッシュせず毎回実行時評価する
      * （保護者リンク取消で即時に権原消失するため・03_security §2「権原の失効」）。</p>
      *
      * <p>継続課金の操作認可（{@code MembershipSubscriptionService} の解約・スキップ・再開）からも呼ばれる
@@ -140,20 +133,12 @@ public class PaymentAuthorizationService {
      * 「受益者本人」を保護者と誤認させないよう、保護者リンクだけを評価する本メソッドを公開している。
      * 同一人物（{@code userId == beneficiaryUserId}）は保護者ではないので {@code false} を返す。</p>
      *
-     * <p>名前は private だった頃の {@code isGuardian} のまま公開している。本クラスはクラス単位の
-     * {@code @Transactional(readOnly)} なので全メソッドが D-3T 番人の入口になり、改名すると同じ既存負債
-     * （auth / family の Repository への到達）が凍結ストア上で「新規違反」として現れるため（ストアは増やさない）。</p>
-     *
      * @param guardianUserId    保護者かを判定するユーザー
      * @param beneficiaryUserId 受益者（子）
      * @return 承認済み保護者、または見守り PARENT が ACTIVE なら {@code true}
      */
     public boolean isGuardian(Long guardianUserId, Long beneficiaryUserId) {
-        if (guardianUserId == null || beneficiaryUserId == null || guardianUserId.equals(beneficiaryUserId)) {
-            return false;
-        }
-        return parentalConsentService.isApprovedGuardian(guardianUserId, beneficiaryUserId)
-                || careLinkService.isActiveParentWatcher(guardianUserId, beneficiaryUserId);
+        return scopeAccess.isApprovedPaymentGuardian(guardianUserId, beneficiaryUserId);
     }
 
     /**
@@ -211,10 +196,10 @@ public class PaymentAuthorizationService {
         }
         PaymentItemEntity item = paymentItemService.findByIdOrThrow(paymentItemId);
         if (item.getTeamId() != null) {
-            return accessControlService.isAdminOrAbove(payerUserId, item.getTeamId(), "TEAM");
+            return scopeAccess.isAdminOrAboveForWrite(payerUserId, item.getTeamId(), "TEAM");
         }
         if (item.getOrganizationId() != null) {
-            return accessControlService.isAdminOrAbove(payerUserId, item.getOrganizationId(), "ORGANIZATION");
+            return scopeAccess.isAdminOrAboveForWrite(payerUserId, item.getOrganizationId(), "ORGANIZATION");
         }
         // スコープ未設定の不整合データは ADMIN 判定不能 → 拒否側（fail-safe）に倒す。
         log.warn("payment_item にスコープ（team/org）が設定されていません: itemId={}", paymentItemId);

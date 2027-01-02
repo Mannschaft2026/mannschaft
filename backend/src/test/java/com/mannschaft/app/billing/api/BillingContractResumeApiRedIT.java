@@ -37,7 +37,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("PR6a 解約撤回 API（C群 AC-40〜46・試練 red）")
-class BillingContractResumeApiRedIT extends AbstractBillingCancelResumeApiIT {
+class BillingContractResumeApiRedIT extends AbstractApprovedBillingResumeApiIT {
 
     private static final String SUB_REF = "sub_pr6a_resume";
 

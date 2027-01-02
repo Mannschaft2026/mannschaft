@@ -3,6 +3,8 @@ package com.mannschaft.app.billing.api;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import jakarta.servlet.http.HttpServletRequest;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.api.dto.BillingChangePreviewRequest;
 import com.mannschaft.app.billing.api.dto.BillingChangePreviewResponse;
@@ -71,6 +73,7 @@ public class BillingPlanChangeController {
     /** AC-47: 同一 Idempotency-Key の再送は同一レスポンスを返し Stripe 呼び出しは1回にする。 */
     private final BillingDurableIdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
+    private final BillingPlanApprovalService planApproval;
 
     /**
      * 事前見積り（AC-1〜24）。
@@ -116,14 +119,15 @@ public class BillingPlanChangeController {
     public ResponseEntity<ApiResponse<BillingContractChangeResponse>> change(
             @PathVariable UUID contractId,
             @Valid @RequestBody BillingPlanChangeRequest request,
-            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 36) String idempotencyKey) {
+            @RequestHeader("Idempotency-Key") @NotBlank @Size(max = 36) String idempotencyKey, HttpServletRequest servletRequest) {
         long actorId = SecurityUtils.getCurrentUserId();
         // AC-124: 認可判定より先に冪等台帳へ書かない（PR6a のcancel/resumeと同じ順序）。
         // authorize() は非認可時に BusinessException(403/404) を投げて return し、
         // 以降の idempotencyService.begin() へは進ませない。
         changeService.authorize(actorId, contractId);
+        PaymentApprovalActor paymentActor = PaymentApprovalActor.require(servletRequest);
         String path = String.format(CHANGES_PATH_FORMAT, contractId);
-        String requestHash = requestHash(actorId, METHOD_CHANGE, path, request);
+        String requestHash = requestHash(actorId, METHOD_CHANGE, path, request, paymentActor.sessionHash());
         String leaseOwner = UUID.randomUUID().toString();
         BillingIdempotencyDecision decision =
                 idempotencyService.begin(actorId, METHOD_CHANGE, path, idempotencyKey, requestHash, leaseOwner);
@@ -132,13 +136,14 @@ public class BillingPlanChangeController {
             throw new BillingIdempotencyProcessingException(decision.retryAfterSeconds());
         }
         if (decision.kind() == BillingIdempotencyDecisionKind.REPLAY) {
+            planApproval.requireAttempt(paymentActor, contractId, null, request.transactionId(), request.previewId());
             return replay(decision);
         }
 
         String requestBody = objectMapper.writeValueAsString(request);
         BillingContractChangeResponse body;
         try {
-            body = changeService.change(actorId, contractId, request, idempotencyKey, requestBody);
+            body = changeService.change(actorId, contractId, request, idempotencyKey, requestBody, paymentActor);
         } catch (RuntimeException e) {
             // 失敗は FAILED で確定させる（本文は保存しないので、同じキーの再送は 021/409）。
             idempotencyService.fail(decision.id(), leaseOwner);
@@ -170,8 +175,8 @@ public class BillingPlanChangeController {
     }
 
     /** {@code BillingContractCancelResumeController#requestHash} と同一の算式（区切りは改行）。 */
-    private String requestHash(Long actorId, String method, String path, Object request) {
-        String canonical = String.join("\n", String.valueOf(actorId), method, path, writeJson(request));
+    private String requestHash(Long actorId, String method, String path, Object request, String session) {
+        String canonical = String.join("\n", String.valueOf(actorId), method, path, writeJson(request), session);
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));

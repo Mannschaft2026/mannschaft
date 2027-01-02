@@ -1,6 +1,13 @@
 package com.mannschaft.app.payment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.payment.service.MembershipInitialApprovalService;
+import com.mannschaft.app.payment.service.MembershipResumeApprovalService;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.beans.factory.annotation.Autowired;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.AlwaysReachable;
 import com.mannschaft.app.common.featuregate.AlwaysReachableCategory;
@@ -58,6 +65,18 @@ public class MembershipSubscriptionController {
     /** CMP-261203-2043: 期末解約（意図先行の 3 段）のオーケストレータ。 */
     private final MembershipUserCancelService membershipUserCancelService;
     private final PaymentItemAccessFacade paymentItemAccessFacade;
+    private MembershipInitialApprovalService membershipInitialApprovalService;
+    private MembershipResumeApprovalService membershipResumeApprovalService;
+    @Autowired
+    void setMembershipInitialApprovalService(MembershipInitialApprovalService service) {
+        this.membershipInitialApprovalService = service;
+    }
+    @Autowired
+    void setMembershipResumeApprovalService(MembershipResumeApprovalService service) {
+        this.membershipResumeApprovalService = service;
+    }
+    public record ResumeApprovalRequest(UUID transactionId) { }
+
 
     /**
      * 継続課金に加入する（案b・初回単発 charge＋次サイクル Subscription・設計書 02 §4.1）。
@@ -85,15 +104,15 @@ public class MembershipSubscriptionController {
     public ResponseEntity<ApiResponse<MembershipSubscriptionResponse>> subscribe(
             @PathVariable Long itemId,
             @RequestHeader(value = "Idempotency-Key", required = false) String idempotencyKeyHeader,
-            @Valid @RequestBody SubscribeRequest request) {
+            @Valid @RequestBody SubscribeRequest request, HttpServletRequest httpRequest) {
 
-        Long payerUserId = SecurityUtils.getCurrentUserId();
-        String idempotencyKey = idempotencyKeyHeader != null ? idempotencyKeyHeader
-                : request.getIdempotencyKey() != null ? request.getIdempotencyKey()
-                : UUID.randomUUID().toString();
-
-        MembershipSubscriptionResponse response = paymentItemAccessFacade.subscribe(
-                itemId, payerUserId, request.getBeneficiaryUserId(), request.getBillingAnchorDay(), idempotencyKey);
+        var actor = PaymentApprovalActor.require(httpRequest);
+        if (request.getTransactionId() == null) {
+            paymentItemAccessFacade.requireSubscriptionPurchase(itemId, actor.userId(), request.getBeneficiaryUserId());
+            throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        }
+        MembershipSubscriptionResponse response = membershipInitialApprovalService.execute(
+                itemId, request.getBeneficiaryUserId(), request.getBillingAnchorDay(), actor, request.getTransactionId());
 
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -163,9 +182,14 @@ public class MembershipSubscriptionController {
     @AuthorizedInService
     @PostMapping("/api/v1/membership-subscriptions/{id}/resume")
     @Operation(summary = "継続課金 スキップ解除・再開（F08.9 P5 第四波）")
-    public ResponseEntity<ApiResponse<MembershipSubscriptionResponse>> resume(@PathVariable UUID id) {
-        Long actorUserId = SecurityUtils.getCurrentUserId();
-        return ResponseEntity.ok(ApiResponse.of(paymentItemAccessFacade.resume(id, actorUserId)));
+    public ResponseEntity<ApiResponse<MembershipSubscriptionResponse>> resume(
+            @PathVariable UUID id, @RequestBody(required = false) ResumeApprovalRequest body,
+            HttpServletRequest request) {
+        var actor = PaymentApprovalActor.require(request);
+        // 承認の状態を返す前に、不在と無権原を同じ 404 に揃える。
+        membershipSubscriptionService.findOwnedOrThrow(id, actor.userId());
+        if (body == null || body.transactionId() == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        return ResponseEntity.ok(ApiResponse.of(membershipResumeApprovalService.execute(id, actor, body.transactionId())));
     }
 
     /**

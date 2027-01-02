@@ -10,13 +10,9 @@ import java.util.Objects;
 /**
  * 柱③-B 請求担当引継: 引継先候補（＝承諾できる者）の単一の定義（設計書 §5.2・§5.5・§5.6）。
  *
- * <p>設計書は引継の受け手を一貫して「対象スコープの<b>他</b> ADMIN」と表現する（§5.2 の通知先、
- * §5.5 の「引継先候補なし」5分岐、§3 のフロー図「対象スコープの他 ADMIN が承諾」）。
- * この「他 ADMIN」の判定は<b>申請時（候補の有無）と承諾時（承諾者の適格性）の両方で必要</b>であり、
- * 二箇所に別々の実装を置くと片方だけが緩む。実際に Codex 検分1巡目 P1-2 で、申請時は候補集合で
- * 絞っているのに承諾時は {@code requireCanManage} しか見ておらず、<b>旧 payer 本人の自己承諾</b>や
- * <b>候補外の権限保持者（DEPUTY_ADMIN 等）による承諾</b>が通る不整合が検出された。
- * 本クラスはその判定を1箇所に集約し、両経路が同じ集合を参照することを保証する。</p>
+ * <p>設計書は引継の受け手を一貫して「対象スコープの他 ADMIN」と定める。
+ * このクラスは申請と再要求の通知先を取得する。承諾では
+ * {@link BillingOperationAuthorizer} が同じ条件を操作者の保護下で再確認する。</p>
  *
  * <p><b>旧 payer を除外する理由</b>: 引継は「旧 payer から他者へ支払responsibilityを移す」操作であり、
  * 旧 payer 自身が承諾しても支払担当は変わらない。§5.5 ①（ADMIN が退会者1人だけ）を
@@ -46,8 +42,7 @@ public class BillingPayerHandoverCandidateResolver {
      *
      * <p><b>ORG / TEAM とも ADMIN ロールのみに厳密に絞る</b>（設計書 §5.6「当該スコープの ADMIN ロールを
      * 持つユーザーのみ許可」・AC-11）。ORG 側で {@code getAdminUserIdsByOrganizationId} を使ってはならない
-     * ——同メソッドは名前に反して DEPUTY_ADMIN も返すため、DEPUTY_ADMIN が引継先候補に混入し、
-     * 承諾者判定を本メソッドに委ねている以上そのまま<b>承諾もできてしまう</b>（Codex検分2巡目 P1-1）。
+     * 同メソッドは DEPUTY_ADMIN も返すため、引継先候補に混入する（Codex検分2巡目 P1-1）。
      * ロール名を明示する {@code getUserIdsByOrganizationIdAndRoleName} を使い、TEAM 側の
      * {@code getUserIdsByTeamIdAndRoleName} と母集合の定義を揃える。</p>
      *
@@ -70,17 +65,5 @@ public class BillingPayerHandoverCandidateResolver {
                 .filter(userId -> !userId.equals(oldPayerUserId))
                 .distinct()
                 .toList();
-    }
-
-    /**
-     * 指定ユーザーが当該スコープの引継先候補（＝承諾できる他 ADMIN）かを判定する（設計書 §5.6）。
-     */
-    public boolean isEligibleAcceptor(
-            EntitlementScopeKind scopeKind, Long scopeId, Long oldPayerUserId, Long operatorUserId) {
-
-        if (operatorUserId == null) {
-            return false;
-        }
-        return candidateAdminUserIds(scopeKind, scopeId, oldPayerUserId).contains(operatorUserId);
     }
 }

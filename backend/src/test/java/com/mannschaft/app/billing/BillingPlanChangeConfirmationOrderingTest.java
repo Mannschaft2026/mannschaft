@@ -6,6 +6,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.billing.api.BillingInvoiceJpaRepository;
+import com.mannschaft.app.billing.api.BillingPlanInvoiceApprovalEvidence;
 import com.mannschaft.app.billing.invoice.BillingInvoiceOwner;
 import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionService;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
@@ -103,7 +104,7 @@ class BillingPlanChangeConfirmationOrderingTest {
         BillingPlanChangeConfirmationService confirmationService =
                 new BillingPlanChangeConfirmationService(
                         changeRepository, contractRepository, sagaService, billingPaymentGateway,
-                        invoiceRepository, parser, auditLogService);
+                        invoiceRepository, parser, auditLogService, mock(BillingPlanInvoiceApprovalEvidence.class));
         BillingWebhookEventGate gate = new BillingWebhookEventGate(idempotencyService, parser);
         webhookService = new BillingSubscriptionWebhookService(
                 stripePaymentProvider, idempotencyService, billingContractService,
@@ -114,8 +115,8 @@ class BillingPlanChangeConfirmationOrderingTest {
                 mock(org.springframework.context.ApplicationEventPublisher.class),
                 mock(com.mannschaft.app.billing.api.BillingCustomerJpaRepository.class),
                 mock(BillingContractPriceReconcileRequestRecorder.class),
-                mock(com.mannschaft.app.billing.api.CampaignCheckoutService.class),
-                new TransactionTemplate(mock(PlatformTransactionManager.class)));
+                mock(com.mannschaft.app.billing.api.BillingCheckoutRecoveryRenewal.class),
+                mock(com.mannschaft.app.billing.api.CampaignCheckoutService.class), testTransactionTemplate());
 
         // Saga は PR6a 資産。ここでは「reflection を1回実行して結果を返す」ことだけを模す。
         given(sagaService.applyAndFinalize(any(UUID.class), any(), any())).willAnswer(invocation -> {
@@ -335,5 +336,11 @@ class BillingPlanChangeConfirmationOrderingTest {
                 .build();
         contract.setId(contractId);
         return contract;
+    }
+    private static TransactionTemplate testTransactionTemplate() {
+        var manager = org.mockito.Mockito.mock(PlatformTransactionManager.class);
+        org.mockito.Mockito.lenient().when(manager.getTransaction(org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> new org.springframework.transaction.support.SimpleTransactionStatus());
+        return new TransactionTemplate(manager);
     }
 }

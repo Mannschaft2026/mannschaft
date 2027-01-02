@@ -54,7 +54,7 @@ class ConnectChargeServiceCaptureTest {
 
     private ConnectChargeService service() {
         // capture は escrow 保存値ベース（policy 解決を伴わない）ため resolver は未使用（モックのみ渡す）。
-        return new ConnectChargeService(
+        return ConnectChargeTestFixtures.create(
                 escrowTransactionRepository, connectAccountRepository,
                 feeCalculator, stripePaymentProvider, accessControlService, ledgerEntryRepository,
                 refundRepository, new com.mannschaft.app.payment.connect.PayeeScopeResolver(), feePolicyResolver,

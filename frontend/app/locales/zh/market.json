@@ -1,5 +1,12 @@
 {
   "market": {
+    "refundApproval": {
+      "minorUnits": "{amount} {currency}（最小货币单位）",
+      "noAmount": "取消预授权（无退款金额）",
+      "noOp": "退款或取消已完成",
+      "summary": "原交易：{source}；退回 {payer} 的原支付方式；手续费承担方：{mode}；结算额：{settlement}",
+      "unitHint": "请以 {currency} 的最小货币单位输入金额。"
+    },
     "title": "市（Ichi）集市",
     "listing": {
       "label": "招募札",

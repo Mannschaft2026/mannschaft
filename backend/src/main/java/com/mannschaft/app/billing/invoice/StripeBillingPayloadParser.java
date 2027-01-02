@@ -150,8 +150,13 @@ public class StripeBillingPayloadParser {
         return dataObject(payload, "subscription").map(node -> {
             JsonNode items = node.path("items").path("data");
             String currentItemPriceRef = null;
+            Long currentItemQuantity = null;
             if (items.isArray() && !items.isEmpty()) {
                 currentItemPriceRef = text(items.get(0).path("price"), "id");
+                if (items.size() == 1 && node.path("items").path("has_more").isBoolean()
+                        && !node.path("items").path("has_more").booleanValue()) {
+                    currentItemQuantity = longOrNull(items.get(0), "quantity");
+                }
             }
             JsonNode pendingUpdate = node.path("pending_update");
             Long pendingUpdateExpiresAt = pendingUpdate.isObject() ? longOrNull(pendingUpdate, "expires_at") : null;
@@ -163,7 +168,8 @@ public class StripeBillingPayloadParser {
                     billingOperationId,
                     longOrNull(node, "current_period_end"),
                     currentItemPriceRef,
-                    pendingUpdateExpiresAt);
+                    pendingUpdateExpiresAt,
+                    currentItemQuantity);
         });
     }
 
@@ -199,20 +205,27 @@ public class StripeBillingPayloadParser {
         }
         // lines list が存在し、かつ has_more=false のときだけ「全明細を受け取った」と言える。
         // list そのものが無い payload は完全性を主張できないので不完全として扱う（fail-safe）。
-        boolean linesComplete = linesNode.isObject() && !linesNode.path("has_more").asBoolean(false);
+        // Basil の line.taxes は税率 ID のみを返す。正規の再取得経路で税率・名称まで揃える。
+        boolean lineListComplete = linesNode.isObject() && !linesNode.path("has_more").asBoolean(false);
+        boolean linesComplete = lineListComplete && lines.stream().noneMatch(line -> line.taxAmount() != 0L
+                        && (line.taxRateBasisPoints() == null || line.taxName() == null));
+        Long legacyTax = longOrNull(node, "tax");
+        long tax = legacyTax == null ? sumAmounts(taxArray(node, "total_tax_amounts", "total_taxes")) : legacyTax;
+        Long subtotalExcludingTax = longOrNull(node, "subtotal_excluding_tax");
+        long subtotal = tax != 0L && subtotalExcludingTax != null
+                ? subtotalExcludingTax : node.path("subtotal").asLong(0L);
         JsonNode address = node.path("customer_address");
         String addressJson = address.isMissingNode() || address.isNull() ? null : address.toString();
         return new InvoiceView(
                 text(node, "id"),
                 text(node, "customer"),
-                invoiceSubscription(node),
+                invoiceSubscriptionRef(node),
                 text(node, "status"),
                 text(node, "billing_reason"),
                 text(node, "currency"),
-                node.path("subtotal").asLong(0L),
+                subtotal,
                 sumAmounts(node.path("total_discount_amounts")),
-                node.path("tax").isNumber() ? node.path("tax").asLong()
-                        : sumAmounts(taxArray(node, "total_tax_amounts", "total_taxes")),
+                tax,
                 node.path("total").asLong(0L),
                 longOrNull(node, "period_start"),
                 longOrNull(node, "period_end"),
@@ -220,7 +233,25 @@ public class StripeBillingPayloadParser {
                 text(node, "customer_email"),
                 addressJson,
                 lines,
-                linesComplete);
+                linesComplete,
+                lineListComplete);
+    }
+
+    private String invoiceSubscriptionRef(JsonNode node) {
+        JsonNode legacyRef = node.path("subscription");
+        String legacy = legacyRef.isTextual() && !legacyRef.textValue().isBlank() ? legacyRef.textValue() : null;
+        JsonNode parent = node.path("parent");
+        if (parent.isMissingNode() || parent.isNull()) {
+            return legacy;
+        }
+        JsonNode details = parent.path("subscription_details");
+        String parentType = text(parent, "type");
+        if (!details.isObject() || parentType != null && !"subscription_details".equals(parentType)) {
+            return null;
+        }
+        String nested = reference(details.path("subscription"));
+        if (nested != null && nested.isBlank()) nested = null;
+        return legacy == null || legacy.equals(nested) ? nested : null;
     }
 
     private InvoiceLineView toLine(JsonNode l) {
@@ -289,11 +320,6 @@ public class StripeBillingPayloadParser {
 
     private static String reference(JsonNode node) {
         return node.isObject() ? text(node, "id") : node.isTextual() ? node.asText() : null;
-    }
-
-    private static String invoiceSubscription(JsonNode node) {
-        String legacy = reference(node.path("subscription"));
-        return legacy != null ? legacy : reference(node.path("parent").path("subscription_details").path("subscription"));
     }
 
     private long sumAmounts(JsonNode arrayNode) {

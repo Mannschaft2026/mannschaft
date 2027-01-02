@@ -18,18 +18,16 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
-import static org.mockito.BDDMockito.then;
 import static org.mockito.Mockito.verify;
 
 /**
  * 柱③-B PR-2 請求支払者の引継: {@link StripeBillingPaymentGateway} の引継系メソッドの単体試験。
  *
  * <p>設計書 {@code docs/architecture/billing_payer_handover_design.md} §3.4（冪等キーの名前空間）・
- * §3.2（回復経路）・§3.6（二段検証）に対応する。</p>
+ * §3.2（回復経路）に対応する。</p>
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("StripeBillingPaymentGateway 引継（柱③-B PR-2）")
@@ -45,34 +43,11 @@ class StripeBillingPaymentGatewayHandoverTest {
     private StripeBillingPaymentGateway gateway;
 
     private static final UUID HANDOVER_ID = UUID.fromString("11111111-2222-3333-4444-555555555555");
-    private static final UUID NEW_CONTRACT_ID = UUID.fromString("aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee");
-    private static final UUID OLD_CONTRACT_ID = UUID.fromString("99999999-8888-7777-6666-555555555555");
     private static final Long NEW_PAYER_USER_ID = 4242L;
 
     @Nested
     @DisplayName("冪等キーの名前空間（設計書 §3.4・AC-24）")
     class IdempotencyKeys {
-
-        @Test
-        @DisplayName("新サブスク作成は billing-handover-create-{handoverRequestId} を渡す")
-        void createUsesHandoverCreateKey() {
-            given(paymentMethodService.getOrCreateStripeCustomerId(NEW_PAYER_USER_ID)).willReturn("cus_new");
-            given(stripePaymentProvider.createBillingHandoverSubscriptionCheckoutSession(
-                    anyString(), anyLong(), anyString(), anyString(), anyString(), anyString(),
-                    anyLong(), anyString(), anyString(), anyString()))
-                    .willReturn(new StripePaymentProvider.CheckoutSessionInfo("cs_1", "https://example/1", null));
-
-            gateway.createHandoverSubscriptionCheckout(
-                    NEW_PAYER_USER_ID, 1200, "プラン", NEW_CONTRACT_ID, OLD_CONTRACT_ID, HANDOVER_ID,
-                    Instant.ofEpochSecond(1_800_000_000L), "https://ok", "https://ng");
-
-            ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
-            verify(stripePaymentProvider).createBillingHandoverSubscriptionCheckoutSession(
-                    eq("cus_new"), eq(1200L), eq("プラン"), eq(NEW_CONTRACT_ID.toString()),
-                    eq(HANDOVER_ID.toString()), eq(OLD_CONTRACT_ID.toString()),
-                    eq(1_800_000_000L), eq("https://ok"), eq("https://ng"), keyCaptor.capture());
-            assertThat(keyCaptor.getValue()).isEqualTo("billing-handover-create-" + HANDOVER_ID);
-        }
 
         @Test
         @DisplayName("旧サブスクの期末解約予約は billing-handover-schedule-cancel-{id}（通常解約 billing-cancel-* と別名前空間）")
@@ -111,29 +86,6 @@ class StripeBillingPaymentGatewayHandoverTest {
             verify(stripePaymentProvider).cancelBillingSubscriptionImmediately(eq("sub_new"), keyCaptor.capture());
             assertThat(keyCaptor.getValue()).isEqualTo("billing-handover-cancel-new-" + HANDOVER_ID);
         }
-    }
-
-    @Test
-    @DisplayName("createHandoverSubscriptionCheckout は trialEnd を unix 秒でプロバイダへ渡す（AC-4/AC-5）")
-    void trialEndIsPassedAsEpochSeconds() {
-        Instant trialEnd = Instant.parse("2026-10-01T00:00:00Z");
-        given(paymentMethodService.getOrCreateStripeCustomerId(NEW_PAYER_USER_ID)).willReturn("cus_new");
-        given(stripePaymentProvider.createBillingHandoverSubscriptionCheckoutSession(
-                anyString(), anyLong(), anyString(), anyString(), anyString(), anyString(),
-                anyLong(), anyString(), anyString(), anyString()))
-                .willReturn(new StripePaymentProvider.CheckoutSessionInfo("cs_9", "https://example/9", null));
-
-        BillingPaymentGateway.CheckoutSessionInfo info = gateway.createHandoverSubscriptionCheckout(
-                NEW_PAYER_USER_ID, 980, "月謝", NEW_CONTRACT_ID, OLD_CONTRACT_ID, HANDOVER_ID,
-                trialEnd, "https://ok", "https://ng");
-
-        ArgumentCaptor<Long> trialCaptor = ArgumentCaptor.forClass(Long.class);
-        verify(stripePaymentProvider).createBillingHandoverSubscriptionCheckoutSession(
-                anyString(), anyLong(), anyString(), anyString(), anyString(), anyString(),
-                trialCaptor.capture(), anyString(), anyString(), anyString());
-        assertThat(trialCaptor.getValue()).isEqualTo(trialEnd.getEpochSecond());
-        assertThat(info.sessionId()).isEqualTo("cs_9");
-        assertThat(info.url()).isEqualTo("https://example/9");
     }
 
     @Nested
@@ -177,29 +129,6 @@ class StripeBillingPaymentGatewayHandoverTest {
 
         private StripePaymentProvider.SubscriptionDetail detail(String id, String status, Map<String, String> metadata) {
             return new StripePaymentProvider.SubscriptionDetail(id, status, false, null, null, null, metadata);
-        }
-    }
-
-    @Nested
-    @DisplayName("hasUsablePaymentMethod（二段検証1段目・設計書 §3.6）")
-    class HasUsablePaymentMethod {
-
-        @Test
-        @DisplayName("既定 PaymentMethod 未登録なら false（外部 HTTP を呼ばず DB 参照のみ）")
-        void falseWhenNoPaymentMethod() {
-            given(paymentMethodService.hasDefaultPaymentMethod(NEW_PAYER_USER_ID)).willReturn(false);
-
-            assertThat(gateway.hasUsablePaymentMethod(NEW_PAYER_USER_ID)).isFalse();
-            then(stripePaymentProvider).shouldHaveNoInteractions();
-        }
-
-        @Test
-        @DisplayName("既定 PaymentMethod 登録済みなら true")
-        void trueWhenPaymentMethodRegistered() {
-            given(paymentMethodService.hasDefaultPaymentMethod(NEW_PAYER_USER_ID)).willReturn(true);
-
-            assertThat(gateway.hasUsablePaymentMethod(NEW_PAYER_USER_ID)).isTrue();
-            then(stripePaymentProvider).shouldHaveNoInteractions();
         }
     }
 

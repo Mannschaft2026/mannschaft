@@ -113,8 +113,6 @@ public class StripeBillingPaymentGateway implements BillingPaymentGateway {
     // 柱③-B PR-2 請求支払者の引継（設計書 billing_payer_handover_design.md §3.2・§3.4・§3.6）
     // ========================================
 
-    /** 引継の新サブスク作成の冪等キー接頭辞（設計書 §3.4）。 */
-    private static final String KEY_CREATE = "billing-handover-create-";
     /** 承諾確定時の旧サブスク期末解約予約の冪等キー接頭辞（通常解約 {@code billing-cancel-*} と別名前空間・AC-24）。 */
     private static final String KEY_SCHEDULE_CANCEL = "billing-handover-schedule-cancel-";
     /** FAILED 確定時の旧サブスク差し戻しの冪等キー接頭辞（設計書 §3.4）。 */
@@ -133,24 +131,6 @@ public class StripeBillingPaymentGateway implements BillingPaymentGateway {
     private static final java.util.Set<String> DEAD_SUBSCRIPTION_STATUSES =
             java.util.Set.of("canceled", "incomplete_expired");
 
-    // createSubscriptionCheckout と同じ理由で @Transactional を付けない（外部 HTTP を抱えない）。
-    @Override
-    public CheckoutSessionInfo createHandoverSubscriptionCheckout(
-            Long newPayerUserId, int priceJpy, String displayName,
-            UUID newContractId, UUID oldContractId, UUID handoverRequestId,
-            Instant trialEnd, String successUrl, String cancelUrl) {
-
-        String stripeCustomerId = paymentMethodService.getOrCreateStripeCustomerId(newPayerUserId);
-
-        StripePaymentProvider.CheckoutSessionInfo info =
-                stripePaymentProvider.createBillingHandoverSubscriptionCheckoutSession(
-                        stripeCustomerId, priceJpy, displayName,
-                        newContractId.toString(), handoverRequestId.toString(), oldContractId.toString(),
-                        trialEnd.getEpochSecond(), successUrl, cancelUrl,
-                        KEY_CREATE + handoverRequestId);
-        return new CheckoutSessionInfo(info.sessionId(), info.checkoutUrl());
-    }
-
     @Override
     public Instant scheduleCancelAtPeriodEndForHandover(String subscriptionRef, UUID handoverRequestId) {
         StripePaymentProvider.SubscriptionInfo info = stripePaymentProvider.cancelSubscriptionAtPeriodEnd(
@@ -163,6 +143,22 @@ public class StripeBillingPaymentGateway implements BillingPaymentGateway {
     public void revertCancelAtPeriodEndForHandover(String subscriptionRef, UUID handoverRequestId) {
         stripePaymentProvider.revertSubscriptionCancelAtPeriodEnd(
                 subscriptionRef, KEY_REVERT_CANCEL + handoverRequestId);
+    }
+
+    private static final String HANDOVER_REVERT_APPROVAL_METADATA = "billingHandoverRevertApprovalId";
+
+    @Override
+    public boolean hasAppliedHandoverRevert(String subscriptionRef, String customerRef, UUID approvalId,
+                                             Instant periodEnd) {
+        return periodEnd != null && stripePaymentProvider
+                .readApprovedHandoverRevertEvidence(subscriptionRef, customerRef, approvalId)
+                .filter(evidence -> evidence.periodEnd() == periodEnd.getEpochSecond()).isPresent();
+    }
+
+    @Override
+    public void revertApprovedHandoverCancel(String subscriptionRef, UUID handoverRequestId, UUID approvalId) {
+        stripePaymentProvider.revertSubscriptionCancelAtPeriodEnd(subscriptionRef, "billing-handover-approved-revert-" + handoverRequestId + "-" + approvalId,
+                java.util.Map.of(HANDOVER_REVERT_APPROVAL_METADATA, approvalId.toString()));
     }
 
     @Override
@@ -228,14 +224,38 @@ public class StripeBillingPaymentGateway implements BillingPaymentGateway {
         }
     }
 
-    @Override
-    public boolean hasUsablePaymentMethod(Long userId) {
-        // 外部 HTTP を呼ばず DB 参照のみで判定する（Customer の新規作成という副作用も起こさない・設計書 §3.6）。
-        return paymentMethodService.hasDefaultPaymentMethod(userId);
-    }
-
     /** Stripe 由来の unix 秒を {@link Instant} へ変換する（null は null のまま）。 */
     private Instant toInstant(Long epochSec) {
         return epochSec == null ? null : Instant.ofEpochSecond(epochSec);
+    }
+
+    @Override
+    public java.util.Optional<StripePaymentProvider.BillingResumeEvidence> readResumeEvidence(
+            String subscriptionRef, String customerRef, UUID operationId) {
+        return stripePaymentProvider.readBillingResumeEvidence(subscriptionRef, customerRef, operationId);
+    }
+
+    @Override
+    public StripePaymentProvider.CancelResumeQuote previewCancelResume(String subscriptionRef, String customerRef) {
+        return stripePaymentProvider.previewCancelResume(subscriptionRef, customerRef);
+    }
+
+    @Override
+    public StripePaymentProvider.CancelResumeQuote previewDedicatedCancelResume(String subscriptionRef, String customerRef) {
+        return stripePaymentProvider.previewDedicatedCancelResume(subscriptionRef, customerRef);
+    }
+
+
+    @Override
+    public java.util.Optional<StripePaymentProvider.BillingContractCards> readContractCards(
+            String subscriptionRef, String customerRef) {
+        return stripePaymentProvider.readBillingContractCards(subscriptionRef, customerRef);
+    }
+
+    @Override
+    public void updateContractCard(String subscriptionRef, String customerRef, String cardRef,
+                                   String expectedCurrentCard, String expectedGeneration, String approvedMarker) {
+        stripePaymentProvider.updateBillingContractCard(subscriptionRef, customerRef, cardRef, expectedCurrentCard,
+                expectedGeneration, approvedMarker);
     }
 }

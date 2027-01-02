@@ -1,6 +1,5 @@
 package com.mannschaft.app.billing.api;
 
-import com.mannschaft.app.billing.BillingContractChangeStatus;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -50,11 +49,10 @@ class BillingPaymentActionCookieRedIT extends AbstractBillingPaymentActionApiIT 
     }
 
     /** 3DS 待ちの change を作る。{@code pendingUpdateExpiresAt} が cookie 期限の根拠（AC-61）。 */
-    private UUID change(Instant pendingUpdateExpiresAt) {
+    private UUID change(Instant pendingUpdateExpiresAt) throws Exception {
         // AC-61 は期限違いの検体を2つ並べる。change と operation は uk_bcc_operation で 1:1 なので
         // 検体ごとに operation を切る（使い回すと 2件目の INSERT が一意制約で落ちる）。
-        return insertChange(insertPlanChangeOperationWithoutPointer(),
-                BillingContractChangeStatus.REQUIRES_ACTION, userId, pendingUpdateExpiresAt);
+        return insertApprovedChange(pendingUpdateExpiresAt);
     }
 
     /** payment-action を叩いて発行された生 Set-Cookie 行を得る。 */

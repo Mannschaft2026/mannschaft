@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
 import com.mannschaft.app.auth.entity.UserEntity;
 import com.mannschaft.app.auth.repository.UserRepository;
 import com.mannschaft.app.billing.api.BillingContractApplicationService;
@@ -11,6 +12,7 @@ import com.mannschaft.app.billing.api.BillingInvoiceEntity;
 import com.mannschaft.app.billing.api.BillingInvoiceJpaRepository;
 import com.mannschaft.app.billing.api.dto.CreateContractRequest;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ErrorCode;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import jakarta.persistence.EntityManager;
 import com.mannschaft.app.membership.domain.ScopeType;
@@ -221,7 +223,7 @@ class BillingLegacyContractHandoffIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void Applicationの実Resolver復帰後に改定境界を越えても旧AでPSPへ進めない() {
+    void Applicationの実Resolver復帰後に改定境界を越えた有料契約は再承認が必要() {
         AtomicReference<Object> observed = new AtomicReference<>();
         ResolverReturnHook.CURRENT.set(value -> {
             observed.set(value);
@@ -230,9 +232,11 @@ class BillingLegacyContractHandoffIT extends AbstractMySqlIntegrationTest {
 
         assertError(() -> application.create(EntitlementScopeKind.USER, actor, actor,
                 new CreateContractRequest("PLAN", planKey, null), UUID.randomUUID().toString()),
-                EntitlementErrorCode.PRICE_NOT_SELLABLE);
+                PaymentApprovalErrorCode.REQUIRED);
 
         assertThat(observed.get()).isEqualTo(A_PRICE);
+        ResolverReturnHook.CURRENT.remove();
+        assertThat(resolve()).isEqualTo(B_PRICE);
         assertNoContractSideEffects();
     }
 
@@ -618,7 +622,7 @@ class BillingLegacyContractHandoffIT extends AbstractMySqlIntegrationTest {
         return resolver.resolveMonthlyPriceJpy(EntitlementScopeKind.USER, actor, ContractKind.PLAN, planKey, null);
     }
 
-    private void assertError(Runnable action, EntitlementErrorCode expected) {
+    private void assertError(Runnable action, ErrorCode expected) {
         assertThatThrownBy(action::run).isInstanceOf(BusinessException.class)
                 .extracting(error -> ((BusinessException) error).getErrorCode()).isEqualTo(expected);
     }

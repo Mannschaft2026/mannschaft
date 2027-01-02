@@ -1,5 +1,19 @@
 {
   "payment": {
+    "refundApproval": {
+      "recoveryButton": "查询退款状态",
+      "recoveryTitle": "查询退款状态",
+      "recoveryRecipient": "查询 {item} — {recipient} 的现有退款",
+      "succeeded": "退款已确认。",
+      "button": "退款",
+      "title": "确认退款内容",
+      "recipient": "{item} — 退回 {recipient} 的原支付方式",
+      "amount": "{amount} {currency}（最小货币单位）",
+      "fee": "Stripe 手续费仍由平台承担。",
+      "pending": "退款已受理，等待确认。",
+      "error": "无法开始退款。",
+      "retry": "重试"
+    },
     "paywall": {
       "locked": "此内容需要支付会费才能查看",
       "unlock": "付款后查看",
@@ -300,6 +314,17 @@
     },
     "ticket": {
       "create_success": "已添加商品"
+    },
+      "escrowRefundRecovery": {
+        "check": "检查中断的退款",
+        "continue": "收款方的转账已撤销。验证身份后，我们会将下方金额退回原支付方式。",
+        "reconcile": "退款请求已发送至 Stripe。验证身份后，我们会查询并记录 Stripe 的处理结果。",
+        "unavailable": "无法确认可继续处理的退款。发起新的退款前，请在列表中查看处理状态。"
+      },
+    "stripeOperation": {
+      "before": "确认后，此操作将发送到 Stripe。请保持此页面打开，看到结果前请勿刷新。",
+      "pending": "Stripe 正在处理此操作。看到结果前，请勿关闭或刷新此页面。",
+      "delayed": "Stripe 处理时间比平时长。如果未显示结果，请先查看交易状态，再重复操作。"
     },
     "purchaseReauth": {
       "paymentMethod": "付款方式",

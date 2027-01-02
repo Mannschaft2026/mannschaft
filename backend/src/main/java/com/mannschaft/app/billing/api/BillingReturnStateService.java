@@ -74,6 +74,31 @@ public class BillingReturnStateService {
         return token;
     }
 
+    /** 同一決済試行の再送に使う鍵 ID。鍵が切り替わっても試行内の URL を変えない。 */
+    String activeSigningKeyId() {
+        var key = signingKeyProvider.activeKey();
+        if (key == null || key.kid() == null || key.kid().isBlank()) throw new BillingReturnStateException();
+        return key.kid();
+    }
+
+    /** 呼び出し元は試行行をロックし、初回登録と試行の保存を同じ DB 取引で行う。 */
+    String issueForAttempt(ReturnState state, String keyId, boolean register) {
+        Instant now = clock.instant();
+        if (state == null || state.issuedAt() == null || state.expiresAt() == null || state.nonce() == null
+                || state.issuedAt().isAfter(now) || !state.expiresAt().isAfter(now)
+                || state.expiresAt().isAfter(state.issuedAt().plusSeconds(MAX_LIFETIME_SECONDS))) {
+            throw new BillingReturnStateException();
+        }
+        var key = resolveKey(keyId);
+        if (key == null || !key.kid().equals(keyId)) throw new BillingReturnStateException();
+        String nonceHash = hashNonce(state.nonce());
+        String payload = encodePayload(state, nonceHash);
+        String token = keyId + "." + payload + "." + sign(key, keyId, payload);
+        if (register) nonceRepository.register(nonceHash, state.purpose(), state.actorId(),
+                state.scopeKind(), state.scopeId(), state.expiresAt());
+        return token;
+    }
+
     /**
      * token を検証して state を復元する。kid で旧鍵も検索し rotation 中の token を受理する。
      *

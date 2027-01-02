@@ -1,6 +1,14 @@
 package com.mannschaft.app.tournament.fee;
 
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.auth.service.PaymentApprovalRateLimit;
+import com.mannschaft.app.auth.dto.WebAuthnReauthenticateCompleteRequest;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.server.ResponseStatusException;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.common.security.AuthorizedInService;
@@ -40,6 +48,52 @@ import java.util.UUID;
 public class TournamentFeeCheckoutController {
 
     private final TournamentFeePaymentService tournamentFeePaymentService;
+    private final TournamentFeeApprovalService approvalService;
+    private final PaymentApprovalRateLimit approvalRateLimit;
+
+    public record ApprovalRequest(UUID transactionId, WebAuthnReauthenticateCompleteRequest assertion, String code) { }
+    private PaymentApprovalActor actor(HttpServletRequest request) {
+        var actor = PaymentApprovalActor.require(request);
+        approvalRateLimit.check(request, actor);
+        return actor;
+    }
+
+    @AuthorizedInService
+    @PostMapping("/{feeId}/checkout/approvals/prepare")
+    @Operation(operationId = "prepareTournamentMemberFeeApproval")
+    public ResponseEntity<?> prepare(@PathVariable UUID feeId, HttpServletRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(approvalService.prepare(feeId, actor(request))));
+    }
+    @AuthorizedInService
+    @PostMapping("/{feeId}/checkout/approvals/passkey/begin")
+    @Operation(operationId = "beginTournamentMemberFeeApprovalPasskey")
+    public ResponseEntity<?> begin(@PathVariable UUID feeId, @RequestBody ApprovalRequest body, HttpServletRequest request) {
+        return ResponseEntity.ok(approvalService.begin(feeId, actor(request), body.transactionId()));
+    }
+    @AuthorizedInService
+    @PostMapping("/{feeId}/checkout/approvals/passkey/complete")
+    @Operation(operationId = "completeTournamentMemberFeeApprovalPasskey")
+    public ResponseEntity<?> complete(@PathVariable UUID feeId, @RequestBody ApprovalRequest body, HttpServletRequest request) {
+        var actor = actor(request);
+        if (body.assertion() == null) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        approvalService.complete(feeId, actor, body.transactionId(), body.assertion());
+        return ResponseEntity.ok(ApiResponse.of("success"));
+    }
+    @AuthorizedInService
+    @PostMapping("/{feeId}/checkout/approvals/email/send")
+    @Operation(operationId = "sendTournamentMemberFeeApprovalEmailCode")
+    public ResponseEntity<?> sendEmail(@PathVariable UUID feeId, @RequestBody ApprovalRequest body, HttpServletRequest request) {
+        return ResponseEntity.ok(ApiResponse.of(approvalService.sendEmail(feeId, actor(request), body.transactionId())));
+    }
+    @AuthorizedInService
+    @PostMapping("/{feeId}/checkout/approvals/email/verify")
+    @Operation(operationId = "verifyTournamentMemberFeeApprovalEmailCode")
+    public ResponseEntity<?> verifyEmail(@PathVariable UUID feeId, @RequestBody ApprovalRequest body, HttpServletRequest request) {
+        var actor = actor(request);
+        if (body.code() == null || body.code().isBlank()) throw new ResponseStatusException(HttpStatus.BAD_REQUEST);
+        approvalService.verifyEmail(feeId, actor, body.transactionId(), body.code());
+        return ResponseEntity.ok(ApiResponse.of("success"));
+    }
 
     /**
      * 認証ユーザーが対象となっている大会参加費一覧を取得する。
@@ -70,10 +124,15 @@ public class TournamentFeeCheckoutController {
             description = "指定した参加費を Stripe Connect 経由で支払う。clientSecret を返すので Stripe.js で confirm する")
     public ResponseEntity<ApiResponse<TournamentFeeCheckoutResponse>> checkout(
             @PathVariable UUID feeId,
-            @RequestBody(required = false) TournamentFeeCheckoutRequest request) {
-        Long userId = SecurityUtils.getCurrentUserId();
-        String idempotencyKey = (request != null) ? request.idempotencyKey() : null;
-        return ResponseEntity.ok(ApiResponse.of(
-                tournamentFeePaymentService.checkoutFee(feeId, userId, idempotencyKey)));
+            @RequestBody(required = false) TournamentFeeCheckoutRequest request,
+            HttpServletRequest servletRequest) {
+        var actor = PaymentApprovalActor.require(servletRequest);
+        UUID id = request == null ? null : request.approvalId();
+        String key = request == null ? null : request.idempotencyKey();
+        if (id == null) throw new BusinessException(PaymentApprovalErrorCode.REQUIRED);
+        if (key == null || key.isBlank() || key.length() > 255) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Idempotency-Key は必須です");
+        }
+        return ResponseEntity.ok(ApiResponse.of(approvalService.checkout(feeId, actor, id, key.trim())));
     }
 }

@@ -3,12 +3,12 @@ package com.mannschaft.app.billing;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
@@ -20,6 +20,7 @@ import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
@@ -27,7 +28,7 @@ import static org.mockito.Mockito.verify;
  * {@link EntitlementQueryService} 単体テスト（試練先行）。
  *
  * <p>対象 AC: AC-01（FULL 対象機能で true）／AC-04（アドオンで X のみ true）／AC-05（FREE 掲載は契約ゼロで true）／
- * AC-18（不明/無効 feature_key は fail-safe で false・existsActiveGrant を呼ばない）／
+ * AC-18（不明/無効 feature_key は fail-safe で false・activeGrantWindow を呼ばない）／
  * AC-23（entitledFeatureKeys 集合＝isEntitled=true 集合）。</p>
  *
  * <p>半開区間の境界（AC-06/07/08）は {@link EntitlementEntity#isActiveAt} を
@@ -52,9 +53,45 @@ class EntitlementQueryServiceTest {
     private EntitlementQueryService service;
 
     private void initService() {
-        service = new EntitlementQueryService(
-                featureCatalogRepository, planFeatureRepository, entitlementRepository,
-                scopeClassificationService, FIXED_CLOCK);
+        var decisions = new EntitlementDecisionService(featureCatalogRepository, planFeatureRepository,
+                entitlementRepository, scopeClassificationService, FIXED_CLOCK);
+        service = new EntitlementQueryService(featureCatalogRepository, decisions, FIXED_CLOCK);
+    }
+
+    private EntitlementRepository.ActiveGrantWindow window(boolean present) {
+        return new EntitlementRepository.ActiveGrantWindow() {
+            @Override
+            public long getGrantCount() {
+                return present ? 1L : 0L;
+            }
+
+            @Override
+            public long getBoundedCount() {
+                return 0;
+            }
+
+            @Override
+            public LocalDateTime getLatestEnd() {
+                return null;
+            }
+        };
+    }
+
+    @Test
+    void cachedGraceCanNeverExtendAccessBeyondItsDeadline() {
+        var decisions = mock(EntitlementDecisionService.class);
+        var service = new EntitlementQueryService(featureCatalogRepository, decisions, FIXED_CLOCK);
+        String key = FeatureKeys.ADS_HIDE;
+        Instant now = FIXED_CLOCK.instant();
+        given(decisions.cached(EntitlementScopeKind.TEAM, 10L, key))
+                .willReturn(new EntitlementDecisionService.Decision(true, now.plusSeconds(1)),
+                        new EntitlementDecisionService.Decision(true, now));
+        given(decisions.current(EntitlementScopeKind.TEAM, 10L, key))
+                .willReturn(new EntitlementDecisionService.Decision(false, null));
+
+        assertThat(service.isEntitled(EntitlementScopeKind.TEAM, 10L, key)).isTrue();
+        assertThat(service.isEntitled(EntitlementScopeKind.TEAM, 10L, key)).isFalse();
+        verify(decisions).current(EntitlementScopeKind.TEAM, 10L, key);
     }
 
     private FeatureCatalogEntity feature(String key, boolean enabled, boolean freeForNonprofit) {
@@ -78,8 +115,8 @@ class EntitlementQueryServiceTest {
         String key = FeatureKeys.ADS_HIDE;
         given(featureCatalogRepository.findById(key)).willReturn(Optional.of(feature(key, true, false)));
         given(planFeatureRepository.existsByPlanKeyAndFeatureKey(FeatureKeys.PLAN_FREE, key)).willReturn(false);
-        given(entitlementRepository.existsActiveGrant(eq(EntitlementScopeKind.TEAM), eq(10L), eq(key), any()))
-                .willReturn(true);
+        given(entitlementRepository.activeGrantWindow(eq(EntitlementScopeKind.TEAM), eq(10L), eq(key), any()))
+                .willReturn(window(true));
 
         assertThat(service.isEntitled(EntitlementScopeKind.TEAM, 10L, key)).isTrue();
     }
@@ -93,10 +130,10 @@ class EntitlementQueryServiceTest {
         given(featureCatalogRepository.findById(x)).willReturn(Optional.of(feature(x, true, false)));
         given(featureCatalogRepository.findById(y)).willReturn(Optional.of(feature(y, true, false)));
         given(planFeatureRepository.existsByPlanKeyAndFeatureKey(eq(FeatureKeys.PLAN_FREE), any())).willReturn(false);
-        given(entitlementRepository.existsActiveGrant(eq(EntitlementScopeKind.TEAM), eq(10L), eq(x), any()))
-                .willReturn(true);
-        given(entitlementRepository.existsActiveGrant(eq(EntitlementScopeKind.TEAM), eq(10L), eq(y), any()))
-                .willReturn(false);
+        given(entitlementRepository.activeGrantWindow(eq(EntitlementScopeKind.TEAM), eq(10L), eq(x), any()))
+                .willReturn(window(true));
+        given(entitlementRepository.activeGrantWindow(eq(EntitlementScopeKind.TEAM), eq(10L), eq(y), any()))
+                .willReturn(window(false));
 
         assertThat(service.isEntitled(EntitlementScopeKind.TEAM, 10L, x)).isTrue();
         assertThat(service.isEntitled(EntitlementScopeKind.TEAM, 10L, y)).isFalse();
@@ -109,10 +146,10 @@ class EntitlementQueryServiceTest {
         String key = FeatureKeys.ADS_HIDE;
         given(featureCatalogRepository.findById(key)).willReturn(Optional.of(feature(key, true, false)));
         given(planFeatureRepository.existsByPlanKeyAndFeatureKey(FeatureKeys.PLAN_FREE, key)).willReturn(false);
-        given(entitlementRepository.existsActiveGrant(eq(EntitlementScopeKind.TEAM), eq(1L), eq(key), any()))
-                .willReturn(true);   // T1 は契約あり
-        given(entitlementRepository.existsActiveGrant(eq(EntitlementScopeKind.TEAM), eq(2L), eq(key), any()))
-                .willReturn(false);  // T2 は無契約
+        given(entitlementRepository.activeGrantWindow(eq(EntitlementScopeKind.TEAM), eq(1L), eq(key), any()))
+                .willReturn(window(true));   // T1 は契約あり
+        given(entitlementRepository.activeGrantWindow(eq(EntitlementScopeKind.TEAM), eq(2L), eq(key), any()))
+                .willReturn(window(false));  // T2 は無契約
 
         assertThat(service.isEntitled(EntitlementScopeKind.TEAM, 1L, key)).isTrue();
         assertThat(service.isEntitled(EntitlementScopeKind.TEAM, 2L, key)).isFalse();
@@ -125,17 +162,17 @@ class EntitlementQueryServiceTest {
         String key = FeatureKeys.ADS_HIDE;
         given(featureCatalogRepository.findById(key)).willReturn(Optional.of(feature(key, true, false)));
         given(planFeatureRepository.existsByPlanKeyAndFeatureKey(FeatureKeys.PLAN_FREE, key)).willReturn(false);
-        given(entitlementRepository.existsActiveGrant(eq(EntitlementScopeKind.USER), eq(50L), eq(key), any()))
-                .willReturn(true);   // 個人 U=50 は契約あり
-        given(entitlementRepository.existsActiveGrant(eq(EntitlementScopeKind.TEAM), eq(7L), eq(key), any()))
-                .willReturn(false);  // U が所属する TEAM=7 には効かない
+        given(entitlementRepository.activeGrantWindow(eq(EntitlementScopeKind.USER), eq(50L), eq(key), any()))
+                .willReturn(window(true));   // 個人 U=50 は契約あり
+        given(entitlementRepository.activeGrantWindow(eq(EntitlementScopeKind.TEAM), eq(7L), eq(key), any()))
+                .willReturn(window(false));  // U が所属する TEAM=7 には効かない
 
         assertThat(service.isEntitled(EntitlementScopeKind.USER, 50L, key)).isTrue();
         assertThat(service.isEntitled(EntitlementScopeKind.TEAM, 7L, key)).isFalse();
     }
 
     @Test
-    @DisplayName("AC-05: FREE 掲載機能は契約ゼロのスコープでも true（existsActiveGrant を呼ばない）")
+    @DisplayName("AC-05: FREE 掲載機能は契約ゼロのスコープでも true（activeGrantWindow を呼ばない）")
     void ac05_freePlanFeatureAlwaysTrue() {
         initService();
         String key = "chat.basic";
@@ -143,18 +180,18 @@ class EntitlementQueryServiceTest {
         given(planFeatureRepository.existsByPlanKeyAndFeatureKey(FeatureKeys.PLAN_FREE, key)).willReturn(true);
 
         assertThat(service.isEntitled(EntitlementScopeKind.USER, 99L, key)).isTrue();
-        verify(entitlementRepository, never()).existsActiveGrant(any(), anyLong(), any(), any());
+        verify(entitlementRepository, never()).activeGrantWindow(any(), anyLong(), any(), any());
     }
 
     @Test
-    @DisplayName("AC-18: 不明 feature_key は fail-safe で false（existsActiveGrant を呼ばない）")
+    @DisplayName("AC-18: 不明 feature_key は fail-safe で false（activeGrantWindow を呼ばない）")
     void ac18_unknownFeatureKeyFailSafeFalse() {
         initService();
         String key = "does.not.exist";
         given(featureCatalogRepository.findById(key)).willReturn(Optional.empty());
 
         assertThat(service.isEntitled(EntitlementScopeKind.TEAM, 10L, key)).isFalse();
-        verify(entitlementRepository, never()).existsActiveGrant(any(), anyLong(), any(), any());
+        verify(entitlementRepository, never()).activeGrantWindow(any(), anyLong(), any(), any());
     }
 
     @Test
@@ -165,7 +202,7 @@ class EntitlementQueryServiceTest {
         given(featureCatalogRepository.findById(key)).willReturn(Optional.of(feature(key, false, false)));
 
         assertThat(service.isEntitled(EntitlementScopeKind.TEAM, 10L, key)).isFalse();
-        verify(entitlementRepository, never()).existsActiveGrant(any(), anyLong(), any(), any());
+        verify(entitlementRepository, never()).activeGrantWindow(any(), anyLong(), any(), any());
     }
 
     @Test
@@ -178,7 +215,7 @@ class EntitlementQueryServiceTest {
         given(scopeClassificationService.isNonProfitScope(EntitlementScopeKind.ORG, 5L)).willReturn(true);
 
         assertThat(service.isEntitled(EntitlementScopeKind.ORG, 5L, key)).isTrue();
-        verify(entitlementRepository, never()).existsActiveGrant(any(), anyLong(), any(), any());
+        verify(entitlementRepository, never()).activeGrantWindow(any(), anyLong(), any(), any());
     }
 
     @Test
@@ -206,10 +243,10 @@ class EntitlementQueryServiceTest {
                 .thenReturn(false);
         lenient().when(planFeatureRepository.existsByPlanKeyAndFeatureKey(FeatureKeys.PLAN_FREE, notOwned))
                 .thenReturn(false);
-        given(entitlementRepository.existsActiveGrant(eq(EntitlementScopeKind.TEAM), eq(10L), eq(ownedKey), any()))
-                .willReturn(true);
-        given(entitlementRepository.existsActiveGrant(eq(EntitlementScopeKind.TEAM), eq(10L), eq(notOwned), any()))
-                .willReturn(false);
+        given(entitlementRepository.activeGrantWindow(eq(EntitlementScopeKind.TEAM), eq(10L), eq(ownedKey), any()))
+                .willReturn(window(true));
+        given(entitlementRepository.activeGrantWindow(eq(EntitlementScopeKind.TEAM), eq(10L), eq(notOwned), any()))
+                .willReturn(window(false));
 
         Set<String> entitled = service.entitledFeatureKeys(EntitlementScopeKind.TEAM, 10L);
 

@@ -28,6 +28,7 @@
  * `onResumePaymentAction`）に委譲し、本コンポーネント自身は行わない
  * （`useStripeSetup.confirmPaymentAction` / `usePlanChangePolling` は親側で使う）。</p>
  */
+import StripeOperationNotice from '~/components/payment/StripeOperationNotice.vue'
 import type { BillingPendingChange } from '~/composables/useBillingApi'
 
 /** 事前見積り（AC-1〜24）の投影。金額・税はすべて BE（Stripe 見積り）由来でこちらで計算しない。 */
@@ -90,6 +91,11 @@ interface Props {
   onConfirm?: () => Promise<void>
   /** 支払い待ちからの再開（`GET .../payment-action` を叩き直す）。 */
   onResumePaymentAction?: () => Promise<void>
+  onRecoverPaymentAction?: () => Promise<void>
+  /** 進行中の変更に対応する検証済みの Stripe 請求書。 */
+  hostedInvoiceUrl?: string | null
+  onOpenHostedInvoice?: (event: MouseEvent) => void
+  onCheckHostedInvoiceStatus?: () => Promise<void>
 }
 
 const props = withDefaults(defineProps<Props>(), {
@@ -99,6 +105,10 @@ const props = withDefaults(defineProps<Props>(), {
   justReturnedFrom3ds: false,
   onConfirm: undefined,
   onResumePaymentAction: undefined,
+  onRecoverPaymentAction: undefined,
+  hostedInvoiceUrl: null,
+  onOpenHostedInvoice: undefined,
+  onCheckHostedInvoiceStatus: undefined,
 })
 
 const emit = defineEmits<{
@@ -117,6 +127,8 @@ const statusEl = ref<HTMLElement | null>(null)
 const isPendingPayment = computed(() =>
   props.pendingChange?.status === 'PENDING_PAYMENT' || props.pendingChange?.status === 'REQUIRES_ACTION',
 )
+const canResumePaymentAction = computed(() => isPendingPayment.value
+  && !!props.pendingChange?.paymentActionRequired && !!props.pendingChange?.changeId)
 
 /**
  * 処理中の抑止（AC-130）: 確定の進行中、または失敗直後の再取得完了待ち。
@@ -125,7 +137,7 @@ const isPendingPayment = computed(() =>
 const busy = computed(() => props.submitting || props.refetching)
 
 /**
- * 確定ボタンの disabled 判定（AC-130）。処理中に加え、見積りが無い状態
+ * 確定ボタンの disabled 判定（AC-130）。処理中・支払い待ちに加え、見積りが無い状態
  * （変更先未選択・見積り取得失敗）では確定させない——`POST …/changes` は `previewId` 必須であり、
  * 見積り無しで押せる確定ボタンは必ず失敗する。
  *
@@ -134,7 +146,7 @@ const busy = computed(() => props.submitting || props.refetching)
  * 「プランを選んで見積りに成功するまで閉じられない」「3DS を再開できない」状態に陥る
  * （Codex 再検分 P2-2）。</p>
  */
-const confirmDisabled = computed(() => busy.value || props.preview === null)
+const confirmDisabled = computed(() => busy.value || isPendingPayment.value || props.preview === null)
 
 function onTargetPlanChange(event: Event) {
   const value = (event.target as HTMLSelectElement | null)?.value ?? ''
@@ -204,6 +216,7 @@ onMounted(() => {
           {{ t('billing.manage.planChange.expiresAtUnknownNotice') }}
         </template>
       </p>
+      <StripeOperationNotice v-if="canResumePaymentAction" phase="before" />
 
       <!-- 変更先プランの選択。支払い待ちの間は新しい変更を始めさせない（AC-117/118 と整合） -->
       <div v-if="!isPendingPayment && plans.length > 0" class="billing-plan-change-dialog__field">
@@ -293,12 +306,42 @@ onMounted(() => {
         <!-- changeId が無ければ再開ボタン自体を出さない（無言の no-op 禁止。生成型は optional のため
              再検分で一度指摘された「押しても何も起きない」欠陥を再発させない）。 -->
         <Button
-          v-if="isPendingPayment && pendingChange?.paymentActionRequired && pendingChange?.changeId"
+          v-if="canResumePaymentAction && !hostedInvoiceUrl"
           :label="t('billing.manage.planChange.resumePaymentActionCta')"
           severity="secondary"
           :disabled="busy"
           data-testid="plan-change-resume-payment-action-button"
           @click="onResumeClick"
+        />
+
+        <Button
+          v-if="!hostedInvoiceUrl && pendingChange?.status === 'PENDING_PAYMENT' && pendingChange.changeId && onRecoverPaymentAction"
+          :label="t('billing.manage.planChange.checkPaymentStatus')"
+          severity="secondary"
+          :disabled="busy"
+          data-testid="plan-change-recover-payment-action-button"
+          @click="onRecoverPaymentAction"
+        />
+
+        <Button
+          v-if="hostedInvoiceUrl && onCheckHostedInvoiceStatus"
+          :label="t('billing.manage.planChange.checkPaymentStatus')"
+          severity="secondary"
+          :disabled="busy"
+          data-testid="plan-change-check-hosted-invoice-status"
+          @click="onCheckHostedInvoiceStatus"
+        />
+
+        <Button
+          v-if="hostedInvoiceUrl && !busy"
+          as="a"
+          :href="hostedInvoiceUrl"
+          target="_blank"
+          rel="noopener noreferrer"
+          referrerpolicy="no-referrer"
+          :label="t('billing.manage.planChange.openStripeInvoiceCta')"
+          data-testid="plan-change-hosted-invoice-link"
+          @click="onOpenHostedInvoice"
         />
 
         <Button

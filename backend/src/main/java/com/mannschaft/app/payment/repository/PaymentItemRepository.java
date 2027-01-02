@@ -4,6 +4,8 @@ import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -14,6 +16,10 @@ import java.util.Optional;
  * 支払い項目リポジトリ。
  */
 public interface PaymentItemRepository extends JpaRepository<PaymentItemEntity, Long> {
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM PaymentItemEntity p WHERE p.id = :id")
+    Optional<PaymentItemEntity> findByIdForUpdate(@Param("id") Long id);
+
 
     /**
      * チーム指定で支払い項目一覧を取得する（表示順序昇順）。

@@ -22,6 +22,10 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
+import org.mockito.Spy;
+import com.mannschaft.app.payment.FeePolicy;
+import com.mannschaft.app.payment.FeePolicyResolver;
+import com.mannschaft.app.payment.PaymentFeeCalculator;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
@@ -53,6 +57,8 @@ class PayableDuesServiceTest {
     @Mock private MemberPaymentService memberPaymentService;
     @Mock private GuardianshipSwitchService guardianshipSwitchService;
     @Mock private NameResolverService nameResolverService;
+    @Mock private FeePolicyResolver feePolicyResolver;
+    @Spy private PaymentFeeCalculator paymentFeeCalculator = new PaymentFeeCalculator();
 
     @InjectMocks
     private PayableDuesService service;
@@ -65,6 +71,7 @@ class PayableDuesServiceTest {
 
     @BeforeEach
     void setUp() {
+        lenient().when(feePolicyResolver.resolve(any(), any())).thenReturn(FeePolicy.defaultPolicy());
         lenient().when(nameResolverService.resolveUserFullName(anyLong())).thenReturn("テスト ユーザー");
         lenient().when(nameResolverService.resolveScopeName(anyString(), anyLong())).thenReturn("テストチーム");
         lenient().when(memberPaymentRepository.findValidPaidPayments(anyLong(), anyLong()))
@@ -101,7 +108,8 @@ class PayableDuesServiceTest {
         assertThat(res.items().get(0).beneficiaryUserId()).isEqualTo(PAYER_ID);
         assertThat(res.items().get(0).authorizationVia()).isEqualTo("SELF");
         assertThat(res.items().get(0).faceAmount()).isEqualTo(5000);
-        assertThat(res.items().get(0).totalCharge()).isEqualTo(5000);
+        assertThat(res.items().get(0).payerSurcharge()).isEqualTo(125);
+        assertThat(res.items().get(0).totalCharge()).isEqualTo(5125);
         assertThat(res.items().get(0).kind()).isEqualTo("TERM");
         assertThat(res.items().get(0).alreadyPaid()).isFalse();
     }

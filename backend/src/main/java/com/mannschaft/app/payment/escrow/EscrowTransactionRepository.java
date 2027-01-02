@@ -27,6 +27,9 @@ public interface EscrowTransactionRepository
     /** PaymentIntent ID（pi_xxx）から逆引きする（Webhook ハンドラ用）。 */
     Optional<EscrowTransactionEntity> findByStripePaymentIntentId(String stripePaymentIntentId);
 
+    /** ロック前に対象を判定する。エンティティは永続化コンテキストへ取り込まない。 */
+    boolean existsByStripePaymentIntentId(String stripePaymentIntentId);
+
     /**
      * 主キーで escrow 行を {@code PESSIMISTIC_WRITE} ロックして取得する（capture/webhook の read-then-write 直列化）。
      *

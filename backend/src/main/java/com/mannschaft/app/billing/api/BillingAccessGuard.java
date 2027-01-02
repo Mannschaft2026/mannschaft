@@ -41,6 +41,16 @@ public class BillingAccessGuard {
         return evaluate(Long.valueOf(actorId), scopeKind, scopeId);
     }
 
+    boolean canManageByActorIdWithPermissionLock(long actorId, EntitlementScopeKind scopeKind, Long scopeId) {
+        if (scopeKind == null || scopeId == null) {
+            return false;
+        }
+        if (scopeKind != EntitlementScopeKind.USER) {
+            billingAccessRepository.lockAssignedPermissionGroups(actorId, scopeKind, scopeId);
+        }
+        return evaluate(actorId, scopeKind, scopeId);
+    }
+
     /**
      * 操作者が当該 scope の「内側」に居るか（USER は本人、TEAM/ORG は memberships の在籍者又は
      * user_roles の ADMIN・DEPUTY_ADMIN。CMP-260919-1504）。

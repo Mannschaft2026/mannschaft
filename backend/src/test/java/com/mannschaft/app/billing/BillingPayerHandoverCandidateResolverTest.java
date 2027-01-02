@@ -15,22 +15,14 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
-/**
- * 柱③-B 請求担当引継: 引継先候補（＝承諾できる者）の判定（設計書 §5.5・§5.6）の単体テスト。
- *
- * <p>本クラスの結果が<b>承諾者の適格性判定そのもの</b>であるため（{@code BillingPayerHandoverTxService}
- * が {@code isEligibleAcceptor} に委ねている）、候補集合が広がることは即ち認可の穴を意味する。
- * Codex 検分2巡目 P1-1 では ORG 側が ADMIN に加えて DEPUTY_ADMIN まで含んでいたため、
- * DEPUTY_ADMIN が引継を承諾できる状態になっていた。</p>
- */
+/** 引継の通知先を検証する。承諾時の現役ADMIN照合は BillingOperationAuthorizerTest が検証する。 */
 @ExtendWith(MockitoExtension.class)
-@DisplayName("BillingPayerHandoverCandidateResolver 単体テスト（引継先候補＝承諾できる者の判定）")
+@DisplayName("BillingPayerHandoverCandidateResolver 単体テスト（引継通知先の判定）")
 class BillingPayerHandoverCandidateResolverTest {
 
     private static final Long SCOPE_ID = 42L;
     private static final Long OLD_PAYER = 7L;
     private static final Long ADMIN_USER = 8L;
-    private static final Long DEPUTY_ADMIN_USER = 9L;
 
     @Mock private RoleService roleService;
 
@@ -51,31 +43,13 @@ class BillingPayerHandoverCandidateResolverTest {
     }
 
     @Test
-    @DisplayName("P1-1(2巡目): ORG の DEPUTY_ADMIN は承諾できない（ADMIN 照会に現れないため候補外）")
-    void orgDeputyAdminIsNotEligibleAcceptor() {
-        // ADMIN ロール限定の照会は DEPUTY_ADMIN を返さない（＝本番クエリの契約）。
-        given(roleService.getUserIdsByOrganizationIdAndRoleName(SCOPE_ID, "ADMIN"))
-                .willReturn(List.of(OLD_PAYER, ADMIN_USER));
-
-        assertThat(resolver.isEligibleAcceptor(
-                EntitlementScopeKind.ORG, SCOPE_ID, OLD_PAYER, DEPUTY_ADMIN_USER))
-                .as("DEPUTY_ADMIN は引継を承諾できない（設計書 §5.6 は ADMIN ロールのみ）")
-                .isFalse();
-        assertThat(resolver.isEligibleAcceptor(
-                EntitlementScopeKind.ORG, SCOPE_ID, OLD_PAYER, ADMIN_USER))
-                .as("他 ADMIN は承諾できる").isTrue();
-    }
-
-    @Test
     @DisplayName("旧 payer 本人は候補に含まれない（自己承諾では支払担当が変わらない）")
     void oldPayerIsExcluded() {
         given(roleService.getUserIdsByTeamIdAndRoleName(SCOPE_ID, "ADMIN"))
                 .willReturn(List.of(OLD_PAYER, ADMIN_USER));
 
         assertThat(resolver.candidateAdminUserIds(EntitlementScopeKind.TEAM, SCOPE_ID, OLD_PAYER))
-                .doesNotContain(OLD_PAYER);
-        assertThat(resolver.isEligibleAcceptor(
-                EntitlementScopeKind.TEAM, SCOPE_ID, OLD_PAYER, OLD_PAYER)).isFalse();
+                .containsExactly(ADMIN_USER);
     }
 
     @Test
@@ -96,8 +70,6 @@ class BillingPayerHandoverCandidateResolverTest {
 
         assertThat(resolver.candidateAdminUserIds(EntitlementScopeKind.TEAM, SCOPE_ID, OLD_PAYER))
                 .isEmpty();
-        assertThat(resolver.isEligibleAcceptor(
-                EntitlementScopeKind.TEAM, SCOPE_ID, OLD_PAYER, ADMIN_USER)).isFalse();
     }
 
     @Test

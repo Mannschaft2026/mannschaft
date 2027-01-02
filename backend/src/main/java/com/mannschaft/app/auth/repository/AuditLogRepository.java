@@ -3,6 +3,7 @@ package com.mannschaft.app.auth.repository;
 import com.mannschaft.app.auth.entity.AuditLogEntity;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -14,6 +15,18 @@ import java.util.List;
  * 監査ログリポジトリ。
  */
 public interface AuditLogRepository extends JpaRepository<AuditLogEntity, Long> {
+
+    /** ACKより前に監査がcommit済みでも、同じ確定時刻の再配信で監査を増やさない。 */
+    @Modifying
+    @Query(value = """
+            INSERT INTO audit_logs (source_event_id, event_type, user_id, organization_id, metadata, created_at)
+            VALUES (UUID_TO_BIN(:sourceEventId), :eventType, :userId, :organizationId, :metadata,
+                    TIMESTAMPADD(SECOND, :occurredAtEpochSecond, TIMESTAMP '1970-01-01 00:00:00'))
+            ON DUPLICATE KEY UPDATE id = id
+            """, nativeQuery = true)
+    int insertFromPublication(@Param("sourceEventId") String sourceEventId, @Param("eventType") String eventType,
+            @Param("userId") Long userId, @Param("organizationId") Long organizationId, @Param("metadata") String metadata,
+            @Param("occurredAtEpochSecond") long occurredAtEpochSecond);
 
     /** GDPR 本人エクスポート用。対象者ではなく行為者本人に限定して全件取得する。 */
     List<AuditLogEntity> findByUserIdOrderByCreatedAtDescIdDesc(Long userId);

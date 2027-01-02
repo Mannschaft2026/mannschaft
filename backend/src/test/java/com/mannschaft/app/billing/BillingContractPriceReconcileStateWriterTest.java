@@ -73,6 +73,22 @@ class BillingContractPriceReconcileStateWriterTest {
     }
 
     @Test
+    void dedicatedContractUsesExactStripeCustomerAndLogicalScope() {
+        contract.setInitialCardRegistrationId(UUID.randomUUID());
+        contract.setHandoverRequestId(UUID.randomUUID());
+        contract.setPspCustomerRef("cus_dedicated");
+        when(contracts.findByPspCustomerRefAndInitialCardRegistrationIdIsNotNullAndDeletedAtIsNull("cus_dedicated"))
+                .thenReturn(List.of(contract));
+        var correct = new BillingPriceObservationGateway.Observation("sub_own", "cus_dedicated",
+                List.of(item("price_old", "3000")), true, BillingPriceObservationGateway.PendingChange.NO);
+        assertThat(writer.begin(contract.getId(), 3L).observable()).isTrue();
+        assertThat(classify(correct)).isEqualTo(Outcome.MATCHED);
+        assertThat(classify(observation("price_old", "3000"))).isEqualTo(Outcome.INDETERMINATE);
+        customer.setScopeId(99L);
+        assertThat(classify(correct)).isEqualTo(Outcome.INDETERMINATE);
+    }
+
+    @Test
     void savedRetiredBandStillMatchesWithoutUsingCurrentSalePrice() {
         assertThat(classify(observation("price_old", "3000.00"))).isEqualTo(Outcome.MATCHED);
         assertThat(classify(observation("price_new", "3500"))).isEqualTo(Outcome.MISMATCHED);

@@ -68,8 +68,10 @@ class MemberPaymentServiceTest {
     void wireEligibilityGate() {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "paymentBeneficiaryEligibilityGate",
                 new com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate(
-                        accessControlService, paymentBeneficiarySettingService, organizationMembershipService,
-                        null, null));
+                        org.mockito.Mockito.mock(com.mannschaft.app.payment.service.PaymentBeneficiaryBatchEligibility.class),
+                        new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, null, null,
+                                organizationMembershipService, null, null),
+                        paymentBeneficiarySettingService, null, null));
     }
 
     private static final Long PAYMENT_ITEM_ID = 1L;
@@ -603,106 +605,6 @@ class MemberPaymentServiceTest {
     }
 
     @Nested
-    @DisplayName("refundPayment")
-    class RefundPayment {
-
-        @Test
-        @DisplayName("異常系: 手動支払いの返金はエラー")
-        void 手動支払い返金不可() {
-            MemberPaymentEntity entity = MemberPaymentEntity.builder()
-                    .userId(USER_ID).paymentItemId(PAYMENT_ITEM_ID)
-                    .paymentMethod(PaymentMethod.MANUAL).status(PaymentStatus.PAID).build();
-            given(memberPaymentRepository.findByIdAndPaymentItemId(PAYMENT_ID, PAYMENT_ITEM_ID))
-                    .willReturn(Optional.of(entity));
-
-            assertThatThrownBy(() -> service.refundPayment(PAYMENT_ITEM_ID, PAYMENT_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(PaymentErrorCode.MANUAL_PAYMENT_NOT_REFUNDABLE);
-        }
-
-        @Test
-        @DisplayName("異常系: PENDING状態の返金はエラー")
-        void PENDING返金不可() {
-            MemberPaymentEntity entity = MemberPaymentEntity.builder()
-                    .userId(USER_ID).paymentItemId(PAYMENT_ITEM_ID)
-                    .paymentMethod(PaymentMethod.STRIPE).status(PaymentStatus.PENDING).build();
-            given(memberPaymentRepository.findByIdAndPaymentItemId(PAYMENT_ID, PAYMENT_ITEM_ID))
-                    .willReturn(Optional.of(entity));
-
-            assertThatThrownBy(() -> service.refundPayment(PAYMENT_ITEM_ID, PAYMENT_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(PaymentErrorCode.PENDING_PAYMENT_NOT_REFUNDABLE);
-        }
-
-        @Test
-        @DisplayName("[AC-10] CASH の返金はMANUAL_PAYMENT_NOT_REFUNDABLE（非STRIPEは返金不可）")
-        void CASH返金不可() {
-            MemberPaymentEntity entity = MemberPaymentEntity.builder()
-                    .userId(USER_ID).paymentItemId(PAYMENT_ITEM_ID)
-                    .paymentMethod(PaymentMethod.CASH).status(PaymentStatus.PAID).build();
-            given(memberPaymentRepository.findByIdAndPaymentItemId(PAYMENT_ID, PAYMENT_ITEM_ID))
-                    .willReturn(Optional.of(entity));
-
-            assertThatThrownBy(() -> service.refundPayment(PAYMENT_ITEM_ID, PAYMENT_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(PaymentErrorCode.MANUAL_PAYMENT_NOT_REFUNDABLE);
-        }
-
-        @Test
-        @DisplayName("[AC-10] BANK_TRANSFER の返金はMANUAL_PAYMENT_NOT_REFUNDABLE（非STRIPEは返金不可）")
-        void BANK_TRANSFER返金不可() {
-            MemberPaymentEntity entity = MemberPaymentEntity.builder()
-                    .userId(USER_ID).paymentItemId(PAYMENT_ITEM_ID)
-                    .paymentMethod(PaymentMethod.BANK_TRANSFER).status(PaymentStatus.PAID).build();
-            given(memberPaymentRepository.findByIdAndPaymentItemId(PAYMENT_ID, PAYMENT_ITEM_ID))
-                    .willReturn(Optional.of(entity));
-
-            assertThatThrownBy(() -> service.refundPayment(PAYMENT_ITEM_ID, PAYMENT_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(PaymentErrorCode.MANUAL_PAYMENT_NOT_REFUNDABLE);
-        }
-
-        @Test
-        @DisplayName("[AC-14] 既存MANUALの返金はMANUAL_PAYMENT_NOT_REFUNDABLE（挙動不変）")
-        void MANUAL返金不可_挙動不変() {
-            MemberPaymentEntity entity = MemberPaymentEntity.builder()
-                    .userId(USER_ID).paymentItemId(PAYMENT_ITEM_ID)
-                    .paymentMethod(PaymentMethod.MANUAL).status(PaymentStatus.PAID).build();
-            given(memberPaymentRepository.findByIdAndPaymentItemId(PAYMENT_ID, PAYMENT_ITEM_ID))
-                    .willReturn(Optional.of(entity));
-
-            assertThatThrownBy(() -> service.refundPayment(PAYMENT_ITEM_ID, PAYMENT_ID, USER_ID))
-                    .isInstanceOf(BusinessException.class)
-                    .extracting(e -> ((BusinessException) e).getErrorCode())
-                    .isEqualTo(PaymentErrorCode.MANUAL_PAYMENT_NOT_REFUNDABLE);
-        }
-
-        @Test
-        @DisplayName("[AC-11] STRIPE/PAID の返金は正常に実行される")
-        void STRIPE_PAID返金正常() {
-            MemberPaymentEntity entity = MemberPaymentEntity.builder()
-                    .userId(USER_ID).paymentItemId(PAYMENT_ITEM_ID)
-                    .paymentMethod(PaymentMethod.STRIPE).status(PaymentStatus.PAID)
-                    .stripePaymentIntentId("pi_123").build();
-            given(memberPaymentRepository.findByIdAndPaymentItemId(PAYMENT_ID, PAYMENT_ITEM_ID))
-                    .willReturn(Optional.of(entity));
-            given(stripePaymentProvider.createRefund("pi_123", PAYMENT_ID, USER_ID))
-                    .willReturn("re_456");
-            given(memberPaymentRepository.save(any())).willReturn(entity);
-            given(paymentMapper.toMemberPaymentResponse(any())).willReturn(null);
-
-            service.refundPayment(PAYMENT_ITEM_ID, PAYMENT_ID, USER_ID);
-
-            verify(stripePaymentProvider).createRefund("pi_123", PAYMENT_ID, USER_ID);
-            assertThat(entity.getStatus()).isEqualTo(PaymentStatus.REFUNDED);
-        }
-    }
-
-    @Nested
     @DisplayName("reconcile")
     class Reconcile {
 
@@ -912,7 +814,7 @@ class MemberPaymentServiceTest {
                     .escrowTransactionId(ESCROW_ID)
                     .build();
 
-            given(memberPaymentRepository.findByEscrowTransactionId(ESCROW_ID))
+            given(memberPaymentRepository.findByEscrowTransactionIdForUpdate(ESCROW_ID))
                     .willReturn(Optional.of(pendingPayment));
             given(paymentItemService.findByIdOrThrow(PAYMENT_ITEM_ID)).willReturn(paymentItem);
 
@@ -948,7 +850,7 @@ class MemberPaymentServiceTest {
                     .escrowTransactionId(ESCROW_ID)
                     .build();
 
-            given(memberPaymentRepository.findByEscrowTransactionId(ESCROW_ID))
+            given(memberPaymentRepository.findByEscrowTransactionIdForUpdate(ESCROW_ID))
                     .willReturn(Optional.of(pendingPayment));
             given(paymentItemService.findByIdOrThrow(PAYMENT_ITEM_ID)).willReturn(paymentItem);
 

@@ -58,6 +58,12 @@ public class BillingCustomerPortalApplicationService {
      */
     public BillingCustomerPortalSessionResponse create(
             long actorId, CreateBillingCustomerPortalSessionRequest request, String idempotencyKey) {
+        return create(actorId, request, idempotencyKey, null);
+    }
+
+    BillingCustomerPortalSessionResponse create(
+            long actorId, CreateBillingCustomerPortalSessionRequest request, String idempotencyKey,
+            BillingCustomerPortalCustomer approvedCustomer) {
         EntitlementScopeKind scopeKind = request == null ? null : request.scopeKind();
         Long scopeId = request == null ? null : request.scopeId();
         if (scopeKind == null || scopeId == null) {
@@ -72,6 +78,10 @@ public class BillingCustomerPortalApplicationService {
                 .findActiveByScope(scopeKind, scopeId)
                 .filter(found -> found.stripeCustomerRef() != null && !found.stripeCustomerRef().isBlank())
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.MIGRATION_REQUIRED));
+
+        if (approvedCustomer != null && !approvedCustomer.equals(customer)) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
 
         // AC-71: scope ごと 10 回/時。10 回目までは通し、11 回目を 429 で拒否する。
         if (!rateLimiter.tryConsume(scopeKind, scopeId)) {

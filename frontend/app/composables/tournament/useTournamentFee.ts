@@ -10,8 +10,8 @@ export function useTournamentFee(orgId: string, tournamentId: number) {
   const base = `/api/v1/organizations/${orgId}/tournaments/${tournamentId}/fees`
 
   /** 参加費一覧取得（主催者ADMIN向け）*/
-  async function listFees(): Promise<TournamentFeeResponse[]> {
-    const res = await api<{ data: TournamentFeeResponse[] }>(base)
+  async function listFees(teamId?: string): Promise<TournamentFeeResponse[]> {
+    const res = await api<{ data: TournamentFeeResponse[] }>(teamId ? `${base}/teams/${teamId}` : base)
     return res.data ?? []
   }
 
@@ -33,12 +33,27 @@ export function useTournamentFee(orgId: string, tournamentId: number) {
    * チームが参加費を支払う（Stripe Checkout または MANUAL）
    * checkoutUrl が空でない場合は Stripe Checkout、空の場合は MANUAL として扱う
    */
-  async function checkout(feeId: string, teamId: string): Promise<CheckoutResponse> {
+  async function checkout(feeId: string, teamId: string, approvalId: string, idempotencyKey: string): Promise<CheckoutResponse> {
     const res = await api<{ data: CheckoutResponse }>(
       `${base}/${feeId}/teams/${teamId}/checkout`,
-      { method: 'POST' },
+      { method: 'POST', body: { approvalId, idempotencyKey } },
     )
     return res.data!
+  }
+
+  async function checkoutStatus(feeId: string, teamId: string, approvalId: string, idempotencyKey: string) {
+    return api<{ data: { status: string } }>(`${base}/${feeId}/teams/${teamId}/checkout/status`, {
+      method: 'POST', body: { approvalId, idempotencyKey },
+    })
+  }
+
+  async function prepareApproval(feeId: string, teamId: string) {
+    return api<{ data: { transactionId: string; tournamentName: string; feeTitle: string; teamName: string;
+      organizerName: string; recipient: string; amount: number; currency: string } }>(
+      `${base}/${feeId}/teams/${teamId}/checkout/approvals/prepare`, { method: 'POST' })
+  }
+  async function approvalStep<T>(feeId: string, teamId: string, step: string, body: Record<string, unknown>) {
+    return api<{ data: T }>(`${base}/${feeId}/teams/${teamId}/checkout/approvals/${step}`, { method: 'POST', body })
   }
 
   return {
@@ -46,5 +61,8 @@ export function useTournamentFee(orgId: string, tournamentId: number) {
     createFee,
     deleteFee,
     checkout,
+    checkoutStatus,
+    prepareApproval,
+    approvalStep,
   }
 }

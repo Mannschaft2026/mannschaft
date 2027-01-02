@@ -36,7 +36,7 @@ describe('協会請求詳細・支払いページ', () => {
 
   it('PROCESSINGの短期poll中も同じIdempotency-Keyで支払いを再開できる', () => {
     expect(source).toContain(':loading="startingPayment"')
-    expect(source).toContain('@click="canPay ? startPayment() : resumePayment()"')
+    expect(source).toContain('@click="canPay ? beginApproval() : resumePayment()"')
     expect(source).not.toContain(':loading="actionBusy"')
   })
 })

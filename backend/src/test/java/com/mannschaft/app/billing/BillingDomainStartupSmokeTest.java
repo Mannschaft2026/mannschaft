@@ -5,9 +5,12 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatCode;
@@ -40,6 +43,8 @@ class BillingDomainStartupSmokeTest extends AbstractMySqlIntegrationTest {
     @Autowired private ScopeMemberCountService scopeMemberCountService;
     @Autowired private ScopeClassificationService scopeClassificationService;
     @Autowired private EntitlementCacheEvictor entitlementCacheEvictor;
+    @Autowired private BillingPayerHandoverSlotReservation slotReservation;
+    @Autowired private Clock clock;
 
     @Test
     @DisplayName("全 Bean が起動し、派生クエリ/@Query が例外なく実行できる")
@@ -99,12 +104,130 @@ class BillingDomainStartupSmokeTest extends AbstractMySqlIntegrationTest {
                     .contains(PlanPriceBandScopeKind.TEAM);
         }).doesNotThrowAnyException();
 
-        // 注記: {@code entitlementQueryService.isEntitled} は {@code @Cacheable("entitlement:check")} ゆえ
+        // 注記: {@code entitlementQueryService.isEntitled} は権利判定のキャッシュを使うため
         // 実行すると RedisCacheManager が Valkey(6379) へ接続する。CI のテストジョブは Redis を持たず
         // （test プロファイルは StringRedisTemplate をモック・実 Valkey は無し）、キャッシュ操作は
         // RedisConnectionFailureException になる。isEntitled の判定ロジックは pure UT
         // （EntitlementQueryServiceTest / EntitlementEntityActiveAtTest）で完全に担保済みのため、
         // 本起動スモークではキャッシュ操作を伴う呼び出しは行わない（本テストの責務は
         // ApplicationContext とリポジトリ Bean の起動＋派生クエリ/@Query の妥当性確認）。
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("初回支払猶予の元になる権利は、期末以降のWebhookによる取消を含めて抽出する")
+    void findEntitlementKeysImmediatelyBeforePeriodEnd() {
+        LocalDateTime periodEnd = LocalDateTime.of(2026, 12, 31, 15, 0);
+        UUID source = UUID.randomUUID();
+        var grant = EntitlementEntity.builder()
+                .scopeKind(EntitlementScopeKind.TEAM)
+                .scopeId(7L)
+                .sourceKind(EntitlementSourceKind.PLAN)
+                .sourceRefId(source)
+                .validFrom(periodEnd.minusMonths(1))
+                .validUntil(periodEnd);
+        entitlementRepository.saveAllAndFlush(List.of(
+                grant.featureKey("keep").revokedAt(periodEnd).build(),
+                grant.featureKey("ended_early").revokedAt(periodEnd.minusSeconds(1)).build(),
+                grant.featureKey("future").validFrom(periodEnd).validUntil(null).revokedAt(null).build()));
+
+        assertThat(entitlementRepository.findFeatureKeysEffectiveImmediatelyBefore(
+                EntitlementSourceKind.PLAN, source, periodEnd)).containsExactly("keep");
+        assertThat(entitlementRepository.findFeatureKeysIssuedAt(
+                EntitlementSourceKind.PLAN, source, periodEnd.minusMonths(1)))
+                .containsExactlyInAnyOrder("keep", "ended_early");
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("猶予の取得は期限を返し、その瞬間から許可を返さない")
+    void activeGrantWindowEndsAtTheDeadline() {
+        LocalDateTime start = LocalDateTime.of(2026, 12, 31, 15, 0);
+        LocalDateTime end = start.plusDays(7);
+        entitlementRepository.saveAndFlush(EntitlementEntity.builder()
+                .scopeKind(EntitlementScopeKind.TEAM)
+                .scopeId(7L)
+                .featureKey("handover.grace.example")
+                .sourceKind(EntitlementSourceKind.PLAN)
+                .sourceRefId(UUID.randomUUID())
+                .validFrom(start)
+                .validUntil(end)
+                .build());
+
+        var active = entitlementRepository.activeGrantWindow(
+                EntitlementScopeKind.TEAM, 7L, "handover.grace.example", end.minusSeconds(1));
+        assertThat(active.getGrantCount()).isEqualTo(1);
+        assertThat(active.getBoundedCount()).isEqualTo(1);
+        assertThat(active.getLatestEnd()).isEqualTo(end);
+
+        var expired = entitlementRepository.activeGrantWindow(
+                EntitlementScopeKind.TEAM, 7L, "handover.grace.example", end);
+        assertThat(expired.getGrantCount()).isZero();
+        assertThat(expired.getLatestEnd()).isNull();
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("現在の決済期間に発行した権利を既存のUTC保存基準で利用できる")
+    void currentPaidGrantUsesTheExistingBillingStorageClock() {
+        String featureKey = "trial.paid_period_wall_clock";
+        long scopeId = 50852L;
+        LocalDateTime now = LocalDateTime.now(clock);
+        featureCatalogRepository.saveAndFlush(FeatureCatalogEntity.builder()
+                .featureKey(featureKey)
+                .category(FeatureCategory.INTERNAL)
+                .displayNameKey("trial.title")
+                .descriptionKey("trial.description")
+                .addonAvailable(false)
+                .freeForNonprofit(false)
+                .enabled(true)
+                .sortOrder(0)
+                .build());
+        entitlementRepository.saveAndFlush(EntitlementEntity.builder()
+                .scopeKind(EntitlementScopeKind.USER)
+                .scopeId(scopeId)
+                .featureKey(featureKey)
+                .sourceKind(EntitlementSourceKind.PLAN)
+                .sourceRefId(UUID.randomUUID())
+                .validFrom(now.minusMinutes(10))
+                .validUntil(now.plusMinutes(10))
+                .build());
+
+        assertThat(entitlementQueryService.entitledFeatureKeys(EntitlementScopeKind.USER, scopeId))
+                .contains(featureKey);
+    }
+
+    @Test
+    @Transactional
+    @DisplayName("旧WebhookのID付き削除より先に予約したスロットは引継先に残る")
+    void oldWebhookCannotRemoveReservedSlot() {
+        UUID oldId = UUID.randomUUID();
+        UUID successorId = UUID.randomUUID();
+        var old = BillingContractEntity.builder()
+                .id(oldId)
+                .scopeKind(EntitlementScopeKind.TEAM)
+                .scopeId(991L)
+                .contractKind(ContractKind.PLAN)
+                .planKey("PAID")
+                .status(ContractStatus.ACTIVE)
+                .currentPeriodEnd(LocalDateTime.now(clock).plusDays(2))
+                .build();
+        var successor = old.toBuilder().id(successorId).status(ContractStatus.PENDING_HANDOVER).build();
+        activeContractPointerRepository.saveAndFlush(ActiveContractPointerEntity.builder()
+                .scopeKind(old.getScopeKind())
+                .scopeId(old.getScopeId())
+                .contractKind(old.getContractKind())
+                .addonFeatureKey("")
+                .contractId(oldId)
+                .build());
+
+        slotReservation.reserve(old, successor);
+
+        int deleted = activeContractPointerRepository.hardDeleteBySlotAndContractId(
+                old.getScopeKind(), old.getScopeId(), old.getContractKind(), "", oldId);
+        assertThat(deleted).isZero();
+        assertThat(activeContractPointerRepository.findByScopeKindAndScopeIdAndContractKindAndAddonFeatureKey(
+                old.getScopeKind(), old.getScopeId(), old.getContractKind(), ""))
+                .get().extracting(ActiveContractPointerEntity::getContractId).isEqualTo(successorId);
     }
 }

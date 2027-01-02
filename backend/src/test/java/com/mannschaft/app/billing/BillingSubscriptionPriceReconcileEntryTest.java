@@ -53,8 +53,8 @@ class BillingSubscriptionPriceReconcileEntryTest {
         service = new BillingSubscriptionWebhookService(provider, idempotency, contracts, repository,
                 invoices, new BillingWebhookEventGate(idempotency, parser), parser, handovers,
                 recovery, confirmations, Clock.fixed(Instant.EPOCH, ZoneOffset.UTC), events, customers, requests,
-                org.mockito.Mockito.mock(com.mannschaft.app.billing.api.CampaignCheckoutService.class),
-                new TransactionTemplate(org.mockito.Mockito.mock(PlatformTransactionManager.class)));
+                org.mockito.Mockito.mock(com.mannschaft.app.billing.api.BillingCheckoutRecoveryRenewal.class),
+                org.mockito.Mockito.mock(com.mannschaft.app.billing.api.CampaignCheckoutService.class), testTransactionTemplate());
     }
 
     @Test
@@ -82,6 +82,25 @@ class BillingSubscriptionPriceReconcileEntryTest {
         var order = inOrder(recovery, events);
         order.verify(events).publishEvent(new BillingContractPriceReconcileRequestedEvent(contractId));
         order.verify(recovery).recoverBySubscriptionRef("sub_1");
+    }
+
+    @Test
+    void priceRequestIsRecordedBeforeAuthorizedResumeRecovery() {
+        String operationRef = UUID.randomUUID().toString();
+        long periodEnd = 1_800_000_000L;
+        ownedEvent(new StripePaymentProvider.BillingSubscriptionWebhookEventInfo("evt_1",
+                "customer.subscription.updated", false, null, null, "sub_1", "cus_1", periodEnd, operationRef));
+        given(idempotency.tryBegin("evt_1", "customer.subscription.updated", false)).willReturn(true);
+        given(requests.record(contractId)).willReturn(true);
+        given(recovery.recoverQuarantinedResumeFromWebhook("sub_1", operationRef, "cus_1", periodEnd))
+                .willReturn(true);
+
+        assertThat(service.handleSubscriptionEventIfBilling("p", "s")).isTrue();
+
+        var order = inOrder(requests, recovery);
+        order.verify(requests).record(contractId);
+        order.verify(recovery).recoverQuarantinedResumeFromWebhook("sub_1", operationRef, "cus_1", periodEnd);
+        verify(recovery, never()).recoverBySubscriptionRef(any());
     }
 
     @Test
@@ -200,7 +219,11 @@ class BillingSubscriptionPriceReconcileEntryTest {
     }
 
     private BillingContractEntity ownedEvent(String customer) {
-        given(provider.constructBillingSubscriptionEvent("p", "s")).willReturn(event(customer));
+        return ownedEvent(event(customer));
+    }
+
+    private BillingContractEntity ownedEvent(StripePaymentProvider.BillingSubscriptionWebhookEventInfo event) {
+        given(provider.constructBillingSubscriptionEvent("p", "s")).willReturn(event);
         var contract = BillingContractEntity.builder().pspSubscriptionRef("sub_1").pspCustomerRef("cus_1")
                 .scopeKind(EntitlementScopeKind.USER).scopeId(1L).contractKind(ContractKind.PLAN)
                 .planKey("FULL").status(ContractStatus.ACTIVE).build();
@@ -212,5 +235,11 @@ class BillingSubscriptionPriceReconcileEntryTest {
     private StripePaymentProvider.BillingSubscriptionWebhookEventInfo event(String customer) {
         return new StripePaymentProvider.BillingSubscriptionWebhookEventInfo("evt_1",
                 "customer.subscription.updated", false, null, null, "sub_1", customer, null, null);
+    }
+    private static TransactionTemplate testTransactionTemplate() {
+        var manager = org.mockito.Mockito.mock(PlatformTransactionManager.class);
+        org.mockito.Mockito.lenient().when(manager.getTransaction(org.mockito.ArgumentMatchers.any()))
+                .thenAnswer(invocation -> new org.springframework.transaction.support.SimpleTransactionStatus());
+        return new TransactionTemplate(manager);
     }
 }

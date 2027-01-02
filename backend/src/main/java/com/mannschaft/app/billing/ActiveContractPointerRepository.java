@@ -1,6 +1,8 @@
 package com.mannschaft.app.billing;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -28,6 +30,17 @@ public interface ActiveContractPointerRepository
      */
     Optional<ActiveContractPointerEntity> findByScopeKindAndScopeIdAndContractKindAndAddonFeatureKey(
             EntitlementScopeKind scopeKind, Long scopeId, ContractKind contractKind, String addonFeatureKey);
+
+    /** 期末前に同じスロットを引継先へ予約する直列化点。 */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT p FROM ActiveContractPointerEntity p WHERE p.scopeKind = :scopeKind "
+            + "AND p.scopeId = :scopeId AND p.contractKind = :contractKind "
+            + "AND p.addonFeatureKey = :addonFeatureKey")
+    Optional<ActiveContractPointerEntity> findBySlotForUpdate(
+            @Param("scopeKind") EntitlementScopeKind scopeKind,
+            @Param("scopeId") Long scopeId,
+            @Param("contractKind") ContractKind contractKind,
+            @Param("addonFeatureKey") String addonFeatureKey);
 
     /**
      * スロットキーでポインタを物理 DELETE する（解約時。戻り値の削除件数で成否を検証する）。

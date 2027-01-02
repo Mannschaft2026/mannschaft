@@ -9,7 +9,7 @@ import org.springframework.stereotype.Component;
 import java.util.Collection;
 
 /**
- * F20.1: 権利判定キャッシュ（{@code entitlement:check}）の個別キー evict（設計書 02 §8・M-8）。
+ * F20.1: 権利判定キャッシュ（{@code entitlement:decision}）の個別キー evict（設計書 02 §8・M-8）。
  *
  * <p><b>evict 方式は「発行/取消した feature_key 集合ぶんの個別キー evict」の 1 方式に確定</b>（A）。
  * {@code SCAN}+DEL・{@code @CacheEvict} のプレフィックス一括・{@code allEntries=true} は不採用
@@ -29,11 +29,11 @@ import java.util.Collection;
 @RequiredArgsConstructor
 public class EntitlementCacheEvictor {
 
-    /** {@link EntitlementQueryService#isEntitled} の {@code @Cacheable} value と一致させる。 */
-    static final String ENTITLEMENT_CHECK_CACHE = "entitlement:check";
+    /** 権利と期限をまとめた判定のキャッシュ。 */
+    static final String ENTITLEMENT_CHECK_CACHE = EntitlementDecisionService.CACHE_NAME;
 
-    /** {@code TeamPlanService.hasPaidPlan} の {@code @Cacheable("teamPlan")} と一致させる。 */
-    static final String TEAM_PLAN_CACHE = "teamPlan";
+    /** 旧チームプラン由来の判定のキャッシュ。 */
+    static final String TEAM_PLAN_CACHE = "teamPlan:legacy";
 
     private final CacheManager cacheManager;
 

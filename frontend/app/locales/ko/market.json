@@ -1,5 +1,12 @@
 {
   "market": {
+    "refundApproval": {
+      "minorUnits": "{amount} {currency} (최소 통화 단위)",
+      "noAmount": "승인 취소 (환불 금액 없음)",
+      "noOp": "환불 또는 취소가 이미 완료됨",
+      "summary": "원 거래: {source}, {payer}의 기존 결제 수단으로 환불, 수수료 부담자: {mode}, 정산액: {settlement}",
+      "unitHint": "금액을 {currency}의 최소 통화 단위로 입력하세요."
+    },
     "title": "이치(시장)",
     "listing": {
       "label": "모집",

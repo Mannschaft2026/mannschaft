@@ -37,6 +37,9 @@ public interface BillingContractOperationRepository
     List<BillingContractOperationEntity> findByContractIdAndStatusAndDeletedAtIsNull(
             UUID contractId, BillingOperationStatus status);
 
+    List<BillingContractOperationEntity> findByContractIdAndKindAndCreatedByAndRequestHashAndDeletedAtIsNull(
+            UUID contractId, BillingOperationKind kind, Long createdBy, String requestHash);
+
     /** 主キーで取得する（deleted_at 除外）。 */
     Optional<BillingContractOperationEntity> findByIdAndDeletedAtIsNull(UUID id);
 

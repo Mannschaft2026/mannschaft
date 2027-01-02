@@ -1,6 +1,15 @@
 package com.mannschaft.app.payment;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.auth.service.WithdrawalStateQueryService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.payment.dto.MembershipSubscriptionResponse;
+import com.mannschaft.app.payment.service.MembershipApprovalAttemptStore;
+import com.mannschaft.app.payment.service.MembershipResumeApprovalService;
+import com.mannschaft.app.payment.service.PaymentItemAccessFacade;
+import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.payment.connect.ConnectAccountRepository;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
@@ -13,7 +22,7 @@ import com.mannschaft.app.payment.service.MembershipSubscriptionService;
 import com.mannschaft.app.payment.service.PaymentAuthorizationService;
 import com.mannschaft.app.payment.service.PaymentItemService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.BillingUserQueryService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -22,6 +31,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.LocalDate;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -31,13 +41,13 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 
 /**
- * F08.9 P5 第四波: {@link MembershipSubscriptionService#resume} の単体テスト。
- *
- * <p>スキップ解除呼び出し・clearSkip・未スキップ 409・認可 404（無権原は不在と同一）を検証する。</p>
+ * 再認証付きの継続課金再開。見積時の認可と、承認を消費してからの実行順を検証する。
  */
 @ExtendWith(MockitoExtension.class)
 @DisplayName("MembershipSubscriptionService resume 単体テスト")
@@ -53,7 +63,7 @@ class MembershipSubscriptionServiceResumeTest {
     @Mock private StripeCustomerRepository stripeCustomerRepository;
     @Mock private StripePaymentProvider stripePaymentProvider;
     @Mock private MemberPaymentService memberPaymentService;
-    @Mock private UserRepository userRepository;
+    @Mock private BillingUserQueryService billingUsers;
 
     @InjectMocks
     private MembershipSubscriptionService service;
@@ -85,20 +95,43 @@ class MembershipSubscriptionServiceResumeTest {
     }
 
     @Test
-    @DisplayName("resume 正常系: スキップ解除・skipUntil=null・Stripe resume 呼び出し確認")
-    void resume_success() {
-        MembershipSubscriptionEntity sub = skippedSubscription();
-        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
-                .willReturn(Optional.of(sub));
-        given(membershipSubscriptionRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+    @DisplayName("再開は承認消費後に保存済みの操作キーで実行する")
+    void resume_success() throws Exception {
+        var actor = new PaymentApprovalActor(PAYER, "verified-session");
+        var access = mock(PaymentItemAccessFacade.class);
+        var attempts = mock(MembershipApprovalAttemptStore.class);
+        var approvals = mock(PaymentApprovalService.class);
+        var withdrawal = mock(WithdrawalStateQueryService.class);
+        var mapper = new ObjectMapper().findAndRegisterModules();
+        var approvalService = new MembershipResumeApprovalService(access, attempts, approvals, mapper,
+                new ProxyInputContext(), withdrawal);
+        var stripe = new StripePaymentProvider.MembershipResumeSnapshot("sub_abc", "cus_test", "active",
+                false, "pm_approved", "acct_test", "void", 1793314800L, 1793314800L, 3000L, "JPY", List.of());
+        var terms = new MembershipSubscriptionService.ResumeTerms(SUB_ID, 1L, BENEFICIARY, PAYER, ScopeKind.TEAM,
+                50L, UUID.randomUUID(), "会費", LocalDate.of(2026, 10, 30), stripe);
+        String snapshot = mapper.writeValueAsString(
+                new MembershipResumeApprovalService.Snapshot(terms, false, null, null, null));
+        UUID approvalId = UUID.randomUUID();
+        UUID attemptId = UUID.randomUUID();
+        String key = "membership-resume-" + attemptId;
+        given(attempts.findByApproval(approvalId)).willReturn(Optional.of(new MembershipApprovalAttemptStore.Attempt(
+                attemptId, approvalId, "RESUME", 1L, BENEFICIARY, PAYER, actor.sessionHash(), snapshot,
+                "PREPARED", null, null)));
+        given(withdrawal.isActiveForPayment(PAYER)).willReturn(true);
+        given(access.readResumeTerms(SUB_ID, PAYER)).willReturn(terms);
+        given(attempts.advance(eq(attemptId), anyString(), anyString(), any(), any())).willReturn(true);
+        given(attempts.withinRetryWindow(attemptId)).willReturn(true);
+        var result = mock(MembershipSubscriptionResponse.class);
+        given(access.resumeApproved(SUB_ID, PAYER, terms, key)).willReturn(result);
 
-        MembershipSubscriptionEntity result = service.resume(SUB_ID, PAYER);
+        assertThat(approvalService.execute(SUB_ID, actor, approvalId)).isSameAs(result);
 
-        // skipUntil がクリアされていること。
-        assertThat(result.getSkipUntil()).isNull();
-
-        // Stripe resume 呼び出し確認。
-        verify(stripePaymentProvider).resumeSubscriptionCollection(eq("sub_abc"), anyString());
+        var order = inOrder(access, attempts, approvals);
+        order.verify(access).requireResumeAllowed(SUB_ID, PAYER);
+        order.verify(approvals).consume(eq(approvalId), any());
+        order.verify(attempts).advance(attemptId, "AUTHORIZED", "STARTED", null, null);
+        order.verify(access).resumeApproved(SUB_ID, PAYER, terms, key);
+        order.verify(attempts).advance(attemptId, "STARTED", "COMPLETED", null, "sub_abc");
     }
 
     @Test
@@ -117,7 +150,7 @@ class MembershipSubscriptionServiceResumeTest {
         given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
                 .willReturn(Optional.of(sub));
 
-        assertThatThrownBy(() -> service.resume(SUB_ID, PAYER))
+        assertThatThrownBy(() -> service.readResumeTerms(SUB_ID, PAYER))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
                 .isEqualTo("MEMBERSHIP_BILLING_022");
@@ -132,7 +165,7 @@ class MembershipSubscriptionServiceResumeTest {
                 .willReturn(Optional.of(sub));
         given(paymentAuthorizationService.isGuardian(OTHER, BENEFICIARY)).willReturn(false);
 
-        assertThatThrownBy(() -> service.resume(SUB_ID, OTHER))
+        assertThatThrownBy(() -> service.readResumeTerms(SUB_ID, OTHER))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
                 .isEqualTo("MEMBERSHIP_BILLING_015");
@@ -148,7 +181,7 @@ class MembershipSubscriptionServiceResumeTest {
         given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
                 .willReturn(Optional.of(sub));
 
-        assertThatThrownBy(() -> service.resume(SUB_ID, BENEFICIARY))
+        assertThatThrownBy(() -> service.readResumeTerms(SUB_ID, BENEFICIARY))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
                 .isEqualTo("MEMBERSHIP_BILLING_015");
@@ -162,7 +195,7 @@ class MembershipSubscriptionServiceResumeTest {
         given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
                 .willReturn(Optional.empty());
 
-        assertThatThrownBy(() -> service.resume(SUB_ID, PAYER))
+        assertThatThrownBy(() -> service.readResumeTerms(SUB_ID, PAYER))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
                 .isEqualTo("MEMBERSHIP_BILLING_015");
@@ -176,7 +209,7 @@ class MembershipSubscriptionServiceResumeTest {
         given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
                 .willReturn(Optional.of(sub));
 
-        assertThatThrownBy(() -> service.resume(SUB_ID, PAYER))
+        assertThatThrownBy(() -> service.readResumeTerms(SUB_ID, PAYER))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
                 .isEqualTo("MEMBERSHIP_BILLING_027");
@@ -192,7 +225,7 @@ class MembershipSubscriptionServiceResumeTest {
                 .willReturn(Optional.of(sub));
         given(paymentAuthorizationService.isGuardian(OTHER, BENEFICIARY)).willReturn(false);
 
-        assertThatThrownBy(() -> service.resume(SUB_ID, OTHER))
+        assertThatThrownBy(() -> service.readResumeTerms(SUB_ID, OTHER))
                 .isInstanceOf(BusinessException.class)
                 .extracting(e -> ((BusinessException) e).getErrorCode().getCode())
                 .isEqualTo("MEMBERSHIP_BILLING_015");

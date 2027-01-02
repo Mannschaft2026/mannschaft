@@ -7,6 +7,7 @@ import com.mannschaft.app.payment.dto.CheckoutResponse;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.service.MemberPaymentService;
+import com.mannschaft.app.payment.service.PaymentItemCheckoutReadService;
 import com.mannschaft.app.payment.service.PaymentItemService;
 import com.mannschaft.app.tournament.TournamentErrorCode;
 import com.mannschaft.app.tournament.entity.TournamentDivisionEntity;
@@ -303,6 +304,52 @@ class TournamentFeeServiceTest {
             assertThatThrownBy(() -> service.listFees(ORG_ID, TOURNAMENT_ID, ORG_ADMIN_ID))
                     .isInstanceOf(BusinessException.class)
                     .hasFieldOrPropertyWithValue("errorCode", TournamentErrorCode.TOURNAMENT_NOT_FOUND);
+        }
+    }
+
+    @Nested
+    @DisplayName("チーム代表の大会参加費一覧")
+    class ListFeesForTeam {
+
+        @Mock
+        private PaymentItemCheckoutReadService checkoutItems;
+
+        private TournamentTeamFeeAccessService teamFees() {
+            return new TournamentTeamFeeAccessService(service, feeRepository, feeTargetRepository, checkoutItems, null);
+        }
+
+        @Test
+        void listForTeamReturnsOnlyOrganizerFeesApplicableToTeam() {
+            var applicable = fee(TournamentFeeTargetScope.SPECIFIC_TEAMS);
+            var anotherTeam = fee(TournamentFeeTargetScope.SPECIFIC_TEAMS);
+            var anotherOrganization = fee(TournamentFeeTargetScope.ALL_TEAMS).toBuilder()
+                    .organizationId(999L).build();
+            given(tournamentRepository.findById(TOURNAMENT_ID)).willReturn(Optional.of(tournament(ORG_ID)));
+            given(accessControlService.isAdminOrAbove(TEAM_REP_ID, TEAM_ID, "TEAM")).willReturn(true);
+            given(feeRepository.findByTournamentIdOrderByCreatedAtAsc(TOURNAMENT_ID))
+                    .willReturn(List.of(applicable, anotherTeam, anotherOrganization));
+            given(feeTargetRepository.existsByFeeIdAndTeamId(applicable.getId(), TEAM_ID)).willReturn(true);
+            given(checkoutItems.find(PAYMENT_ITEM_ID)).willReturn(new PaymentItemCheckoutReadService.Item(
+                    PAYMENT_ITEM_ID, null, ORG_ID, "参加費", true, new BigDecimal("5000"), "JPY", "price_example"));
+
+            var fees = teamFees().listFeesForTeam(ORG_ID, TOURNAMENT_ID, TEAM_ID, TEAM_REP_ID);
+
+            assertThat(fees).extracting(TournamentFeeResponse::id).containsExactly(applicable.getId());
+            assertThat(fees.getFirst().targetTeamIds()).containsExactly(TEAM_ID);
+            assertThat(fees.getFirst().amount()).isEqualByComparingTo("5000");
+            verify(checkoutItems).find(PAYMENT_ITEM_ID);
+        }
+
+        @Test
+        void listForTeamDoesNotReadFeesWithoutTeamRepresentativeRole() {
+            given(tournamentRepository.findById(TOURNAMENT_ID)).willReturn(Optional.of(tournament(ORG_ID)));
+
+            assertThatThrownBy(() -> teamFees().listFeesForTeam(ORG_ID, TOURNAMENT_ID, TEAM_ID, OUTSIDER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .hasFieldOrPropertyWithValue("errorCode", TournamentErrorCode.FEE_PAY_FORBIDDEN);
+
+            verify(accessControlService).isAdminOrAbove(OUTSIDER_ID, TEAM_ID, "TEAM");
+            verifyNoInteractions(feeRepository, feeTargetRepository, checkoutItems);
         }
     }
 

@@ -40,7 +40,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  */
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("PR6a P2-1: 変更後にStripeが返した期末を書く（実MySQL）")
-class BillingCancelStripeAppliedPeriodEndIT extends AbstractBillingCancelResumeApiIT {
+class BillingCancelStripeAppliedPeriodEndIT extends AbstractApprovedBillingResumeApiIT {
 
     private static final String SUB_REF = "sub_pr6a_applied_end";
 

@@ -3,23 +3,26 @@ package com.mannschaft.app.payment;
 import com.mannschaft.app.auth.service.ParentalConsentService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.family.service.CareLinkService;
 import com.mannschaft.app.payment.entity.PaymentItemEntity;
 import com.mannschaft.app.payment.service.PaymentAuthorizationService;
 import com.mannschaft.app.payment.service.PaymentItemService;
 import com.mannschaft.app.proxy.ProxyInputContext;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -42,8 +45,14 @@ class PaymentAuthorizationServiceTest {
     @Mock private CareLinkService careLinkService;
     @Mock private ProxyInputContext proxyInputContext;
 
-    @InjectMocks
     private PaymentAuthorizationService service;
+
+    @BeforeEach
+    void wireAuthorization() {
+        var scopeAccess = new ScopeContentAccessGate(accessControlService, null, null, null,
+                parentalConsentService, careLinkService);
+        service = new PaymentAuthorizationService(paymentItemService, scopeAccess, proxyInputContext);
+    }
 
     private static final Long PAYER_ID = 100L;
     private static final Long BENEFICIARY_ID = 200L;
@@ -350,15 +359,27 @@ class PaymentAuthorizationServiceTest {
             when(parentalConsentService.isApprovedGuardian(PAYER_ID, BENEFICIARY_ID)).thenReturn(true);
 
             assertThat(service.isGuardian(PAYER_ID, BENEFICIARY_ID)).isTrue();
+            verifyNoInteractions(careLinkService);
         }
 
         @Test
         @DisplayName("見守り PARENT（user_care_links ACTIVE）なら true")
         void 見守り親はtrue() {
             when(parentalConsentService.isApprovedGuardian(PAYER_ID, BENEFICIARY_ID)).thenReturn(false);
-            when(careLinkService.isActiveParentWatcher(PAYER_ID, BENEFICIARY_ID)).thenReturn(true);
+            when(careLinkService.isActiveParentWatcher(PAYER_ID, BENEFICIARY_ID)).thenAnswer(invocation -> {
+                assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isTrue();
+                return true;
+            });
 
-            assertThat(service.isGuardian(PAYER_ID, BENEFICIARY_ID)).isTrue();
+            TransactionSynchronizationManager.setActualTransactionActive(true);
+            try {
+                assertThat(service.isGuardian(PAYER_ID, BENEFICIARY_ID)).isTrue();
+            } finally {
+                TransactionSynchronizationManager.setActualTransactionActive(false);
+            }
+            var checks = inOrder(parentalConsentService, careLinkService);
+            checks.verify(parentalConsentService).isApprovedGuardian(PAYER_ID, BENEFICIARY_ID);
+            checks.verify(careLinkService).isActiveParentWatcher(PAYER_ID, BENEFICIARY_ID);
         }
 
         @Test

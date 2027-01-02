@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StripeOperationNotice from '~/components/payment/StripeOperationNotice.vue'
 /**
  * Billing Center PR6a — 解約予約（cancel_at_period_end）の確認ダイアログ・撤回導線。
  *
@@ -45,6 +46,7 @@ interface Props {
   cancel?: CancelReservationInfo | null
   /** 解約実行が可能か（BE 由来の投影）。 */
   canCancel: boolean
+  stripeNotice?: boolean
   /** 解約予約の撤回が可能か（月末前だけ true。BE 由来の投影）。 */
   canResume: boolean
   /** ダイアログの開閉状態。 */
@@ -235,6 +237,7 @@ watch(
       <p class="billing-cancel-reservation-dialog__body">
         {{ confirmBody }}
       </p>
+      <StripeOperationNotice v-if="canCancel && stripeNotice" phase="before" />
 
       <p
         v-if="confirmError"

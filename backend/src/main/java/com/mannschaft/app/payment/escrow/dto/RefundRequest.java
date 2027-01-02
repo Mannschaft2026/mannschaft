@@ -3,6 +3,7 @@ package com.mannschaft.app.payment.escrow.dto;
 import com.mannschaft.app.payment.escrow.FeeBearer;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import java.util.UUID;
 
 /**
  * F22.1 謝礼決済 P2-c 第二波: 返金リクエスト（設計書 02 §6.1・feeBearer 2モード）。
@@ -30,5 +31,9 @@ public record RefundRequest(
         @Positive Long amount,
         FeeBearer feeBearer,
         @Size(max = 32) String reason,
-        @Size(max = 500) String reasonDetail) {
+        @Size(max = 500) String reasonDetail,
+        UUID transactionId) {
+    public RefundRequest(Long amount, FeeBearer feeBearer, String reason, String reasonDetail) {
+        this(amount, feeBearer, reason, reasonDetail, null);
+    }
 }

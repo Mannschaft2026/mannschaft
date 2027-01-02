@@ -2,6 +2,8 @@ package com.mannschaft.app.billing.api;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.billing.BillingChangePreviewEntity;
@@ -22,6 +24,7 @@ import com.mannschaft.app.billing.BillingPlanChangeGateway;
 import com.mannschaft.app.billing.BillingPriceBandVersionEntity;
 import com.mannschaft.app.billing.BillingPriceBandVersionRepository;
 import com.mannschaft.app.billing.BillingPriceVersionStatus;
+import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.ScopeMemberCountService;
@@ -68,6 +71,8 @@ public class BillingPlanChangeService {
     private final BillingPlanChangeGateway planChangeGateway;
     private final ObjectMapper objectMapper;
     private final Clock clock;
+    private final BillingPlanApprovalService approval;
+    private final PaymentApprovalService approvals;
     /** AC-136/AC-138: change の作成・同期失敗を監査する（PR6a {@code BILLING_CANCEL_*} と同型）。 */
     private final AuditLogService auditLogService;
 
@@ -86,6 +91,7 @@ public class BillingPlanChangeService {
             ObjectMapper objectMapper,
             Clock clock,
             AuditLogService auditLogService,
+            BillingPlanApprovalService approval, PaymentApprovalService approvals,
             PlatformTransactionManager transactionManager) {
         this.changePreviewRepository = changePreviewRepository;
         this.changeRepository = changeRepository;
@@ -98,6 +104,8 @@ public class BillingPlanChangeService {
         this.objectMapper = objectMapper;
         this.clock = clock;
         this.auditLogService = auditLogService;
+        this.approval = approval;
+        this.approvals = approvals;
         this.newTransactionTemplate = new TransactionTemplate(transactionManager);
         this.newTransactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
     }
@@ -124,16 +132,29 @@ public class BillingPlanChangeService {
 
     public BillingContractChangeResponse change(
             long actorId, UUID contractId, BillingPlanChangeRequest request,
-            String idempotencyKey, String requestBody) {
+            String idempotencyKey, String requestBody, PaymentApprovalActor paymentActor) {
+        if (paymentActor == null || request.transactionId() == null) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+        // 外部の Customer 接続処理より前にも、承認対象の正本と現在の権限を確認する。
+        var confirmation = approval.resolve(paymentActor, contractId, request.previewId());
+        var terms = confirmation.details();
+        approvals.consume(request.transactionId(), confirmation.binding());
+        // DB予約より前に、元と同じ按分時点で Stripe の請求明細を再見積もりする。
+        var refreshed = planChangeGateway.previewPlanChange(new BillingPlanChangeGateway.PlanChangePreviewCommand(
+                terms.subscription(), terms.stripePrice(), terms.members(), terms.prorationAt()));
+        if (!matchesApprovedPreview(terms, refreshed)) {
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
 
         PreparationAttempt firstAttempt = newTransactionTemplate.execute(
-                tx -> prepare(actorId, contractId, request, requestBody, null, true));
+                tx -> prepare(actorId, contractId, request, requestBody, null, true, paymentActor));
         Prepared prepared;
         if (firstAttempt.customerToPrepare() != null) {
             // 事前検証の tx を閉じてから顧客を解決し、次の tx で認可と preview を再検証する。
             PreparedCustomerLink customerLink = sagaService.prepareCustomerLink(firstAttempt.customerToPrepare());
             prepared = newTransactionTemplate.execute(
-                    tx -> prepare(actorId, contractId, request, requestBody, customerLink, false).reservation());
+                    tx -> prepare(actorId, contractId, request, requestBody, customerLink, false, paymentActor).reservation());
         } else {
             prepared = firstAttempt.reservation();
         }
@@ -142,7 +163,11 @@ public class BillingPlanChangeService {
         // （PR6a の cancel と同じく、確定した DB の姿を追認する形で記録する）。
         audit(AuditEventType.BILLING_PLAN_CHANGE_REQUESTED, actorId, prepared.contract(), prepared.change(), null);
 
-        sagaService.markCallingStripe(prepared.operationId());
+        if (prepared.contract().getInitialCardRegistrationId() != null) {
+            markDedicatedCallingStripe(paymentActor, prepared, terms);
+        } else {
+            sagaService.markCallingStripe(prepared.operationId());
+        }
 
         BillingPlanChangeGateway.PlanChangeApplyResult result;
         try {
@@ -156,27 +181,75 @@ public class BillingPlanChangeService {
                     // 見積り時と同じ基準日時で按分させる（利用者が承認した額で請求する）。
                     prepared.prorationAt()));
         } catch (RuntimeException e) {
-            // AC-46: Stripe 呼び出し失敗は change も FAILED にする（operation/pointer とは別 tx でよい。
-            // 同一 tx を要求するのは webhook 確定側の AC-37〜41 のみ）。
-            BillingContractChangeEntity[] failedHolder = new BillingContractChangeEntity[1];
-            newTransactionTemplate.executeWithoutResult(tx -> {
-                BillingContractChangeEntity failed = changeRepository
-                        .findByIdAndDeletedAtIsNull(prepared.changeId())
-                        .orElseThrow(() -> new IllegalStateException(
-                                "change が見つからない: " + prepared.changeId()));
-                failed.setStatus(BillingContractChangeStatus.FAILED);
-                changeRepository.save(failed);
-                failedHolder[0] = failed;
-            });
-            sagaService.failAndRelease(prepared.operationId(), "STRIPE_CALL_FAILED");
-            // AC-138: Stripe 呼び出し自体の失敗も記録する（成功だけを監査しない・PR6a AC-66 と同方針）。
-            audit(AuditEventType.BILLING_PLAN_CHANGE_FAILED, actorId, prepared.contract(), failedHolder[0],
-                    "STRIPE_CALL_FAILED");
+            // 通信失敗は Stripe で変更済みかを確定できない。FAILED にして pointer を解放すると
+            // 新しい操作で二重に請求され得るため、同じ operation と pointer を検疫へ残す。
+            try {
+                sagaService.quarantine(prepared.operationId(), "PLAN_CHANGE_OUTCOME_UNKNOWN");
+            } catch (RuntimeException quarantineFailure) {
+                e.addSuppressed(quarantineFailure);
+            }
+            audit(AuditEventType.BILLING_PLAN_CHANGE_FAILED, actorId, prepared.contract(), prepared.change(),
+                    "STRIPE_OUTCOME_UNKNOWN");
             throw new BusinessException(EntitlementErrorCode.STRIPE_UNAVAILABLE, e);
         }
 
         BillingPlanChangeGateway.PlanChangeApplyResult finalResult = result;
-        return newTransactionTemplate.execute(tx -> finalizeChange(prepared.changeId(), finalResult));
+        return newTransactionTemplate.execute(tx -> {
+            if (prepared.contract().getInitialCardRegistrationId() != null) {
+                sagaService.lockPlanChangeOutcome(prepared.operationId(), contractId)
+                        .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT));
+            }
+            return finalizeChange(prepared.changeId(), finalResult);
+        });
+    }
+
+    private void markDedicatedCallingStripe(PaymentApprovalActor actor, Prepared prepared,
+                                            BillingPlanApprovalService.Details terms) {
+        boolean authorized = Boolean.TRUE.equals(newTransactionTemplate.execute(tx -> {
+            // operation を先にロックし、Stripe へ送る直前の契約・権限を照合する。
+            // 不成立なら transaction ごと巻き戻し、Stripe 未送信の予約だけを閉じる。
+            sagaService.markCallingStripe(prepared.operationId());
+            try {
+                var contract = approval.authorize(actor.userId(), terms.contractId());
+                approval.requireCurrentCustomer(contract);
+                if (contract.getInitialCardRegistrationId() == null
+                        || contract.getStatus() != ContractStatus.ACTIVE || contract.getCancelledAt() != null
+                        || !java.util.Objects.equals(contract.getVersion(), terms.contractVersion())
+                        || !java.util.Objects.equals(contract.getBillingCustomerId(), terms.customerId())
+                        || !java.util.Objects.equals(contract.getPspCustomerRef(), terms.stripeCustomer())
+                        || !java.util.Objects.equals(contract.getPspSubscriptionRef(), terms.subscription())) {
+                    tx.setRollbackOnly();
+                    return false;
+                }
+                return true;
+            } catch (BusinessException e) {
+                tx.setRollbackOnly();
+                return false;
+            }
+        }));
+        if (!authorized) {
+            newTransactionTemplate.executeWithoutResult(tx -> {
+                sagaService.cancelAndRelease(prepared.operationId(), "PLAN_CHANGE_AUTHORIZATION_CHANGED");
+                changeRepository.transitionStatus(prepared.changeId(), BillingContractChangeStatus.PENDING_PAYMENT,
+                        BillingContractChangeStatus.FAILED, clock.instant());
+            });
+            throw new BusinessException(com.mannschaft.app.auth.PaymentApprovalErrorCode.REQUIRED);
+        }
+    }
+
+    /** Stripe の再見積りは承認時の金額・期間・明細と全て一致する必要がある。 */
+    static boolean matchesApprovedPreview(BillingPlanApprovalService.Details terms,
+                                          BillingPlanChangeGateway.PlanChangeQuote refreshed) {
+        return refreshed != null && refreshed.currency() != null && terms.currency().equalsIgnoreCase(refreshed.currency())
+                && terms.initialAmount() == refreshed.amountDueNow()
+                && terms.amountExcludingTax() == refreshed.amountExcludingTax() && terms.taxAmount() == refreshed.taxAmount()
+                && java.util.Objects.equals(terms.invoiceTaxName(), refreshed.taxName())
+                && java.util.Objects.equals(terms.invoiceTaxRate(), refreshed.taxRateBasisPoints())
+                // Stripe の preview invoice 最上位 period_end は照会時刻で変わるため、
+                // 不変の明細別 period を lines の等価比較で照合する。
+                && java.util.Objects.equals(terms.prorationAt(), refreshed.prorationAt())
+                && java.util.Objects.equals(terms.lines(), refreshed.lines())
+                && java.util.Objects.equals(terms.nextInvoice(), refreshed.nextInvoice());
     }
 
     // ============================================================
@@ -205,7 +278,7 @@ public class BillingPlanChangeService {
 
     private PreparationAttempt prepare(long actorId, UUID contractId, BillingPlanChangeRequest request,
                                        String requestBody, PreparedCustomerLink customerLink,
-                                       boolean canPrepareCustomerOutsideTransaction) {
+                                       boolean canPrepareCustomerOutsideTransaction, PaymentApprovalActor paymentActor) {
         BillingChangePreviewEntity preview = changePreviewRepository
                 .findByIdAndContractIdAndDeletedAtIsNull(request.previewId(), contractId)
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND));
@@ -269,6 +342,10 @@ public class BillingPlanChangeService {
                                 contract.getOrganizationId(), contract.getPspCustomerRef()));
         }
 
+        // 消費した承認が、再ロック後も同じ取引に対応することを確認する。
+        var approved = approval.resolve(paymentActor, contractId, request.previewId());
+        approvals.requireConsumed(request.transactionId(), approved.binding());
+
         // AC-7/AC-8: 一回消費の CAS（実 DB の並行実行に対する唯一の防波堤）。
         int updated = changePreviewRepository.consumeIfValid(preview.getId(), now, preview.getVersion());
         if (updated == 0) {
@@ -301,7 +378,8 @@ public class BillingPlanChangeService {
                 .version(0L)
                 .createdBy(actorId)
                 .build();
-        changeRepository.save(change);
+        changeRepository.saveAndFlush(change);
+        approval.record(paymentActor, request.transactionId(), preview.getId(), contractId, change.getId(), approved.details());
 
         // 見積り時に Stripe へ渡した按分基準日時をそのまま持ち回る（再計算しない）。
         Prepared prepared = new Prepared(reservation.operationId(), change.getId(), contract, change, toBand,
@@ -323,6 +401,9 @@ public class BillingPlanChangeService {
         // 巻き戻してはならない（確定の主体は webhook 側・E6'）。
         if (change.getStatus() == BillingContractChangeStatus.PENDING_PAYMENT
                 || change.getStatus() == BillingContractChangeStatus.REQUIRES_ACTION) {
+            if (change.getStripeInvoiceRef() != null && !change.getStripeInvoiceRef().equals(result.invoiceRef())) {
+                throw new BusinessException(EntitlementErrorCode.CHANGE_CONFLICT);
+            }
             change.setStripeInvoiceRef(result.invoiceRef());
             if (result.pendingUpdatePresent()) {
                 change.setStatus(BillingContractChangeStatus.REQUIRES_ACTION);
@@ -370,6 +451,7 @@ public class BillingPlanChangeService {
         BillingContractEntity contract = billingContractRepository.findByIdAndDeletedAtIsNull(contractId)
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.CONTRACT_NOT_FOUND));
         if (billingAccessGuard.canManageByActorId(actorId, contract.getScopeKind(), contract.getScopeId())) {
+            BillingPlanApprovalService.requireDedicatedPayer(actorId, contract);
             return contract;
         }
         throw billingAccessGuard.isScopeMember(actorId, contract.getScopeKind(), contract.getScopeId())

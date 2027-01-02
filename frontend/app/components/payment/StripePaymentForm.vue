@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StripeOperationNotice from '~/components/payment/StripeOperationNotice.vue'
 /**
  * F08.9 P5 継続課金: Stripe PaymentElement 決済フォーム（第一波の決済部品）。
  *
@@ -119,6 +120,7 @@ async function onSubmit() {
       {{ formError }}
     </p>
 
+    <StripeOperationNotice phase="before" />
     <button
       type="submit"
       class="stripe-payment-form__submit"

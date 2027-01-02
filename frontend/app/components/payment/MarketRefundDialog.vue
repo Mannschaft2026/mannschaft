@@ -20,6 +20,9 @@ import InputNumber from 'primevue/inputnumber'
 import Textarea from 'primevue/textarea'
 import RadioButton from 'primevue/radiobutton'
 import type { FeeBearer, MarketRefundResponse } from '~/types/marketPayment'
+import { parseApiError } from '~/utils/apiError'
+import PurchaseReauthDialog from '~/components/payment/PurchaseReauthDialog.vue'
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 
 interface Props {
   /** ダイアログ表示状態（v-model:visible）。 */
@@ -28,6 +31,8 @@ interface Props {
   escrowId: string
   /** 返金可能な上限額（額面ベース・任意。指定時は一部金額の上限に使う）。 */
   maxAmount?: number | null
+  /** 取引通貨。入力値はこの通貨の最小単位。 */
+  currency: string
 }
 
 const props = defineProps<Props>()
@@ -38,7 +43,16 @@ const emit = defineEmits<{
 }>()
 
 const { t } = useI18n()
-const marketPaymentApi = useMarketPaymentApi()
+const approval = useEscrowRefundApproval()
+const { run: runStripeOperation } = useStripeOperationNotice()
+const recovery = computed(() => approval.prepared.value?.operation === 'REFUND_CONTINUE'
+  || approval.prepared.value?.operation === 'REFUND_RECOVERY')
+const writesToStripe = computed(() => approval.prepared.value?.operation === 'REFUND'
+  || approval.prepared.value?.operation === 'CANCEL_AUTHORIZATION'
+  || approval.prepared.value?.operation === 'REFUND_CONTINUE')
+const reauthOpen = ref(false)
+const approvalVerified = ref(false)
+let generation = 0
 
 const feeBearer = ref<FeeBearer>('PAYER')
 /** 'full'=全額 / 'partial'=一部。 */
@@ -66,7 +80,12 @@ function reset() {
   reason.value = ''
   reasonDetail.value = ''
   errorMessage.value = null
+  submitting.value = false
   showPayeeConfirm.value = false
+  reauthOpen.value = false
+  approvalVerified.value = false
+  approval.clear()
+  generation++
 }
 
 function close() {
@@ -77,7 +96,7 @@ function close() {
 function validate(): boolean {
   errorMessage.value = null
   if (amountMode.value === 'partial') {
-    if (!partialAmount.value || partialAmount.value <= 0) {
+    if (!partialAmount.value || !Number.isSafeInteger(partialAmount.value) || partialAmount.value <= 0) {
       errorMessage.value = t('market.payment.refund.amountRequired')
       return false
     }
@@ -90,7 +109,7 @@ function validate(): boolean {
 }
 
 function onSubmitClick() {
-  if (!validate()) {
+  if (submitting.value || !validate()) {
     return
   }
   // PAYEE は手数料が受取側負担になるため最終確認を挟む。
@@ -98,7 +117,62 @@ function onSubmitClick() {
     showPayeeConfirm.value = true
     return
   }
-  void doRefund()
+  if (approvalVerified.value && !recovery.value) void doRefund()
+  else void prepareApproval()
+}
+
+async function prepareApproval() {
+  if (submitting.value) return
+  submitting.value = true
+  errorMessage.value = null
+  showPayeeConfirm.value = false
+  approvalVerified.value = false
+  approval.clear()
+  const current = ++generation
+  try {
+    await approval.prepare(props.escrowId, {
+      amount: amountMode.value === 'partial' ? partialAmount.value : null,
+      feeBearer: feeBearer.value,
+      reason: reason.value.trim() || null,
+      reasonDetail: reasonDetail.value.trim() || null,
+    })
+    if (current !== generation || !props.visible) return
+    const preparedCurrency = approval.prepared.value?.currency
+    if (preparedCurrency && preparedCurrency.toUpperCase() !== props.currency.toUpperCase()) throw new Error('refund_currency_changed')
+    reauthOpen.value = true
+  } catch (e: unknown) {
+    if (current === generation) errorMessage.value = e instanceof Error ? e.message : t('market.payment.refund.failed')
+  } finally {
+    if (current === generation) submitting.value = false
+  }
+}
+
+async function prepareRecovery() {
+  if (submitting.value || reauthOpen.value) return
+  submitting.value = true
+  approvalVerified.value = false
+  errorMessage.value = null
+  const current = ++generation
+  try {
+    await approval.prepareRecovery(props.escrowId)
+    if (current !== generation || !props.visible) return
+    const quote = approval.prepared.value
+    if (!quote || quote.currency?.toUpperCase() !== props.currency.toUpperCase()) throw new Error('refund_currency_changed')
+    reauthOpen.value = true
+  } catch {
+    if (current !== generation || !props.visible) return
+    approval.clear()
+    errorMessage.value = t('payment.escrowRefundRecovery.unavailable')
+  } finally {
+    if (current === generation) submitting.value = false
+  }
+}
+
+async function approved() {
+  if (!reauthOpen.value || !props.visible) return
+  reauthOpen.value = false
+  approvalVerified.value = true
+  await doRefund()
 }
 
 async function doRefund() {
@@ -108,33 +182,74 @@ async function doRefund() {
   submitting.value = true
   errorMessage.value = null
   showPayeeConfirm.value = false
+  const current = generation
+  const recovering = recovery.value
   try {
-    const res = await marketPaymentApi.refund(props.escrowId, {
-      amount: amountMode.value === 'partial' ? partialAmount.value : null,
-      feeBearer: feeBearer.value,
-      reason: reason.value.trim() || null,
-      reasonDetail: reasonDetail.value.trim() || null,
-    })
+    const res = await (writesToStripe.value ? runStripeOperation(approval.execute) : approval.execute())
+    if (current !== generation || !props.visible) return
     emit('refunded', res.data)
     reset()
     close()
   } catch (e: unknown) {
-    errorMessage.value
-      = e instanceof Error ? e.message : t('market.payment.refund.failed')
+    if (current !== generation || !props.visible) return
+    if (recovering) {
+      approvalVerified.value = false
+      approval.clear()
+      errorMessage.value = t('payment.escrowRefundRecovery.unavailable')
+      return
+    }
+    if (parseApiError(e).code === 'PAYMENT_APPROVAL_001') approvalVerified.value = false
+    errorMessage.value = e instanceof Error ? e.message : t('market.payment.refund.failed')
   } finally {
-    submitting.value = false
+    if (current === generation) submitting.value = false
   }
 }
 
 // ダイアログを開くたびに初期化する。
 watch(
-  () => props.visible,
-  (v) => {
+  [() => props.visible, () => props.escrowId],
+  ([v]) => {
     if (v) {
       reset()
+    } else {
+      generation++
+      submitting.value = false
+      reauthOpen.value = false
+      approval.clear()
     }
   },
 )
+watch([feeBearer, amountMode, partialAmount, reason, reasonDetail], () => {
+  generation++
+  approvalVerified.value = false
+  reauthOpen.value = false
+  submitting.value = false
+  approval.clear()
+}, { flush: 'sync' })
+
+function amountLabel(amount: number | null, currency: string | null): string {
+  if (amount == null || !currency) return t('market.refundApproval.noAmount')
+  return t('market.refundApproval.minorUnits', { amount: amount.toLocaleString(), currency })
+}
+const approvalSummary = computed(() => {
+  const p = approval.prepared.value
+  if (!p) return ''
+  const summary = t('market.refundApproval.summary', {
+    payer: p.payerName,
+    source: `${p.sourceKind} #${p.sourceId}${p.sourceParticipantId == null ? '' : ` / #${p.sourceParticipantId}`}`,
+    mode: t(`market.payment.refund.feeBearer.${p.feeBearer}`),
+    settlement: p.operation === 'NO_OP' ? t('market.refundApproval.noOp') : amountLabel(p.settlementAmount, p.currency),
+  })
+  if (p.operation === 'REFUND_CONTINUE') return `${t('payment.escrowRefundRecovery.continue')} ${summary}`
+  if (p.operation === 'REFUND_RECOVERY') return `${t('payment.escrowRefundRecovery.reconcile')} ${summary}`
+  return summary
+})
+const approvalAmount = computed(() => {
+  const p = approval.prepared.value
+  if (!p) return ''
+  if (p.operation === 'NO_OP') return t('market.refundApproval.noOp')
+  return amountLabel(p.stripeRefundAmount, p.currency)
+})
 </script>
 
 <template>
@@ -143,6 +258,8 @@ watch(
     modal
     :draggable="false"
     :header="t('market.payment.refund.title')"
+    :closable="!submitting"
+    :close-on-escape="!submitting"
     :style="{ width: '32rem' }"
     :breakpoints="{ '640px': '92vw' }"
     @update:visible="(v: boolean) => emit('update:visible', v)"
@@ -155,11 +272,11 @@ watch(
         </p>
         <div class="flex flex-col gap-2">
           <label class="flex items-center gap-2 cursor-pointer">
-            <RadioButton v-model="feeBearer" input-id="feeBearer-payer" value="PAYER" />
+            <RadioButton v-model="feeBearer" input-id="feeBearer-payer" :disabled="submitting || reauthOpen" value="PAYER" />
             <span>{{ t('market.payment.refund.feeBearer.PAYER') }}</span>
           </label>
           <label class="flex items-center gap-2 cursor-pointer">
-            <RadioButton v-model="feeBearer" input-id="feeBearer-payee" value="PAYEE" />
+            <RadioButton v-model="feeBearer" input-id="feeBearer-payee" :disabled="submitting || reauthOpen" value="PAYEE" />
             <span>{{ t('market.payment.refund.feeBearer.PAYEE') }}</span>
           </label>
         </div>
@@ -175,23 +292,25 @@ watch(
         </p>
         <div class="flex flex-col gap-2">
           <label class="flex items-center gap-2 cursor-pointer">
-            <RadioButton v-model="amountMode" input-id="amount-full" value="full" />
+            <RadioButton v-model="amountMode" input-id="amount-full" :disabled="submitting || reauthOpen" value="full" />
             <span>{{ t('market.payment.refund.amountFull') }}</span>
           </label>
           <label class="flex items-center gap-2 cursor-pointer">
-            <RadioButton v-model="amountMode" input-id="amount-partial" value="partial" />
+            <RadioButton v-model="amountMode" input-id="amount-partial" :disabled="submitting || reauthOpen" value="partial" />
             <span>{{ t('market.payment.refund.amountPartial') }}</span>
           </label>
         </div>
         <div v-if="amountMode === 'partial'" class="mt-2">
           <InputNumber
             v-model="partialAmount"
+            :disabled="submitting || reauthOpen"
             class="w-full"
-            mode="currency"
-            currency="JPY"
+            mode="decimal"
+            :max-fraction-digits="0"
             :min="1"
             :max="maxAmount ?? undefined"
           />
+          <p class="text-xs text-surface-500">{{ t('market.refundApproval.unitHint', { currency }) }}</p>
         </div>
         <p class="text-xs text-surface-500 mt-1">
           {{ t('market.payment.breakdown.refundFeeConditionalNote') }}
@@ -203,8 +322,17 @@ watch(
         <label class="block text-sm font-medium mb-1">
           {{ t('market.payment.refund.reasonLabel') }}
         </label>
-        <Textarea v-model="reasonDetail" class="w-full" rows="2" :maxlength="500" />
+        <Textarea v-model="reasonDetail" :disabled="submitting || reauthOpen" class="w-full" rows="2" :maxlength="500" />
       </div>
+
+      <Button
+        data-testid="escrow-refund-recovery"
+        :label="t('payment.escrowRefundRecovery.check')"
+        severity="secondary"
+        outlined
+        :disabled="submitting"
+        @click="prepareRecovery"
+      />
 
       <p v-if="errorMessage" class="text-red-600 text-sm" role="alert">
         {{ errorMessage }}
@@ -251,8 +379,24 @@ watch(
       <Button
         :label="t('market.payment.refund.submit')"
         :loading="submitting"
-        @click="doRefund"
+        @click="approvalVerified && !recovery ? doRefund() : prepareApproval()"
       />
     </template>
   </Dialog>
+  <PurchaseReauthDialog
+    v-if="approval.prepared.value"
+    :key="approval.prepared.value.transactionId"
+    :open="reauthOpen"
+    :stripe-notice="writesToStripe"
+    :organization="approval.prepared.value.payeeName"
+    :item="approvalSummary"
+    :amount="approvalAmount"
+    :passkey-available="approval.passkeyAvailable.value"
+    :email-available="true"
+    :authenticate-passkey="approval.authenticatePasskey"
+    :send-email-code="approval.sendEmailCode"
+    :authenticate-email="approval.authenticateEmail"
+    @cancel="reauthOpen = false"
+    @authenticated="approved"
+  />
 </template>

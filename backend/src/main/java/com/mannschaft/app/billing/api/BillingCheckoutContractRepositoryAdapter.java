@@ -12,7 +12,6 @@ import com.mannschaft.app.billing.ContractStatus;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.common.BusinessException;
-import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import lombok.RequiredArgsConstructor;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Component;
@@ -21,6 +20,8 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -54,6 +55,13 @@ class BillingCheckoutContractRepositoryAdapter implements BillingCheckoutContrac
         return reservation.execute(status -> insertPendingContract(quote, actorId, organizationId));
     }
 
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public UUID reservePendingContractWithResolvedOrganization(BillingQuoteSnapshot quote, long actorId,
+                                                                 Long organizationId) {
+        return insertPendingContract(quote, actorId, organizationId);
+    }
+
     private UUID insertPendingContract(BillingQuoteSnapshot quote, long actorId, Long organizationId) {
         BillingContractPriceHoldGuard.requireScopeSaleAllowed(
                 billingContractRepository, quote.scopeKind(), quote.scopeId());
@@ -63,7 +71,7 @@ class BillingCheckoutContractRepositoryAdapter implements BillingCheckoutContrac
         String slotAddonKey = addon ? quote.productKey() : "";
         // F01.2.1 §9.2 #17: organizationId は作成時に解決済みの代表親組織（§9.3）。契約行・pointer へ記録する。
         // 入金後の entitlement 発行はこの契約行の値を使う（再解決しない）。
-        LocalDateTime now = LocalDateTime.now(clock.withZone(UserZoneLocalDateTimeParser.SERVER_ZONE));
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
 
         BillingContractEntity contract = BillingContractEntity.builder()
                 .scopeKind(quote.scopeKind())
@@ -120,7 +128,7 @@ class BillingCheckoutContractRepositoryAdapter implements BillingCheckoutContrac
         if (contractId == null || stripeSessionId == null || stripeSessionId.isBlank()) {
             throw new IllegalArgumentException("contractId and stripeSessionId must not be blank");
         }
-        LocalDateTime now = LocalDateTime.now(clock.withZone(UserZoneLocalDateTimeParser.SERVER_ZONE));
+        LocalDateTime now = LocalDateTime.ofInstant(clock.instant(), ZoneOffset.UTC);
         int updated;
         try {
             updated = billingContractRepository
@@ -133,6 +141,20 @@ class BillingCheckoutContractRepositoryAdapter implements BillingCheckoutContrac
         if (updated != 1) {
             throw new IllegalStateException(
                     "billing contract is not attachable (missing, not PENDING, or bound to another session)");
+        }
+    }
+
+    @Override
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.MANDATORY)
+    public void lockPendingScheduleContract(UUID contractId, String sessionId, UUID billingCustomerId, String stripeCustomer) {
+        BillingContractEntity contract = billingContractRepository.findByIdForUpdate(contractId)
+                .orElseThrow(() -> new IllegalStateException("継続予約の契約がありません"));
+        if (contract.getDeletedAt() != null || contract.getCancelledAt() != null
+                || contract.getStatus() != ContractStatus.PENDING || contract.getPspSubscriptionRef() != null
+                || sessionId == null || !Objects.equals(sessionId, contract.getStripeCheckoutSessionRef())
+                || !Objects.equals(billingCustomerId, contract.getBillingCustomerId())
+                || (contract.getPspCustomerRef() != null && !Objects.equals(stripeCustomer, contract.getPspCustomerRef()))) {
+            throw new IllegalStateException("継続予約の契約が現在の試行と一致しません");
         }
     }
 

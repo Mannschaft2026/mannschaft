@@ -3,20 +3,31 @@ package com.mannschaft.app.billing;
 import com.mannschaft.app.auth.AuditEventType;
 import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.billing.api.BillingInvoiceJpaRepository;
+import com.mannschaft.app.billing.api.BillingPlanInvoiceApprovalEvidence;
+import com.mannschaft.app.billing.invoice.BillingInvoiceProjectionRejectedException;
+import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
 import com.mannschaft.app.billing.invoice.StripeBillingPayloadParser;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.InvoicePreviewLine;
+import com.mannschaft.app.payment.stripe.StripePaymentProvider.PendingPlanOutcome;
+import jakarta.persistence.EntityManager;
+import jakarta.persistence.LockModeType;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Instant;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -48,6 +59,7 @@ class BillingPlanChangeConfirmationServiceTest {
     private StripeBillingPayloadParser payloadParser;
     private AuditLogService auditLogService;
     private BillingPlanChangeConfirmationService service;
+    private BillingPlanInvoiceApprovalEvidence invoiceApprovals;
 
     @BeforeEach
     void setUp() {
@@ -58,9 +70,10 @@ class BillingPlanChangeConfirmationServiceTest {
         invoiceRepository = mock(BillingInvoiceJpaRepository.class);
         payloadParser = mock(StripeBillingPayloadParser.class);
         auditLogService = mock(AuditLogService.class);
+        invoiceApprovals = mock(BillingPlanInvoiceApprovalEvidence.class);
         service = new BillingPlanChangeConfirmationService(
                 changeRepository, contractRepository, sagaService,
-                billingPaymentGateway, invoiceRepository, payloadParser, auditLogService);
+                billingPaymentGateway, invoiceRepository, payloadParser, auditLogService, invoiceApprovals);
 
         // applyAndFinalize/failAndRelease は PR6a 資産（Saga）そのもの。ここでは
         // 「reflection を1回実行して結果を返す」ことだけを模す（tx 境界自体は別番人の担当）。
@@ -162,6 +175,60 @@ class BillingPlanChangeConfirmationServiceTest {
         assertThat(metadata).as("card番号らしき16桁連続数字を含めない").doesNotMatch(".*\\d{16}.*");
         assertThat(metadata).as("http(s) URLを含めない（Stripeダッシュボードリンク等の混入防止）")
                 .doesNotContain("http://").doesNotContain("https://");
+    }
+
+    @Test
+    void 専用請求書と適用通知は元の操作から契約とプラン変更の順で読む() {
+        UUID contractId = UUID.randomUUID();
+        var change = changeFixture(contractId, BillingContractChangeStatus.REQUIRES_ACTION)
+                .toBuilder().id(UUID.randomUUID()).build();
+        var contract = BillingContractEntity.builder().id(contractId).initialCardRegistrationId(UUID.randomUUID())
+                .billingCustomerId(change.getBillingCustomerId()).pspCustomerRef("cus_dedicated")
+                .pspSubscriptionRef(change.getStripeSubscriptionRef()).build();
+        EntityManager entities = mock(EntityManager.class);
+        ReflectionTestUtils.setField(service, "entityManager", entities);
+        given(sagaService.lockPlanChangeOutcome(change.getOperationId(), contractId))
+                .willReturn(Optional.of(BillingOperationStatus.CALLING_STRIPE));
+        given(entities.find(BillingContractEntity.class, contractId, LockModeType.PESSIMISTIC_WRITE))
+                .willReturn(contract);
+        given(entities.find(BillingContractChangeEntity.class, change.getId(), LockModeType.PESSIMISTIC_WRITE))
+                .willReturn(change);
+
+        assertThat(service.lockDedicatedChange(change, contractId, "cus_dedicated", change.getStripeSubscriptionRef()))
+                .isSameAs(change);
+        var sequence = inOrder(sagaService, entities);
+        sequence.verify(sagaService).lockPlanChangeOutcome(change.getOperationId(), contractId);
+        sequence.verify(entities).find(BillingContractEntity.class, contractId, LockModeType.PESSIMISTIC_WRITE);
+        sequence.verify(entities).refresh(contract);
+        sequence.verify(entities).find(BillingContractChangeEntity.class, change.getId(), LockModeType.PESSIMISTIC_WRITE);
+        sequence.verify(entities).refresh(change);
+    }
+
+    @Test
+    void 専用請求書の受領額は消費済み承認の金額と一致する必要がある() {
+        var change = changeFixture(UUID.randomUUID(), BillingContractChangeStatus.REQUIRES_ACTION);
+        change.setPendingUpdateExpiresAt(Instant.parse("2026-12-15T00:00:00Z"));
+        change.setStripeInvoiceRef("in_same");
+        var signed = new InvoiceView("in_same", "cus_dedicated", change.getStripeSubscriptionRef(),
+                "paid", "subscription_update", "jpy", 707L, 0L, 70L, 777L, 100L, 200L,
+                null, null, null, List.of(), false);
+        var lines = List.of(new InvoicePreviewLine("jpy", 777L, 707L, 1L, 100L, 200L,
+                true, "subscription", "price_upgrade", "Upgrade"));
+        given(invoiceApprovals.find(change.getContractId(), change.getId(), ACTOR_ID, change.getBillingCustomerId(),
+                "cus_dedicated", change.getFromPriceBandVersionId(), change.getToPriceBandVersionId()))
+                .willReturn(Optional.of(new BillingPlanInvoiceApprovalEvidence.ApprovedInvoice(777L, "JPY", lines, 1)));
+        var paid = new PendingPlanOutcome(change.getStripeSubscriptionRef(), "cus_dedicated", "in_same",
+                "cus_dedicated", change.getStripeSubscriptionRef(), change.getOperationId().toString(),
+                "paid", "subscription_update", "succeeded", 777L, "jpy", null, "price_upgrade", 1L,
+                lines, false, 777L, "jpy", 777L);
+        service.verifyDedicatedPaidInvoice(change, signed, paid);
+
+        var partial = new PendingPlanOutcome(change.getStripeSubscriptionRef(), "cus_dedicated", "in_same",
+                "cus_dedicated", change.getStripeSubscriptionRef(), change.getOperationId().toString(),
+                "paid", "subscription_update", "succeeded", 777L, "jpy", null, "price_upgrade", 1L,
+                lines, false, 777L, "jpy", 776L);
+        assertThatThrownBy(() -> service.verifyDedicatedPaidInvoice(change, signed, partial))
+                .isInstanceOf(BillingInvoiceProjectionRejectedException.class);
     }
 
     // ═════════ フィクスチャ ═════════

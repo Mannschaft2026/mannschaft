@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import StripeOperationNotice from '~/components/payment/StripeOperationNotice.vue'
 import Dialog from 'primevue/dialog'
 import Button from 'primevue/button'
 import type { Stripe, StripeElements } from '@stripe/stripe-js'
@@ -131,6 +132,7 @@ onUnmounted(teardownElement)
         :disabled="submitting"
         @click="emit('update:visible', false)"
       />
+      <StripeOperationNotice v-if="elementMounted" phase="before" />
       <Button
         data-testid="payment-request-confirm-button"
         :label="submitting ? t('payment.membership.paymentRequest.processing') : t('payment.membership.paymentRequest.pay')"

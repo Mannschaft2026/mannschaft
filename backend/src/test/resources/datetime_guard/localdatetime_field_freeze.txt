@@ -154,7 +154,6 @@ LOCAL_DATE_TIME_FIELD|com.mannschaft.app.billing.PlanFeatureEntity|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.billing.PlanPriceBandEntity|2
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.billing.api.dto.ActiveContract|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.billing.api.dto.ContractResponse|2
-LOCAL_DATE_TIME_FIELD|com.mannschaft.app.billing.api.dto.EntitledFeature|1
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.billing.beta.BetaGrantEntity|7
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.billing.beta.BetaPerkCriteriaEntity|2
 LOCAL_DATE_TIME_FIELD|com.mannschaft.app.billing.beta.dto.BetaGrantDetailResponse|5

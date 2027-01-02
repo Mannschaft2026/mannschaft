@@ -7,6 +7,8 @@ import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.api.dto.BillingQuoteResponse;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.i18n.UserLocaleCache;
+import com.mannschaft.app.common.security.VerifiedAccessToken;
+import com.mannschaft.app.common.util.SessionHashUtil;
 import com.mannschaft.app.proxy.ProxyInputContext;
 import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
 import org.junit.jupiter.api.AfterEach;
@@ -20,7 +22,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
@@ -29,6 +30,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
@@ -59,7 +61,10 @@ class BillingCheckoutControllerAuthorizationTest {
     private static final UUID QUOTE_ID = UUID.fromString("01999d74-5130-7000-8000-000000000020");
     private static final String QUOTE_BODY =
             "{\"scopeKind\":\"TEAM\",\"scopeId\":91,\"productKind\":\"PLAN\",\"productKey\":\"PRO\"}";
-    private static final String CHECKOUT_BODY = "{\"quoteId\":\"" + QUOTE_ID + "\"}";
+    private static final String TOKEN_ID = "checkout-authorization-test";
+    private static final UUID APPROVAL_ID = UUID.fromString("01999d74-5130-7000-8000-000000000022");
+    private static final String CHECKOUT_BODY =
+            "{\"quoteId\":\"" + QUOTE_ID + "\",\"approvalId\":\"" + APPROVAL_ID + "\"}";
 
     @Autowired
     private MockMvc mockMvc;
@@ -70,7 +75,8 @@ class BillingCheckoutControllerAuthorizationTest {
     @MockitoBean
     private BillingQuoteService quoteService;
     @MockitoBean
-    private BillingCheckoutApplicationService checkoutApplicationService;
+    private BillingCheckoutApprovalService checkoutApprovals;
+    @MockitoBean private BillingCheckoutApprovedFlow approvedFlow;
     /**
      * BC-23 根治で入口が耐久冪等性を通るようになったため、slice へ mock を供給する。
      * 本クラスが測るのは<b>認可</b>であり、冪等性は素通り（ACQUIRED）に固定して影響を与えない
@@ -130,7 +136,7 @@ class BillingCheckoutControllerAuthorizationTest {
                         .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY))
                 .andExpect(status().isForbidden());
 
-        verify(checkoutApplicationService, never()).create(anyLong(), any(), any());
+        verify(checkoutApprovals, never()).requireConfirmed(anyLong(), anyString(), any(), any());
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -155,10 +161,11 @@ class BillingCheckoutControllerAuthorizationTest {
     void createCheckoutSession_scope権限なし_403() throws Exception {
         authenticate("100", "ROLE_USER");
         willThrow(new BusinessException(EntitlementErrorCode.SCOPE_FORBIDDEN))
-                .given(checkoutApplicationService).create(eq(100L), any(), eq("checkout-forbidden"));
+                .given(checkoutApprovals).requireConfirmed(100L, SessionHashUtil.hash(TOKEN_ID), QUOTE_ID, APPROVAL_ID);
 
         mockMvc.perform(post("/api/v1/me/billing/checkout-sessions")
                         .header("Idempotency-Key", "checkout-forbidden")
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
                         .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY))
                 .andExpect(status().isForbidden());
     }
@@ -182,20 +189,17 @@ class BillingCheckoutControllerAuthorizationTest {
     }
 
     @Test
-    @DisplayName("Checkout 作成: 認証済みはメソッドに到達し 201・actor は認証主体から解決される")
-    void createCheckoutSession_認証済み_201() throws Exception {
+    @DisplayName("Checkout 作成: 現セッションの承認を検証し、未照合の起票を停止する")
+    void createCheckoutSession_現セッションの承認を照合する() throws Exception {
         authenticate("100", "ROLE_USER");
-        given(checkoutApplicationService.create(eq(100L), any(), eq("checkout-ok")))
-                .willReturn(new BillingCheckoutApplicationService.CheckoutSessionResponse(
-                        "https://checkout.stripe.test/c/cs_test_1",
-                        Instant.parse("2028-02-11T02:59:00Z")));
 
         mockMvc.perform(post("/api/v1/me/billing/checkout-sessions")
                         .header("Idempotency-Key", "checkout-ok")
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
                         .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY))
-                .andExpect(status().isCreated());
+                .andExpect(status().isBadGateway());
 
-        verify(checkoutApplicationService).create(eq(100L), any(), eq("checkout-ok"));
+        verify(checkoutApprovals).requireConfirmed(100L, SessionHashUtil.hash(TOKEN_ID), QUOTE_ID, APPROVAL_ID);
     }
 
     // ═════════════════════════════════════════════════════════════
@@ -211,7 +215,80 @@ class BillingCheckoutControllerAuthorizationTest {
                         .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY))
                 .andExpect(status().isBadRequest());
 
-        verify(checkoutApplicationService, never()).create(anyLong(), any(), any());
+        verify(checkoutApprovals, never()).requireConfirmed(anyLong(), anyString(), any(), any());
+    }
+
+    @Test
+    void test環境かつ明示許可の本人確認済み購入は正規入口から起票する() throws Exception {
+        authenticate("100", "ROLE_USER");
+        org.mockito.Mockito.when(checkoutApprovals.approvedCheckoutTestEnabled()).thenReturn(true);
+        org.mockito.Mockito.when(approvedFlow.create(eq(100L), eq(SessionHashUtil.hash(TOKEN_ID)), eq(QUOTE_ID), eq(APPROVAL_ID), eq(APPROVAL_ID.toString())))
+                .thenReturn(new BillingCheckoutApplicationService.CheckoutSessionResponse("https://checkout.stripe.com/c/pay/test", Instant.parse("2028-02-10T03:10:00Z")));
+        try {
+            mockMvc.perform(post("/api/v1/me/billing/checkout-sessions")
+                    .header("Idempotency-Key", APPROVAL_ID.toString()).requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
+                    .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY)).andExpect(status().isCreated());
+            mockMvc.perform(post("/api/v1/me/billing/checkout-sessions")
+                    .header("Idempotency-Key", APPROVAL_ID.toString()).requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
+                    .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY)).andExpect(status().isCreated());
+            org.mockito.Mockito.verify(approvedFlow, org.mockito.Mockito.times(2)).create(eq(100L), eq(SessionHashUtil.hash(TOKEN_ID)), eq(QUOTE_ID), eq(APPROVAL_ID), eq(APPROVAL_ID.toString()));
+            org.mockito.Mockito.verify(checkoutApprovals, never()).requireConfirmed(anyLong(), anyString(), any(), any());
+        } finally { org.mockito.Mockito.reset(approvedFlow, checkoutApprovals); }
+    }
+
+    @Test
+    void 共通ゲート閉鎖中は起票しない() throws Exception {
+        authenticate("100", "ROLE_USER");
+        org.mockito.Mockito.when(checkoutApprovals.approvedCheckoutTestEnabled()).thenReturn(true);
+        org.mockito.Mockito.when(checkoutApprovals.approvedCheckoutTestEnabled()).thenReturn(false);
+        try {
+            mockMvc.perform(post("/api/v1/me/billing/checkout-sessions")
+                    .header("Idempotency-Key", "live-denied").requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
+                    .contentType(MediaType.APPLICATION_JSON).content(CHECKOUT_BODY)).andExpect(status().isBadGateway());
+            org.mockito.Mockito.verifyNoInteractions(approvedFlow);
+        } finally { org.mockito.Mockito.reset(approvedFlow, checkoutApprovals); }
+    }
+
+    @Test
+    void campaign確認には本人の署名済みsessionとapprovalIdが必要() throws Exception {
+        authenticate("100", "ROLE_USER");
+        UUID purchase = UUID.randomUUID();
+        var actor = new com.mannschaft.app.auth.service.PaymentApprovalActor(100L, SessionHashUtil.hash(TOKEN_ID));
+        var result = new CampaignCheckoutService.Result(purchase, "PENDING", null, null, Instant.parse("2028-02-10T03:10:00Z"), null, null);
+        given(campaignCheckoutService.confirm(actor, purchase, APPROVAL_ID)).willReturn(result);
+        mockMvc.perform(post("/api/v1/me/billing/campaign-purchases/{id}/confirm", purchase)
+                .header("Idempotency-Key", "campaign-confirm").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"approvalId\":\"" + APPROVAL_ID + "\"}"))
+                .andExpect(status().is4xxClientError());
+        mockMvc.perform(post("/api/v1/me/billing/campaign-purchases/{id}/confirm", purchase)
+                .header("Idempotency-Key", "campaign-confirm").requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
+                .contentType(MediaType.APPLICATION_JSON).content("{\"approvalId\":\"" + APPROVAL_ID + "\"}"))
+                .andExpect(status().isCreated());
+        verify(campaignCheckoutService).confirm(actor,purchase,APPROVAL_ID);
+    }
+
+    @Test
+    void campaign確認のfingerprintは承認IDと署名sessionで変わる() throws Exception {
+        authenticate("100", "ROLE_USER"); UUID purchase=UUID.randomUUID(); UUID other=UUID.randomUUID();
+        var actor = new com.mannschaft.app.auth.service.PaymentApprovalActor(100L, SessionHashUtil.hash(TOKEN_ID));
+        var result = new CampaignCheckoutService.Result(purchase, "PENDING", null, null, Instant.parse("2028-02-10T03:10:00Z"), null, null);
+        given(campaignCheckoutService.confirm(any(com.mannschaft.app.auth.service.PaymentApprovalActor.class),eq(purchase),any())).willReturn(result);
+        for (UUID value : java.util.List.of(APPROVAL_ID,other)) {
+            mockMvc.perform(post("/api/v1/me/billing/campaign-purchases/{id}/confirm", purchase)
+                    .header("Idempotency-Key", "campaign-key").requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedToken())
+                    .contentType(MediaType.APPLICATION_JSON).content("{\"approvalId\":\""+value+"\"}"))
+                    .andExpect(status().isCreated());
+        }
+        var auth=(UsernamePasswordAuthenticationToken)SecurityContextHolder.getContext().getAuthentication();
+        auth.setDetails(Map.of("jti","another-session"));
+        mockMvc.perform(post("/api/v1/me/billing/campaign-purchases/{id}/confirm", purchase)
+                .header("Idempotency-Key", "campaign-key")
+                .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, new VerifiedAccessToken(100L,"another-session",2_000_000_000L))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"approvalId\":\""+APPROVAL_ID+"\"}"))
+                .andExpect(status().isCreated());
+        var hashes=org.mockito.ArgumentCaptor.forClass(String.class);
+        verify(idempotencyService,org.mockito.Mockito.times(3)).begin(eq(100L),eq("POST"),anyString(),eq("campaign-key"),hashes.capture(),anyString());
+        org.assertj.core.api.Assertions.assertThat(hashes.getAllValues()).doesNotHaveDuplicates();
     }
 
     private BillingQuoteResponse quoteResponse() {
@@ -238,7 +315,13 @@ class BillingCheckoutControllerAuthorizationTest {
     private void authenticate(String userId, String... roles) {
         List<SimpleGrantedAuthority> auths = Arrays.stream(roles)
                 .map(SimpleGrantedAuthority::new).toList();
-        Authentication auth = new UsernamePasswordAuthenticationToken(userId, null, auths);
+        var auth = new UsernamePasswordAuthenticationToken(userId, null, auths);
+        auth.setDetails(Map.of("jti", TOKEN_ID));
         SecurityContextHolder.getContext().setAuthentication(auth);
     }
+
+    private VerifiedAccessToken verifiedToken() {
+        return new VerifiedAccessToken(100L, TOKEN_ID, 2_000_000_000L);
+    }
+
 }

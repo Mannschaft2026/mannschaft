@@ -30,6 +30,10 @@ export interface CampaignPurchase {
   checkoutUrl: string | null
   campaignDiscount: CampaignDiscount | null
 }
+export function campaignPurchasePath(id: string) {
+  return `/api/v1/me/billing/campaign-purchases/${encodeURIComponent(id)}`
+}
+
 export function useCampaignPurchaseApi() {
   const api = useApi()
   return {
@@ -37,7 +41,8 @@ export function useCampaignPurchaseApi() {
       api<{ data: CampaignQuote }>('/api/v1/me/billing/quotes', { method: 'POST', body, headers: { 'Idempotency-Key': key } }),
     checkout: (quoteId: string, key: string) =>
       api<{ data: { campaignPurchaseId: string | null; checkoutUrl: string | null; expiresAt: string } }>('/api/v1/me/billing/checkout-sessions', { method: 'POST', body: { quoteId }, headers: { 'Idempotency-Key': key } }),
-    getCampaignPurchase: (id: string) => api<{ data: CampaignPurchase }>(`/api/v1/me/billing/campaign-purchases/${encodeURIComponent(id)}`),
-    confirm: (id: string, key: string) => api<{ data: CampaignPurchase }>(`/api/v1/me/billing/campaign-purchases/${encodeURIComponent(id)}/confirm`, { method: 'POST', headers: { 'Idempotency-Key': key } }),
+    getCampaignPurchase: (id: string) => api<{ data: CampaignPurchase }>(campaignPurchasePath(id)),
+    confirm: (id: string, approvalId: string, key: string) =>
+      api<{ data: CampaignPurchase }>(`${campaignPurchasePath(id)}/confirm`, { method: 'POST', body: { approvalId }, headers: { 'Idempotency-Key': key } }),
   }
 }

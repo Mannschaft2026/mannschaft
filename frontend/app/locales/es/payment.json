@@ -1,5 +1,19 @@
 {
   "payment": {
+    "refundApproval": {
+      "recoveryButton": "Consultar reembolso",
+      "recoveryTitle": "Consultar estado del reembolso",
+      "recoveryRecipient": "Consultar el reembolso existente de {item} — {recipient}",
+      "succeeded": "El reembolso se ha confirmado.",
+      "button": "Reembolsar",
+      "title": "Revisar reembolso",
+      "recipient": "{item} — reembolso al método de pago original de {recipient}",
+      "amount": "{amount} {currency} (unidades mínimas)",
+      "fee": "Las comisiones de Stripe siguen a cargo de la plataforma.",
+      "pending": "Reembolso solicitado. Pendiente de confirmación.",
+      "error": "No se pudo iniciar el reembolso.",
+      "retry": "Reintentar"
+    },
     "paywall": {
       "locked": "Este contenido requiere el pago de una cuota de membresía",
       "unlock": "Pagar para ver",
@@ -300,6 +314,17 @@
     },
     "ticket": {
       "create_success": "Producto añadido"
+    },
+      "escrowRefundRecovery": {
+        "check": "Comprobar el reembolso interrumpido",
+        "continue": "La transferencia al destinatario se ha revertido. Después de verificar tu identidad, reembolsaremos el importe indicado al método de pago original.",
+        "reconcile": "El reembolso ya se envió a Stripe. Después de verificar tu identidad, consultaremos y registraremos el resultado de Stripe.",
+        "unavailable": "No pudimos confirmar un reembolso que se pueda continuar. Consulta su estado en la lista antes de iniciar otro reembolso."
+      },
+    "stripeOperation": {
+      "before": "Al confirmar, la operación se envía a Stripe. Mantén esta página abierta y no la actualices hasta que veas el resultado.",
+      "pending": "Stripe está procesando la operación. Mantén esta página abierta y no la actualices hasta que veas el resultado.",
+      "delayed": "Stripe tarda más de lo habitual. Si no aparece ningún resultado, comprueba el estado de la transacción antes de repetir la operación."
     },
     "purchaseReauth": {
       "paymentMethod": "Método de pago",

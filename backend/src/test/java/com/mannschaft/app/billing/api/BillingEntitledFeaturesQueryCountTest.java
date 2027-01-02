@@ -1,11 +1,16 @@
 package com.mannschaft.app.billing.api;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.SerializationFeature;
+import com.fasterxml.jackson.databind.module.SimpleModule;
 import com.mannschaft.app.billing.BillingContractChangeRepository;
 import com.mannschaft.app.billing.BillingContractOperationRepository;
 import com.mannschaft.app.billing.BillingContractRepository;
+import com.mannschaft.app.billing.EntitlementEntity;
 import com.mannschaft.app.billing.EntitlementQueryService;
 import com.mannschaft.app.billing.EntitlementRepository;
 import com.mannschaft.app.billing.EntitlementScopeKind;
+import com.mannschaft.app.billing.EntitlementSourceKind;
 import com.mannschaft.app.billing.FeatureCatalogRepository;
 import com.mannschaft.app.billing.FeatureKeys;
 import com.mannschaft.app.billing.PlanFeatureEntity;
@@ -14,7 +19,10 @@ import com.mannschaft.app.billing.PlanRepository;
 import com.mannschaft.app.billing.ScopeMemberCountService;
 import com.mannschaft.app.billing.api.dto.EntitlementSummaryResponse;
 import com.mannschaft.app.billing.api.dto.EntitledFeature;
+import com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository;
 import com.mannschaft.app.common.AccessControlService;
+import com.mannschaft.app.common.timezone.TimezoneContextHolder;
+import com.mannschaft.app.config.jackson.LocalDateTimeTimezoneSerializer;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -24,7 +32,10 @@ import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Clock;
 import java.time.Instant;
+import java.time.LocalDateTime;
+import java.time.OffsetDateTime;
 import java.time.ZoneId;
+import java.time.ZoneOffset;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
@@ -33,6 +44,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -62,15 +74,18 @@ class BillingEntitledFeaturesQueryCountTest {
     @Mock private BillingCurrentBandResolver currentBandResolver;
     @Mock private ScopeMemberCountService scopeMemberCountService;
 
+    @Mock private CampaignPurchaseRepository campaignPurchases;
+
     private BillingEntitlementQueryService service;
+    private BillingEntitlementSummaryReader reader;
 
     @BeforeEach
     void setUp() {
-        BillingEntitlementSummaryReader reader = new BillingEntitlementSummaryReader(
+        reader = new BillingEntitlementSummaryReader(
                 entitlementRepository, billingContractRepository, billingContractChangeRepository,
                 billingContractOperationRepository, planFeatureRepository, planRepository,
-                currentBandResolver, Clock.fixed(Instant.parse("2026-11-03T00:00:00Z"), ZoneId.of("Asia/Tokyo")),
-                org.mockito.Mockito.mock(com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository.class));
+                currentBandResolver, Clock.fixed(Instant.parse("2026-11-03T00:00:00Z"), ZoneOffset.UTC),
+                campaignPurchases);
         service = new BillingEntitlementQueryService(entitlementQueryService, featureCatalogRepository,
                 planFeatureRepository, planRepository, accessControlService, billingAccessGuard,
                 scopeMemberCountService, reader);
@@ -126,5 +141,31 @@ class BillingEntitledFeaturesQueryCountTest {
         assertThat(service.getSummary(1L, EntitlementScopeKind.USER, 1L).getEntitledFeatures()).isEmpty();
         verify(planFeatureRepository, never()).findByPlanKey(anyString());
         verify(planFeatureRepository, never()).existsByPlanKeyAndFeatureKey(anyString(), anyString());
+    }
+
+    @Test
+    @DisplayName("権利期限のJSONは日本時間の利用者にも購入期間の終了と同じ瞬間を返す")
+    void paidExpiryUsesSameInstantInJson() throws Exception {
+        var expected = Instant.parse("2027-02-28T15:00:00Z");
+        var grant = EntitlementEntity.builder()
+                .featureKey("paid.feature").sourceKind(EntitlementSourceKind.PLAN)
+                .validUntil(LocalDateTime.ofInstant(expected, ZoneOffset.UTC)).build();
+        when(entitlementRepository.findActiveByScope(eq(EntitlementScopeKind.USER), eq(1L), any()))
+                .thenReturn(List.of(grant));
+
+        var result = reader.getSummary(EntitlementScopeKind.USER, 1L, false, 1, Set.of("paid.feature"));
+        var mapper = new ObjectMapper().findAndRegisterModules();
+        var module = new SimpleModule().addSerializer(LocalDateTime.class, new LocalDateTimeTimezoneSerializer());
+        mapper.registerModule(module);
+        mapper.disable(SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
+
+        TimezoneContextHolder.set(ZoneId.of("Asia/Tokyo"));
+        try {
+            var json = mapper.readTree(mapper.writeValueAsString(result));
+            var expiry = json.path("entitledFeatures").get(0).path("validUntil").asText();
+            assertThat(OffsetDateTime.parse(expiry).toInstant()).isEqualTo(expected);
+        } finally {
+            TimezoneContextHolder.clear();
+        }
     }
 }

@@ -37,6 +37,10 @@ public class RefundEntity extends UuidV7Entity {
     @Column(name = "escrow_transaction_id", nullable = false, columnDefinition = "BINARY(16)")
     private UUID escrowTransactionId;
 
+    /** 承認済み手動返金の金銭結果を一意に結ぶ。従来の返金や自動返金ではNULL。 */
+    @Column(name = "escrow_refund_attempt_id", columnDefinition = "BINARY(16)")
+    private UUID escrowRefundAttemptId;
+
     @Column(name = "stripe_refund_id", nullable = false, length = 32)
     private String stripeRefundId;
 

@@ -158,7 +158,7 @@ public class RedisConfig {
                 // F20.1 課金・エンタイトルメント: 権利判定キャッシュ（60秒TTL）。
                 // 契約/付与/取消時は EntitlementCacheEvictor が発行/取消 feature_key 集合を個別 evict する。
                 // 既定30分では取消反映が遅すぎるため短TTL。取りこぼしは60秒で自然収束（設計書 02 §8 / 01 §8）。
-        cacheConfigurations.put("entitlement:check",
+        cacheConfigurations.put("entitlement:decision",
                 redisCacheConfiguration().entryTtl(Duration.ofSeconds(60)));
                 // F20.3 ベータ特典: 付与条件（活動実績）評価キャッシュ（10分TTL）。
                 // 活動日数・在籍日数は分刻みで変動しないため、entitlement:check（60秒）より長め。

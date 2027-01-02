@@ -8,7 +8,6 @@ import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
 import com.mannschaft.app.payment.connect.PayeeScopeResolver;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.money.PaymentMoney;
-import com.mannschaft.app.payment.stripe.StripePaymentProvider;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -28,13 +27,12 @@ public class EscrowQueryService {
 
     private final EscrowTransactionRepository escrowTransactionRepository;
     private final ConnectAccountRepository connectAccountRepository;
-    private final StripePaymentProvider stripePaymentProvider;
     private final AccessControlService accessControlService;
     private final RefundRepository refundRepository;
     private final PayeeScopeResolver payeeScopeResolver;
 
     /**
-     * 札主または受取側管理者の募集エスクロー照会を行う。札主だけに確認待ちPIのclientSecretを返し、
+     * 札主または受取側管理者の募集エスクロー照会を行う。clientSecret を返さず、
      * 無関係者はIDOR秘匿のため404に正規化する。既存データの読取のみで、与信やStripe書込みは行わない。
      */
     public PaymentView getRecruitmentPaymentView(EscrowSourceKind sourceKind, Long sourceId,
@@ -46,7 +44,7 @@ public class EscrowQueryService {
     }
 
     /**
-     * エスクローIDで照会する。認可とclientSecretの出し分けは募集照会と同一で、副作用はない。
+     * エスクローIDで照会する。認可は募集照会と同一で、決済情報は返さない。
      */
     public PaymentView getEscrowView(UUID escrowId, Long actorUserId) {
         EscrowTransactionEntity escrow = escrowTransactionRepository.findById(escrowId)
@@ -79,15 +77,8 @@ public class EscrowQueryService {
         boolean isPayer = escrow.getPayerScopeKind() == ScopeKind.USER
                 && actorUserId != null && actorUserId.equals(escrow.getPayerScopeId());
         if (isPayer) {
-            boolean awaitingManualConfirm = escrow.getStatus() == EscrowStatus.PENDING_CONFIRMATION;
-            boolean awaitingImmediateConfirm = escrow.getStatus() == EscrowStatus.AUTHORIZED
-                    && escrow.getCaptureMode() == EscrowCaptureMode.AUTOMATIC;
-            String clientSecret = null;
-            if ((awaitingManualConfirm || awaitingImmediateConfirm) && escrow.getStripePaymentIntentId() != null) {
-                clientSecret = stripePaymentProvider
-                        .retrievePaymentIntentClientSecret(escrow.getStripePaymentIntentId()).clientSecret();
-            }
-            return PaymentView.forPayer(escrow, clientSecret);
+            // 決済を実行できる情報は承認済みの専用 API のみ返す。
+            return PaymentView.forPayer(escrow);
         }
         authorizePayeeAdminForView(escrow, actorUserId);
         return PaymentView.forPayee(escrow);
@@ -146,22 +137,24 @@ public class EscrowQueryService {
                 .reduce(PaymentMoney.zero(escrow.getCurrency()), PaymentMoney::add);
         return new ReceivedEscrow(escrow.getId(), escrow.getSourceKind(), escrow.getSourceId(),
                 escrow.getSourceParticipantId(), escrow.getCaptureMode(), escrow.getStatus(), escrow.getFaceAmount(),
-                escrow.getAmount(), escrow.getApplicationFeeAmount(), refundedAmount.minorUnits(), escrow.getCreatedAt());
+                escrow.getAmount(), escrow.getApplicationFeeAmount(), refundedAmount.minorUnits(), escrow.getCurrency(), escrow.getCreatedAt());
     }
 
     /**
-     * 支払者・受取側管理者向けの照会結果。金額は最小通貨単位で、clientSecretは支払者の確認待ち時だけ設定する。
+     * 支払者・受取側管理者向けの照会結果。金額は最小通貨単位で、通常照会では clientSecret を返さない。
      */
     public record PaymentView(UUID escrowId, EscrowStatus status, String clientSecret,
-                              long faceAmount, long chargeAmount, long applicationFeeAmount) {
-        static PaymentView forPayer(EscrowTransactionEntity escrow, String clientSecret) {
-            return new PaymentView(escrow.getId(), escrow.getStatus(), clientSecret, escrow.getFaceAmount(),
-                    escrow.getAmount(), escrow.getApplicationFeeAmount());
+                              long faceAmount, long chargeAmount, long applicationFeeAmount, String currency, boolean confirmationRequired) {
+        static PaymentView forPayer(EscrowTransactionEntity escrow) {
+            return new PaymentView(escrow.getId(), escrow.getStatus(), null, escrow.getFaceAmount(),
+                    escrow.getAmount(), escrow.getApplicationFeeAmount(), escrow.getCurrency(),
+                    escrow.getStatus() == EscrowStatus.PENDING_CONFIRMATION
+                    || (escrow.getStatus() == EscrowStatus.AUTHORIZED && escrow.getCaptureMode() == EscrowCaptureMode.AUTOMATIC));
         }
 
         static PaymentView forPayee(EscrowTransactionEntity escrow) {
             return new PaymentView(escrow.getId(), escrow.getStatus(), null, escrow.getFaceAmount(),
-                    escrow.getAmount(), escrow.getApplicationFeeAmount());
+                    escrow.getAmount(), escrow.getApplicationFeeAmount(), escrow.getCurrency(), false);
         }
     }
 
@@ -171,5 +164,5 @@ public class EscrowQueryService {
     public record ReceivedEscrow(UUID escrowId, EscrowSourceKind sourceKind, Long sourceId,
                                  Long sourceParticipantId, EscrowCaptureMode captureMode, EscrowStatus status,
                                  long faceAmount, long chargeAmount, long applicationFeeAmount,
-                                 long refundedAmount, LocalDateTime createdAt) {}
+                                 long refundedAmount, String currency, LocalDateTime createdAt) {}
 }

@@ -273,7 +273,7 @@ public class BillingEntitlementSummaryReader {
                 result.add(EntitledFeature.builder()
                         .featureKey(key)
                         .sourceKind(row.getSourceKind().name())
-                        .validUntil(row.getValidUntil())
+                        .validUntil(toOffset(row.getValidUntil()))
                         .build());
             } else if (freeKeys.contains(key)) {
                 result.add(virtual(key, "FREE"));

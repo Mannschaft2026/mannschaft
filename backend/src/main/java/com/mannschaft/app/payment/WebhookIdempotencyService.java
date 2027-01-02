@@ -11,7 +11,9 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.ZoneOffset;
+import java.util.Collection;
 import java.util.Optional;
+import java.util.UUID;
 
 /**
  * F22.1 謝礼決済: Webhook 冪等性ゲート（Connect/Platform 共通）。
@@ -31,6 +33,15 @@ public class WebhookIdempotencyService {
      * 「起きた瞬間」は {@link Instant} で取る。引数なしの現在時刻取得（暗黙の JVM 既定ゾーン依存）は使わない。
      */
     private final Clock clock;
+
+    /** 同じ Billing 所有者と Stripe 環境で確定した支払失敗だけを照合する。 */
+    public boolean hasProcessedBillingPaymentFailure(boolean livemode, UUID contractId, UUID customerId,
+                                                     Collection<String> invoiceRefs) {
+        return !invoiceRefs.isEmpty()
+                && repository.existsByTypeAndProcessStatusAndLivemodeAndBillingContractIdAndBillingCustomerIdAndStripeObjectRefIn(
+                        "invoice.payment_failed", WebhookProcessStatus.PROCESSED, livemode, contractId, customerId, invoiceRefs);
+    }
+
 
     /**
      * イベントを冪等性テーブルへ登録し、ハンドラ実行可否を判定する。

@@ -10,6 +10,10 @@ const confirmPayment = vi.fn()
 mockNuxtImport('useI18n', () => () => ({ t: (key: string) => key }))
 mockNuxtImport('useMarketPaymentApi', () => () => ({ getRecruitmentPaymentIntent }))
 mockNuxtImport('useStripeSetup', () => () => ({ mountPaymentElement, confirmPayment }))
+mockNuxtImport('useEscrowPaymentApproval', () => () => ({
+  prepared: ref(null), passkeyAvailable: ref(false), prepare: vi.fn(),
+  authenticatePasskey: vi.fn(), sendEmailCode: vi.fn(), authenticateEmail: vi.fn(), paymentIntent: vi.fn(),
+}))
 
 const stubs = {
   Dialog: {
@@ -34,6 +38,8 @@ function paymentView(status: string, clientSecret: string | null) {
       faceAmount: 1000,
       chargeAmount: 1025,
       applicationFeeAmount: 50,
+      currency: 'JPY',
+      confirmationRequired: status === 'PENDING_CONFIRMATION',
     },
   }
 }
@@ -50,17 +56,14 @@ beforeEach(() => {
 })
 
 describe('MarketEscrowConfirmDialog', () => {
-  it('AUTHORIZED でも clientSecret があれば即時徴収用 PaymentElement を表示する', async () => {
-    getRecruitmentPaymentIntent.mockResolvedValue(paymentView('AUTHORIZED', 'pi_secret'))
-
+  it('未承認の確認待ちでは PaymentElement を表示せず本人確認を促す', async () => {
+    getRecruitmentPaymentIntent.mockResolvedValue(paymentView('PENDING_CONFIRMATION', null))
     const wrapper = await mountSuspended(MarketEscrowConfirmDialog, {
       props: { visible: true, listingId: 101, participantId: 202 },
       global: { stubs },
     })
     await flushPromises()
-
-    expect(mountPaymentElement).toHaveBeenCalledWith('pi_secret', expect.any(String))
-    expect(wrapper.get('button').attributes('disabled')).toBeUndefined()
+    expect(mountPaymentElement).not.toHaveBeenCalled()
     expect(wrapper.text()).toContain('market.payment.confirm.submit')
   })
 

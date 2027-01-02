@@ -1,5 +1,12 @@
 {
   "market": {
+    "refundApproval": {
+      "minorUnits": "{amount} {currency} (unidades mínimas)",
+      "noAmount": "Cancelación de autorización (sin importe de reembolso)",
+      "noOp": "El reembolso o la cancelación ya se completó",
+      "summary": "Operación original: {source}; reembolso al método de pago original de {payer}; comisiones a cargo de: {mode}; liquidación: {settlement}",
+      "unitHint": "Introduzca el importe en la unidad mínima de {currency}."
+    },
     "title": "Ichi (Mercado)",
     "listing": {
       "label": "Anuncio",

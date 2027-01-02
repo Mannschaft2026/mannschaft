@@ -14,7 +14,7 @@ import com.mannschaft.app.payment.service.MembershipSubscriptionService;
 import com.mannschaft.app.payment.service.PaymentAuthorizationService;
 import com.mannschaft.app.payment.service.PaymentItemService;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
-import com.mannschaft.app.auth.repository.UserRepository;
+import com.mannschaft.app.auth.service.BillingUserQueryService;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -58,7 +58,7 @@ class MembershipSubscriptionServiceSkipTest {
     @Mock private StripeCustomerRepository stripeCustomerRepository;
     @Mock private StripePaymentProvider stripePaymentProvider;
     @Mock private MemberPaymentService memberPaymentService;
-    @Mock private UserRepository userRepository;
+    @Mock private BillingUserQueryService billingUsers;
 
     @InjectMocks
     private MembershipSubscriptionService service;
@@ -93,7 +93,7 @@ class MembershipSubscriptionServiceSkipTest {
     @DisplayName("skip 正常系: ACTIVE → skipUntil=2026-10-31（period_end+1ヶ月）・Stripe pause 呼び出し確認")
     void skip_active_success() {
         MembershipSubscriptionEntity sub = activeSubscription();
-        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+        given(membershipSubscriptionRepository.findByIdForUpdate(SUB_ID))
                 .willReturn(Optional.of(sub));
         given(membershipSubscriptionRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
 
@@ -124,7 +124,7 @@ class MembershipSubscriptionServiceSkipTest {
                 .stripeSubscriptionId("sub_abc").cancelAtPeriodEnd(false)
                 .build();
         sub.setId(SUB_ID);
-        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+        given(membershipSubscriptionRepository.findByIdForUpdate(SUB_ID))
                 .willReturn(Optional.of(sub));
 
         assertThatThrownBy(() -> service.skip(SUB_ID, PAYER))
@@ -140,7 +140,7 @@ class MembershipSubscriptionServiceSkipTest {
         MembershipSubscriptionEntity sub = activeSubscription();
         // 既にスキップ済み。
         sub.applySkipUntil(LocalDate.of(2026, 10, 30));
-        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+        given(membershipSubscriptionRepository.findByIdForUpdate(SUB_ID))
                 .willReturn(Optional.of(sub));
 
         assertThatThrownBy(() -> service.skip(SUB_ID, PAYER))
@@ -154,7 +154,7 @@ class MembershipSubscriptionServiceSkipTest {
     @DisplayName("skip: 所有者でも後見でもない → 不在と同じ SUBSCRIPTION_NOT_FOUND 404（CMP-261203-2306）")
     void skip_notOwner_throwsNotAuthorized() {
         MembershipSubscriptionEntity sub = activeSubscription();
-        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+        given(membershipSubscriptionRepository.findByIdForUpdate(SUB_ID))
                 .willReturn(Optional.of(sub));
         // 後見判定も拒否。
         given(paymentAuthorizationService.isGuardian(OTHER, BENEFICIARY)).willReturn(false);
@@ -172,7 +172,7 @@ class MembershipSubscriptionServiceSkipTest {
         MembershipSubscriptionEntity sub = activeSubscription();
         sub = sub.toBuilder().payerUserId(200L).build();
         sub.setId(SUB_ID);
-        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+        given(membershipSubscriptionRepository.findByIdForUpdate(SUB_ID))
                 .willReturn(Optional.of(sub));
 
         assertThatThrownBy(() -> service.skip(SUB_ID, BENEFICIARY))
@@ -186,7 +186,7 @@ class MembershipSubscriptionServiceSkipTest {
     @Test
     @DisplayName("skip: 見つからない → SUBSCRIPTION_NOT_FOUND 404")
     void skip_notFound_throwsNotFound() {
-        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+        given(membershipSubscriptionRepository.findByIdForUpdate(SUB_ID))
                 .willReturn(Optional.empty());
 
         assertThatThrownBy(() -> service.skip(SUB_ID, PAYER))
@@ -200,7 +200,7 @@ class MembershipSubscriptionServiceSkipTest {
     void skip_userCancelIntentPresent_throwsCancelInProgress() {
         MembershipSubscriptionEntity sub = activeSubscription();
         sub.recordUserCancelIntent(UUID.fromString("019607a0-0000-7000-8000-0000000000dd"));
-        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+        given(membershipSubscriptionRepository.findByIdForUpdate(SUB_ID))
                 .willReturn(Optional.of(sub));
 
         assertThatThrownBy(() -> service.skip(SUB_ID, PAYER))
@@ -215,7 +215,7 @@ class MembershipSubscriptionServiceSkipTest {
     void skip_userCancelIntentPresent_notOwner_throwsNotFound() {
         MembershipSubscriptionEntity sub = activeSubscription();
         sub.recordUserCancelIntent(UUID.fromString("019607a0-0000-7000-8000-0000000000dd"));
-        given(membershipSubscriptionRepository.findByIdAndDeletedAtIsNull(SUB_ID))
+        given(membershipSubscriptionRepository.findByIdForUpdate(SUB_ID))
                 .willReturn(Optional.of(sub));
         given(paymentAuthorizationService.isGuardian(OTHER, BENEFICIARY)).willReturn(false);
 

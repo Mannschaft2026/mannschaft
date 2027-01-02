@@ -57,7 +57,7 @@ class ConnectChargeServiceTest {
         // R1: 解決器は DEFAULT（率5%＋固定0）を返す。これにより額面10,000→appFee500 の後方互換が成立する。
         // 一部の早期 return/throw 経路（冪等・IDOR）では resolve に到達しないため lenient で許容する。
         org.mockito.Mockito.lenient().when(feePolicyResolver.resolve(any(), any())).thenReturn(FeePolicy.defaultPolicy());
-        return new ConnectChargeService(
+        return ConnectChargeTestFixtures.create(
                 escrowTransactionRepository, connectAccountRepository,
                 feeCalculator, stripePaymentProvider, accessControlService, ledgerEntryRepository,
                 refundRepository, new com.mannschaft.app.payment.connect.PayeeScopeResolver(), feePolicyResolver,

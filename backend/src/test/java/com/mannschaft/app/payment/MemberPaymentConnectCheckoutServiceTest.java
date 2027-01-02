@@ -87,8 +87,10 @@ class MemberPaymentConnectCheckoutServiceTest {
     void wireEligibilityGate() {
         org.springframework.test.util.ReflectionTestUtils.setField(service, "paymentBeneficiaryEligibilityGate",
                 new com.mannschaft.app.payment.service.PaymentBeneficiaryEligibilityGate(
-                        accessControlService, paymentBeneficiarySettingService, organizationMembershipService,
-                        null, null));
+                        org.mockito.Mockito.mock(com.mannschaft.app.payment.service.PaymentBeneficiaryBatchEligibility.class),
+                        new com.mannschaft.app.common.ScopeContentAccessGate(accessControlService, null, null,
+                                organizationMembershipService, null, null),
+                        paymentBeneficiarySettingService, null, null));
     }
 
     private static final Long ITEM_ID = 1L;
@@ -230,7 +232,6 @@ class MemberPaymentConnectCheckoutServiceTest {
         @Test
         @DisplayName("異常系: 無権原(他人)は 403 で起票しない")
         void 無権原は403() {
-            given(paymentItemService.findByIdOrThrow(ITEM_ID)).willReturn(teamItem());
             given(paymentAuthorizationService.authorizePayment(OTHER_PAYER, BENEFICIARY, ITEM_ID, false))
                     .willThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED));
 
@@ -314,7 +315,7 @@ class MemberPaymentConnectCheckoutServiceTest {
                     .paymentMethod(PaymentMethod.STRIPE).status(PaymentStatus.PENDING)
                     .escrowTransactionId(ESCROW_ID)
                     .build();
-            given(memberPaymentRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(Optional.of(pending));
+            given(memberPaymentRepository.findByEscrowTransactionIdForUpdate(ESCROW_ID)).willReturn(Optional.of(pending));
             given(paymentItemService.findByIdOrThrow(ITEM_ID)).willReturn(teamItem());
 
             service.applyMembershipPaidByEscrow(ESCROW_ID);
@@ -335,7 +336,7 @@ class MemberPaymentConnectCheckoutServiceTest {
                     .paymentMethod(PaymentMethod.STRIPE).status(PaymentStatus.PAID)
                     .escrowTransactionId(ESCROW_ID)
                     .build();
-            given(memberPaymentRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(Optional.of(paid));
+            given(memberPaymentRepository.findByEscrowTransactionIdForUpdate(ESCROW_ID)).willReturn(Optional.of(paid));
 
             service.applyMembershipPaidByEscrow(ESCROW_ID);
 
@@ -346,7 +347,7 @@ class MemberPaymentConnectCheckoutServiceTest {
         @Test
         @DisplayName("冪等: 対応する member_payment が無ければ no-op")
         void 対象なしはNoOp() {
-            given(memberPaymentRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(Optional.empty());
+            given(memberPaymentRepository.findByEscrowTransactionIdForUpdate(ESCROW_ID)).willReturn(Optional.empty());
 
             service.applyMembershipPaidByEscrow(ESCROW_ID);
 

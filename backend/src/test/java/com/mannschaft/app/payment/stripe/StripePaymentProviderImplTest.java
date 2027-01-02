@@ -9,11 +9,17 @@ import com.stripe.model.BalanceTransaction;
 import com.stripe.model.Charge;
 import com.stripe.model.EventDataObjectDeserializer;
 import com.stripe.model.Invoice;
+import com.stripe.model.InvoiceLineItem;
+import com.stripe.model.InvoiceLineItemCollection;
 import com.stripe.model.PaymentIntent;
+import com.stripe.model.Price;
 import com.stripe.model.Refund;
 import com.stripe.model.StripeObject;
 import com.stripe.model.Subscription;
+import com.stripe.model.SubscriptionItem;
+import com.stripe.model.SubscriptionItemCollection;
 import com.stripe.model.checkout.Session;
+import com.stripe.param.InvoiceRetrieveParams;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -22,6 +28,9 @@ import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentMatchers;
 import org.mockito.MockedStatic;
 
+import java.time.Instant;
+import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -53,6 +62,146 @@ class StripePaymentProviderImplTest {
     @BeforeEach
     void setUp() {
         provider = new StripePaymentProviderImpl();
+    }
+
+    @Nested
+    class PendingPlanPaymentAction {
+        private static final String HOSTED = "https://invoice.stripe.com/i/example";
+        private final Invoice invoice = mock(Invoice.class);
+        private final PaymentIntent intent = new PaymentIntent();
+        private final Subscription subscription = new Subscription();
+
+        @BeforeEach
+        void pendingPlan() {
+            subscription.setId("sub_plan");
+            subscription.setCustomer("cus_plan");
+            subscription.setLatestInvoice("in_delta");
+            var pending = new Subscription.PendingUpdate();
+            pending.setExpiresAt(Instant.now().plusSeconds(900).getEpochSecond());
+            subscription.setPendingUpdate(pending);
+            intent.setStatus("requires_payment_method");
+            intent.setClientSecret("pi_test_secret_example");
+            intent.setCustomer("cus_plan");
+            intent.setCurrency("jpy");
+            intent.setAmount(1_397L);
+            given(invoice.getId()).willReturn("in_delta");
+            given(invoice.getStatus()).willReturn("open");
+            given(invoice.getBillingReason()).willReturn("subscription_update");
+            given(invoice.getSubscription()).willReturn("sub_plan");
+            given(invoice.getCustomer()).willReturn("cus_plan");
+            given(invoice.getAmountDue()).willReturn(1_397L);
+            given(invoice.getAmountRemaining()).willReturn(1_397L);
+            given(invoice.getCurrency()).willReturn("jpy");
+            given(invoice.getHostedInvoiceUrl()).willReturn(HOSTED);
+            given(invoice.getPaymentIntentObject()).willReturn(intent);
+            var lines = new InvoiceLineItemCollection();
+            lines.setData(List.of());
+            given(invoice.getLines()).willReturn(lines);
+            var details = new Invoice.SubscriptionDetails();
+            details.setMetadata(Map.of("billingOperationId", "test-operation"));
+            given(invoice.getSubscriptionDetails()).willReturn(details);
+        }
+
+        @Test
+        void 未払いの最新差額請求だけをHostedに渡してカード秘密を出さない() {
+            var action = retrieve().orElseThrow();
+            assertThat(action.type()).isEqualTo("hosted_invoice");
+            assertThat(action.clientSecret()).isNull();
+            assertThat(action.hostedInvoiceUrl()).isEqualTo(HOSTED);
+            assertThat(action.intentAmount()).isEqualTo(1_397L);
+            assertThat(action.invoiceAmount()).isEqualTo(1_397L);
+            assertThat(action.intentCurrency()).isEqualTo("jpy");
+            assertThat(action.invoiceCurrency()).isEqualTo("jpy");
+            assertThat(action.customerRef()).isEqualTo("cus_plan");
+            assertThat(action.subscriptionRef()).isEqualTo("sub_plan");
+            assertThat(action.invoiceRef()).isEqualTo("in_delta");
+            assertThat(action.operationRef()).isEqualTo("test-operation");
+            assertThat(action.toString()).doesNotContain(HOSTED);
+        }
+
+        @Test
+        void 古い請求書と期限切れと支払済みと一部入金にはHostedを返さない() {
+            subscription.setLatestInvoice("in_other");
+            assertThat(retrieve()).isEmpty();
+            subscription.setLatestInvoice("in_delta");
+            var pending = subscription.getPendingUpdate();
+            Long validExpiry = pending.getExpiresAt();
+            pending.setExpiresAt(Instant.now().minusSeconds(1).getEpochSecond());
+            assertThat(retrieve()).isEmpty();
+            pending.setExpiresAt(validExpiry);
+            given(invoice.getStatus()).willReturn("paid");
+            assertThat(retrieve()).isEmpty();
+            given(invoice.getStatus()).willReturn("open");
+            given(invoice.getAmountRemaining()).willReturn(1_000L);
+            assertThat(retrieve()).isEmpty();
+        }
+
+        @Test
+        void Stripe正規HTTPSの請求書ドメイン以外はHostedを返さない() {
+            for (String url : List.of("http://invoice.stripe.com/i/example", "https://invoice.stripe.com.example.org/i/example",
+                    "https://account@invoice.stripe.com/i/example", "https://invoice.stripe.com:444/i/example",
+                    "https://invoice.stripe.com/example")) {
+                given(invoice.getHostedInvoiceUrl()).willReturn(url);
+                assertThat(retrieve()).isEmpty();
+            }
+        }
+
+        @Test
+        void 既存3DSは同じClientSecretだけを返す() {
+            intent.setStatus("requires_action");
+            var action = retrieve().orElseThrow();
+            assertThat(action.type()).isEqualTo("payment_intent");
+            assertThat(action.clientSecret()).isEqualTo("pi_test_secret_example");
+            assertThat(action.hostedInvoiceUrl()).isNull();
+            assertThat(action.toString()).doesNotContain(action.clientSecret());
+        }
+
+        @Test
+        void 通知された元請求書を最新請求書へ置き換えず全明細と実支払額を返す() {
+            subscription.setLatestInvoice("in_renewal");
+            var price = new Price();
+            price.setId("price_changed");
+            var item = new SubscriptionItem();
+            item.setPrice(price);
+            item.setQuantity(1L);
+            var items = new SubscriptionItemCollection();
+            items.setData(List.of(item));
+            subscription.setItems(items);
+            given(invoice.getStatus()).willReturn("paid");
+            given(invoice.getAmountPaid()).willReturn(1_397L);
+            var credit = new InvoiceLineItem();
+            credit.setAmount(-998L);
+            var debit = new InvoiceLineItem();
+            debit.setAmount(2_395L);
+            var complete = new InvoiceLineItemCollection();
+            complete.setData(List.of(credit, debit));
+            given(invoice.getLines()).willReturn(complete);
+
+            try (var subscriptions = mockStatic(Subscription.class); var invoices = mockStatic(Invoice.class)) {
+                subscriptions.when(() -> Subscription.retrieve("sub_plan")).thenReturn(subscription);
+                invoices.when(() -> Invoice.retrieve(ArgumentMatchers.eq("in_delta"),
+                        ArgumentMatchers.any(InvoiceRetrieveParams.class), ArgumentMatchers.isNull())).thenReturn(invoice);
+                var outcome = provider.inspectPlanChangeInvoice("sub_plan", "in_delta").orElseThrow();
+
+                assertThat(outcome.invoiceRef()).isEqualTo("in_delta");
+                assertThat(outcome.invoiceAmountPaid()).isEqualTo(1_397L);
+                assertThat(outcome.operationRef()).isEqualTo("test-operation");
+                assertThat(outcome.pending()).isFalse();
+                assertThat(outcome.invoiceLines()).extracting(StripePaymentProvider.InvoicePreviewLine::amount)
+                        .containsExactlyInAnyOrder(-998L, 2_395L);
+                invoices.verify(() -> Invoice.retrieve(ArgumentMatchers.eq("in_renewal"),
+                        ArgumentMatchers.any(InvoiceRetrieveParams.class), ArgumentMatchers.isNull()), never());
+            }
+        }
+
+        private Optional<StripePaymentProvider.SubscriptionPaymentActionInfo> retrieve() {
+            try (var subscriptions = mockStatic(Subscription.class); var invoices = mockStatic(Invoice.class)) {
+                subscriptions.when(() -> Subscription.retrieve("sub_plan")).thenReturn(subscription);
+                invoices.when(() -> Invoice.retrieve(ArgumentMatchers.eq("in_delta"),
+                        ArgumentMatchers.any(InvoiceRetrieveParams.class), ArgumentMatchers.isNull())).thenReturn(invoice);
+                return provider.retrieveSubscriptionPaymentAction("sub_plan", "in_delta");
+            }
+        }
     }
 
     /**

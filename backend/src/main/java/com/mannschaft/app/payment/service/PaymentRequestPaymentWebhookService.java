@@ -1,16 +1,18 @@
 package com.mannschaft.app.payment.service;
 
-import com.mannschaft.app.auth.AuditEventType;
-import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
 import com.mannschaft.app.payment.PaymentRequestPaymentAttemptStatus;
+import com.mannschaft.app.payment.PaymentRequestStatus;
+import com.mannschaft.app.payment.event.PaymentRequestPaidAuditEvent;
 import com.mannschaft.app.payment.entity.PaymentRequestEntity;
 import com.mannschaft.app.payment.entity.PaymentRequestPaymentAttemptEntity;
 import com.mannschaft.app.payment.entity.TeamPaymentAdvanceEntity;
 import com.mannschaft.app.payment.repository.PaymentRequestPaymentAttemptRepository;
 import com.mannschaft.app.payment.repository.PaymentRequestRepository;
 import lombok.RequiredArgsConstructor;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -25,7 +27,7 @@ public class PaymentRequestPaymentWebhookService {
     private final PaymentRequestPaymentAttemptRepository attemptRepository;
     private final PaymentRequestRepository paymentRequestRepository;
     private final TeamPaymentAdvanceService teamPaymentAdvanceService;
-    private final AuditLogService auditLogService;
+    private final ApplicationEventPublisher events;
 
     /** P7 の試行 metadata があるのに DB 相関が未確定なら、再送対象の例外を送出する。 */
     public void requireEscrowAttachmentForPaymentRequest(
@@ -60,7 +62,8 @@ public class PaymentRequestPaymentWebhookService {
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.PAYMENT_REQUEST_NOT_FOUND));
         attempt.succeed();
         attemptRepository.save(attempt);
-        if (!attempt.getId().equals(request.getCurrentPaymentAttemptId())) {
+        if (!attempt.getId().equals(request.getCurrentPaymentAttemptId())
+                || request.getStatus() != PaymentRequestStatus.PROCESSING) {
             return;
         }
         if (attempt.getEscrowTransactionId() == null) {
@@ -71,17 +74,9 @@ public class PaymentRequestPaymentWebhookService {
         TeamPaymentAdvanceEntity advance = teamPaymentAdvanceService.createAdvance(
                 request.getOrganizationId(), request.getPayerScopeId(), attempt.getPayerUserId(),
                 attempt.getEscrowTransactionId(), attempt.getPaymentRequestId(), request.getFaceAmount(), request.getCurrency());
-        auditLogService.record(
-                AuditEventType.PAYMENT_REQUEST_PAID.name(),
-                attempt.getPayerUserId(),
-                null,
-                request.getPayerScopeId(),
-                request.getOrganizationId(),
-                null,
-                null,
-                null,
-                String.format("{\"paymentRequestId\":\"%s\",\"escrowId\":\"%s\",\"advanceId\":\"%s\"}",
-                        attempt.getPaymentRequestId(), attempt.getEscrowTransactionId(), advance.getId()));
+        events.publishEvent(new PaymentRequestPaidAuditEvent(attempt.getPayerUserId(), request.getOrganizationId(),
+                advance.getId(), attempt.getEscrowTransactionId(), attempt.getPaymentRequestId(),
+                request.getPaidAt().atZone(UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant()));
     }
 
     @Transactional

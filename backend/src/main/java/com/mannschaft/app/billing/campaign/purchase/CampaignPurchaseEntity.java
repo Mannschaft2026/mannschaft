@@ -58,6 +58,12 @@ public class CampaignPurchaseEntity extends UuidV7Entity {
         updatedAt = now;
     }
 
+    public void confirm(String snapshotWithConfirmation, Instant now) {
+        if (!"RESERVED".equals(status)) throw new IllegalStateException("購入予約の状態が不正です");
+        quoteSnapshot = snapshotWithConfirmation;
+        transition("CONFIRMED", now);
+    }
+
     public void transition(String next, Instant now) {
         status = next;
         updatedAt = now;

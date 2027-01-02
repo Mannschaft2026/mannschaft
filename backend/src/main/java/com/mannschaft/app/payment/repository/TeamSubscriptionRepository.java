@@ -1,6 +1,7 @@
 package com.mannschaft.app.payment.repository;
 
 import com.mannschaft.app.payment.entity.TeamSubscriptionEntity;
+import org.springframework.cache.annotation.Cacheable;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
@@ -23,6 +24,7 @@ public interface TeamSubscriptionRepository extends JpaRepository<TeamSubscripti
     /**
      * チームが有料プラン（ACTIVE かつ FREE 以外）を持つか判定する。
      */
+    @Cacheable(value = "teamPlan:legacy", key = "#teamId")
     @Query("SELECT COUNT(s) > 0 FROM TeamSubscriptionEntity s " +
             "WHERE s.teamId = :teamId AND s.status = 'ACTIVE' AND s.planType <> 'FREE'")
     boolean hasActivePaidPlan(@Param("teamId") Long teamId);

@@ -837,6 +837,7 @@ export interface MyTournamentFeesResponse {
 
 export interface TournamentFeeCheckoutRequest {
   idempotencyKey?: string
+  approvalId?: string
 }
 
 export interface TournamentFeeCheckoutResponse {

@@ -496,6 +496,7 @@ class BillingPlanChangeCancelRedIT extends AbstractBillingPlanChangeApiIT {
         var result = preview(userId, contractId, TO_PLAN_KEY, contractVersion(), newKey())
                 .andExpect(status().isCreated()).andReturn();
         UUID previewId = UUID.fromString(body(result).path("data").path("previewId").asText());
+        approvePreview(userId, contractId, previewId);
         change(userId, contractId, previewId, contractVersion(), newKey()).andExpect(status().isAccepted());
         var change = requireSingleChange();
         assertThat(change.getCreatedBy()).isEqualTo(userId).isNotEqualTo(managerId);

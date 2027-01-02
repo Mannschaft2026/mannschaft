@@ -1,5 +1,11 @@
 package com.mannschaft.app.payment;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.mail.outbox.EmailOutboxRepository;
+import com.mannschaft.app.payment.repository.MemberPaymentRepository;
+import com.mannschaft.app.payment.repository.PaymentItemRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
@@ -15,25 +21,22 @@ import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.authority.SimpleGrantedAuthority;
-import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.web.context.WebApplicationContext;
 
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
-import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyLong;
-import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.BDDMockito.given;
-import static org.mockito.Mockito.never;
-import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
 
 /**
  * CMP-261020-1531 PR-A3: 組織の副管理者（委任の有無を問わない）が Stripe 支払いの返金を完遂できることを固定する。
@@ -49,52 +52,30 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @DisplayName("CMP-261020-1531 組織の副管理者の返金成功")
 class OrganizationPaymentDeputyRefundContractIT extends AbstractMySqlIntegrationTest {
 
-    @Autowired
-    private MockMvc mockMvc;
-
-    @Autowired
-    private StripePaymentProvider stripePaymentProvider;
-
-    @PersistenceContext
-    private EntityManager em;
+    @Autowired private WebApplicationContext webContext;
+    @Autowired private AuthTokenService tokens;
+    @Autowired private ObjectMapper mapper;
+    @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private PaymentItemRepository paymentItems;
+    @Autowired private MemberPaymentRepository memberPayments;
+    @Autowired private EmailOutboxRepository outbox;
+    @Autowired private EncryptionService encryption;
+    @Autowired private StripePaymentProvider stripePaymentProvider;
+    @PersistenceContext private EntityManager em;
 
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
-    @DisplayName("副管理者（委任なし・MANAGE_CONTENT 委任あり）の返金は 200 で、返金 API を呼び REFUNDED になる")
+    @DisplayName("副管理者（委任なし・MANAGE_CONTENT 委任あり）は再認証後に返金できる")
     void 副管理者の返金(boolean delegated) throws Exception {
-        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
-        Long orgId = TeamOrgFixtureHelper.insertOrganization(em, "返金契約組織" + suffix, "rf-" + suffix);
-        Long deputy = newUser();
-        Long payee = newUser();
-        MembershipTestHelper.insertMembership(em, deputy, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
-        MembershipTestHelper.insertUserRole(em, deputy, "DEPUTY_ADMIN", null, orgId);
-        if (delegated) {
-            MembershipTestHelper.assignPermissionGroup(em, deputy, null, orgId, "DEPUTY_ADMIN", "MANAGE_CONTENT");
-        }
-        MembershipTestHelper.insertMembership(em, payee, ScopeType.ORGANIZATION, orgId, RoleKind.MEMBER);
+        MockMvc mvc = secureMvc();
+        var fixture = new PaymentScopeContractIT.RefundFixture(mvc, mapper,
+                new TransactionTemplate(transactionManager), em, paymentItems, memberPayments, outbox, encryption,
+                stripePaymentProvider, redisTemplate);
+        fixture.assertApprovedOrganizationDeputyRefund(delegated, mvc, tokens);
+    }
 
-        Long itemId = newItem(orgId);
-        // member_payments の PaymentIntent ID・返金 ID は本番で一意なので、実行ごとに別の値にする
-        String paymentIntent = "pi_deputy_" + suffix;
-        String refundId = "re_deputy_" + suffix;
-        Long paymentId = newStripePayment(itemId, payee, paymentIntent);
-        em.flush();
-        em.clear();
-        given(stripePaymentProvider.createRefund(paymentIntent, paymentId, deputy)).willReturn(refundId);
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(deputy.toString(), null, List.of()));
-
-        mockMvc.perform(post("/api/v1/organizations/{id}/payment-items/{i}/payments/{p}/refund",
-                        orgId, itemId, paymentId))
-                .andExpect(status().isOk());
-
-        verify(stripePaymentProvider).createRefund(paymentIntent, paymentId, deputy);
-        em.flush();
-        em.clear();
-        Object[] row = (Object[]) em.createNativeQuery(
-                        "SELECT status, stripe_refund_id FROM member_payments WHERE id = :id")
-                .setParameter("id", paymentId).getSingleResult();
-        assertThat(row).containsExactly("REFUNDED", refundId);
+    private MockMvc secureMvc() {
+        return webAppContextSetup(webContext).apply(springSecurity()).build();
     }
 
     @Test
@@ -110,16 +91,11 @@ class OrganizationPaymentDeputyRefundContractIT extends AbstractMySqlIntegration
         Long paymentId = newStripePayment(itemId, payee, "pi_sa_" + suffix);
         em.flush();
         em.clear();
-        // 実フィルタが JWT から作るのと同じ権限を与える
-        SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
-                systemAdmin.toString(), null, List.of(new SimpleGrantedAuthority("ROLE_SYSTEM_ADMIN"))));
-
-        int status = mockMvc.perform(post("/api/v1/organizations/{id}/payment-items/{i}/payments/{p}/refund",
-                        orgId, itemId, paymentId))
-                .andReturn().getResponse().getStatus();
-
-        assertThat(status / 100).isNotEqualTo(2);
-        verify(stripePaymentProvider, never()).createRefund(anyString(), anyLong(), anyLong());
+        String bearer = "Bearer " + tokens.issueAccessToken(systemAdmin, List.of("SYSTEM_ADMIN"));
+        secureMvc().perform(post("/api/v1/organizations/{id}/payment-items/{i}/payments/{p}/refund",
+                        orgId, itemId, paymentId).header("Authorization", bearer))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(stripePaymentProvider);
     }
 
     private Long newItem(Long orgId) {

@@ -133,6 +133,10 @@ class BillingDurableIdempotencyService {
         }
     }
 
+    void completeRecoveredResume(UUID id, String requestHash, int responseStatus, String responseJson) {
+        repository.completeRecoveredResume(id, requestHash, responseStatus, responseJson, clock.instant());
+    }
+
     /** 価格準備の実行中だけ呼び、他のbilling操作の既定2分leaseは変更しない。 */
     boolean renew(UUID id, String leaseOwner, Duration leaseDuration) {
         Instant now = clock.instant();

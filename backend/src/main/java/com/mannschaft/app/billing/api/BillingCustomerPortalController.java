@@ -3,6 +3,9 @@ package com.mannschaft.app.billing.api;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import jakarta.servlet.http.HttpServletRequest;
 import com.mannschaft.app.billing.EntitlementErrorCode;
 import com.mannschaft.app.billing.EntitlementScopeKind;
 import com.mannschaft.app.billing.api.dto.BillingCustomerPortalSessionResponse;
@@ -74,6 +77,8 @@ public class BillingCustomerPortalController {
     private final BillingCustomerPortalApplicationService portalApplicationService;
     private final BillingDurableIdempotencyService idempotencyService;
     private final ObjectMapper objectMapper;
+    private final BillingPortalApprovalService portalApproval;
+    private final PaymentApprovalService approvals;
 
     /**
      * Stripe Customer Portal のセッションを発行する。
@@ -98,7 +103,7 @@ public class BillingCustomerPortalController {
             description = "Portal configuration の起動時照合が未成立（fail-closed）")
     public ResponseEntity<ApiResponse<BillingCustomerPortalSessionResponse>> createPortalSession(
             @Valid @RequestBody CreateBillingCustomerPortalSessionRequest request,
-            @RequestHeader("Idempotency-Key") String idempotencyKey) {
+            @RequestHeader("Idempotency-Key") String idempotencyKey, HttpServletRequest servletRequest) {
         Long actorId = SecurityUtils.getCurrentUserId();
 
         // AC-61: 認可が最初。ここを通らない要求は冪等台帳にも Customer にも一切触れない。
@@ -109,7 +114,9 @@ public class BillingCustomerPortalController {
         }
         scopeGuard.check(actorId, scopeKind, scopeId);
 
-        String requestHash = requestHash(actorId, request);
+        PaymentApprovalActor actor = PaymentApprovalActor.require(servletRequest);
+        BillingPortalApprovalService.Resolved resolved = portalApproval.resolve(actor, scopeKind, scopeId);
+        String requestHash = requestHash(actorId, request, actor.sessionHash(), resolved.customer());
         String leaseOwner = UUID.randomUUID().toString();
         BillingIdempotencyDecision decision = idempotencyService.begin(
                 actorId, METHOD, PORTAL_PATH, idempotencyKey, requestHash, leaseOwner);
@@ -118,12 +125,14 @@ public class BillingCustomerPortalController {
             throw new BillingIdempotencyProcessingException(decision.retryAfterSeconds());
         }
         if (decision.kind() == BillingIdempotencyDecisionKind.REPLAY) {
+            approvals.requireConsumed(request.transactionId(), resolved.binding());
             return replay(decision);
         }
 
         BillingCustomerPortalSessionResponse body;
         try {
-            body = portalApplicationService.create(actorId, request, idempotencyKey);
+            approvals.consume(request.transactionId(), resolved.binding());
+            body = portalApplicationService.create(actorId, request, idempotencyKey, resolved.customer());
         } catch (RuntimeException e) {
             idempotencyService.fail(decision.id(), leaseOwner);
             throw e;
@@ -158,9 +167,9 @@ public class BillingCustomerPortalController {
      * request hash（SHA-256 hex 64 文字）。actor / HTTP method / request path / 本文 JSON を
      * 区切り付きで連結して取る（PR4 checkout 入口と同一の作法）。
      */
-    private String requestHash(Long actorId, Object request) {
+    private String requestHash(Long actorId, Object request, String session, BillingCustomerPortalCustomer customer) {
         String canonical = String.join("\n", String.valueOf(actorId), METHOD, PORTAL_PATH,
-                writeJson(request));
+                writeJson(request), session, customer.id().toString(), customer.stripeCustomerRef());
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
             return HexFormat.of().formatHex(digest.digest(canonical.getBytes(StandardCharsets.UTF_8)));

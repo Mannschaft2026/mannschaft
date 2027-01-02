@@ -6,6 +6,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
+import java.util.Collection;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,6 +23,11 @@ public interface StripeWebhookEventRepository
 
     /** event_id から逆引きする。 */
     Optional<StripeWebhookEventEntity> findByEventId(String eventId);
+
+    boolean existsByTypeAndProcessStatusAndLivemodeAndBillingContractIdAndBillingCustomerIdAndStripeObjectRefIn(
+            String type, WebhookProcessStatus processStatus, boolean livemode, UUID billingContractId,
+            UUID billingCustomerId, Collection<String> stripeObjectRefs);
+
 
     /**
      * 処理状態を UPDATE 文で確定する。

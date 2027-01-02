@@ -7,10 +7,14 @@ import com.mannschaft.app.billing.invoice.StripeBillingObjectView.InvoiceView;
 import com.stripe.exception.StripeException;
 import com.stripe.model.Invoice;
 import com.stripe.model.InvoiceLineItem;
+import com.stripe.model.TaxRate;
+import com.stripe.net.RequestOptions;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Optional;
 
 /**
@@ -41,15 +45,18 @@ public class StripeInvoiceRetrieverImpl implements StripeInvoiceRetriever {
         }
         try {
             Invoice invoice = Invoice.retrieve(invoiceRef);
-            if (invoice == null) {
+            if (invoice == null || !invoiceRef.equals(invoice.getId())) {
                 log.warn("F20.1 PR5: invoice を取得できませんでした（応答なし）: invoice={}", invoiceRef);
                 return Optional.empty();
             }
             ObjectNode node = (ObjectNode) objectMapper.readTree(invoice.toJson());
             ArrayNode data = objectMapper.createArrayNode();
+            Map<String, TaxRate> rates = new HashMap<>();
             if (invoice.getLines() != null) {
                 for (InvoiceLineItem line : invoice.getLines().autoPagingIterable()) {
-                    data.add(objectMapper.readTree(line.toJson()));
+                    ObjectNode lineNode = (ObjectNode) objectMapper.readTree(line.toJson());
+                    completeTaxRate(lineNode, rates);
+                    data.add(lineNode);
                 }
             }
             ObjectNode lines = objectMapper.createObjectNode();
@@ -66,5 +73,34 @@ public class StripeInvoiceRetrieverImpl implements StripeInvoiceRetriever {
             log.warn("F20.1 PR5: 取得した invoice を解釈できないため投影を見送ります: invoice={}", invoiceRef, e);
             return Optional.empty();
         }
+    }
+
+    private void completeTaxRate(ObjectNode line, Map<String, TaxRate> rates) throws StripeException {
+        var amounts = line.path("tax_amounts");
+        if (!line.path("tax_rates").isEmpty() || !amounts.isArray() || amounts.size() != 1) {
+            return;
+        }
+        var amount = amounts.get(0);
+        var reference = amount.path("tax_rate");
+        if (!amount.path("amount").isIntegralNumber() || amount.path("amount").asLong() == 0L
+                || !amount.path("inclusive").isBoolean() || !reference.isTextual()
+                || !reference.textValue().startsWith("txr_")) {
+            return;
+        }
+        String rateId = reference.textValue();
+        TaxRate rate = rates.get(rateId);
+        if (rate == null) {
+            var options = RequestOptions.builder().setConnectTimeout(5_000).setReadTimeout(5_000)
+                    .setMaxNetworkRetries(0).build();
+            rate = TaxRate.retrieve(rateId, options);
+        }
+        if (rate == null || !rateId.equals(rate.getId()) || rate.getPercentage() == null
+                || rate.getDisplayName() == null || rate.getDisplayName().isBlank()
+                || rate.getInclusive() == null || rate.getInclusive() != amount.path("inclusive").booleanValue()) {
+            return;
+        }
+        rates.put(rateId, rate);
+        line.putArray("tax_rates").addObject().put("percentage", rate.getPercentage())
+                .put("display_name", rate.getDisplayName());
     }
 }

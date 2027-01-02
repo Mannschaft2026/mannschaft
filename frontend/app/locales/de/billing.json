@@ -112,6 +112,49 @@
       "close": "Schließen"
     },
     "manage": {
+      "handover": {
+        "registerCard": "Karte für diese Abrechnung registrieren",
+        "saveCard": "Karte speichern",
+        "finalizeCard": "Registrierung prüfen",
+        "registrationFailed": "Die Karte konnte nicht registriert werden.",
+        "firstCharge": "Datum der ersten Abbuchung",
+        "retry": "Erste Abbuchung erneut bestätigen",
+        "retryBy": "Frist für die erneute Bestätigung {date}",
+        "phase": {
+          "SCHEDULED": "Die erste Abbuchung ist geplant.",
+          "COLLECTING": "Die erste Abbuchung wird geprüft.",
+          "REAPPROVAL_REQUIRED": "Die erste Abbuchung muss erneut bestätigt werden.",
+          "PAID": "Die erste Zahlung wurde bestätigt.",
+          "EXPIRED": "Die Frist zur erneuten Bestätigung ist abgelaufen."
+        },
+        "title": "Übergabe der Abrechnung",
+        "action": "Abrechnung übernehmen",
+        "accepted": "Die Übergabe wurde angenommen.",
+        "paymentMethodRequired": "Fügen Sie eine Zahlungsmethode hinzu und versuchen Sie es erneut.",
+        "failed": "Die Abrechnung konnte nicht übergeben werden."
+      },
+      "contractPaymentMethod": {
+        "registerNote": "Wähle nach der Registrierung die Karte aus und bestätige deine Identität, um sie diesem Vertrag zuzuordnen.",
+        "open": "Vertragskarte ansehen oder ändern",
+        "contract": "Vertrag {product} (ID {id})",
+        "current": "Karte für diesen Vertrag: {card}",
+        "maskedCard": "{brand} •••• {last4}",
+        "newCard": "Gespeicherte Karte für diesen Vertrag",
+        "selectCard": "Karte auswählen",
+        "confirm": "Weiter zur Identitätsprüfung",
+        "confirmNote": "Es erfolgt keine sofortige Abbuchung. Die ausgewählte Karte wird für künftige Rechnungen dieses Vertrags verwendet.",
+        "noCard": "Für diesen Vertrag ist keine geeignete Karte gespeichert.",
+        "alreadyApplied": "Die geeignete gespeicherte Karte wird bereits für diesen Vertrag verwendet.",
+        "unavailable": "Die Karte für diesen Vertrag kann derzeit nicht geändert werden.",
+        "success": "Die Karte wurde diesem Vertrag zugeordnet.",
+        "pendingResult": "Das Ergebnis der Kartenänderung konnte nicht bestätigt werden.",
+        "retry": "Dieselbe Anfrage erneut prüfen",
+        "refresh": "Vertragsdetails aktualisieren",
+        "forbidden": "Nur die für die Zahlung dieses Vertrags zuständige Person kann seine Karte ändern.",
+        "changed": "Der Vertrags- oder Kartenstatus hat sich geändert. Bitte aktualisiere die Daten und versuche es erneut.",
+        "failed": "Die Kartendaten für diesen Vertrag konnten nicht geprüft werden."
+      },
+      "portal": {"title": "Abrechnungsdaten verwalten", "description": "Verwalte gespeicherte Zahlungsmethoden, Rechnungsdaten und den Rechnungsverlauf in Stripe.", "action": "Abrechnungsdaten öffnen", "failed": "Die Abrechnungsdaten konnten nicht geöffnet werden."},
       "title": "Abrechnung & Planverwaltung",
       "personalTitle": "Abrechnung & Planverwaltung",
       "teamTitle": "Abrechnung & Planverwaltung des Teams",
@@ -137,6 +180,7 @@
       "cancelReservationTitle": "Kündigung vormerken?",
       "cancelReservationBody": "Sie können den Tarif bis {endDate} nutzen. Ab {nextBillingDate} wird nichts mehr berechnet.",
       "resumeCancelCta": "Vorgemerkte Kündigung zurücknehmen",
+      "resumePaymentNotice": "Diese Aktion löst keine sofortige Zahlung aus. Bei der nächsten Abrechnung wird die dann hinterlegte Standardzahlungsmethode verwendet.",
       "resumeSuccess": "Die vorgemerkte Kündigung wurde zurückgenommen. Sie können den Dienst weiter nutzen",
       "sourceBadge": {
         "plan": "Tarif",
@@ -170,7 +214,9 @@
         "expiresAtNotice": "Wenn die Zahlung nicht bis {date} abgeschlossen ist, wird diese Änderung automatisch storniert",
         "expiresAtUnknownNotice": "Die Zahlungsfrist wird geprüft. Wird die Zahlung nicht abgeschlossen, wird diese Änderung später automatisch storniert.",
         "confirmCta": "Diese Änderung bestätigen",
+        "checkPaymentStatus": "Zahlungsstatus prüfen",
         "resumePaymentActionCta": "Zahlung fortsetzen",
+        "openStripeInvoiceCta": "Stripe-Rechnung öffnen (neuer Tab)",
         "cancelCta": "Abbrechen"
       },
       "help": {

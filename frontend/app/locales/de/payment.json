@@ -1,5 +1,19 @@
 {
   "payment": {
+    "refundApproval": {
+      "recoveryButton": "Erstattungsstatus prüfen",
+      "recoveryTitle": "Erstattungsstatus prüfen",
+      "recoveryRecipient": "Bestehende Erstattung für {item} — {recipient} prüfen",
+      "succeeded": "Die Erstattung wurde bestätigt.",
+      "button": "Erstatten",
+      "title": "Erstattung prüfen",
+      "recipient": "{item} — Erstattung an das ursprüngliche Zahlungsmittel von {recipient}",
+      "amount": "{amount} {currency} (kleinste Währungseinheiten)",
+      "fee": "Die Stripe-Gebühren trägt wie bisher die Plattform.",
+      "pending": "Erstattung eingereicht. Bestätigung steht aus.",
+      "error": "Die Erstattung konnte nicht gestartet werden.",
+      "retry": "Erneut versuchen"
+    },
     "paywall": {
       "locked": "Dieser Inhalt erfordert eine Mitgliedschaftszahlung",
       "unlock": "Bezahlen und anzeigen",
@@ -300,6 +314,17 @@
     },
     "ticket": {
       "create_success": "Produkt hinzugefügt"
+    },
+      "escrowRefundRecovery": {
+        "check": "Unterbrochene Erstattung prüfen",
+        "continue": "Die Überweisung an den Empfänger wurde rückgängig gemacht. Nach der Identitätsprüfung erstatten wir den unten angezeigten Betrag über die ursprüngliche Zahlungsmethode.",
+        "reconcile": "Die Erstattung wurde bereits an Stripe gesendet. Nach der Identitätsprüfung prüfen und erfassen wir das Stripe-Ergebnis.",
+        "unavailable": "Es konnte keine fortsetzbare Erstattung bestätigt werden. Prüfen Sie den Status in der Liste, bevor Sie eine weitere Erstattung starten."
+      },
+    "stripeOperation": {
+      "before": "Mit der Bestätigung wird dieser Vorgang an Stripe gesendet. Lassen Sie die Seite geöffnet und laden Sie sie erst neu, wenn das Ergebnis angezeigt wird.",
+      "pending": "Stripe verarbeitet den Vorgang. Lassen Sie die Seite geöffnet und laden Sie sie erst neu, wenn das Ergebnis angezeigt wird.",
+      "delayed": "Die Verarbeitung bei Stripe dauert länger als üblich. Falls kein Ergebnis angezeigt wird, prüfen Sie den Transaktionsstatus, bevor Sie den Vorgang wiederholen."
     },
     "purchaseReauth": {
       "paymentMethod": "Zahlungsmethode",

@@ -60,10 +60,19 @@ public class EntitlementIssuanceService {
             List<String> featureKeys, EntitlementSourceKind sourceKind, UUID sourceRefId,
             LocalDateTime validUntil) {
 
+        return issueAt(scopeKind, scopeId, organizationId, featureKeys, sourceKind, sourceRefId,
+                LocalDateTime.now(clock), validUntil);
+    }
+
+    /** 発行の再試行時刻で動かしてはいけない開始境界を指定する。 */
+    List<String> issueAt(
+            EntitlementScopeKind scopeKind, Long scopeId, Long organizationId,
+            List<String> featureKeys, EntitlementSourceKind sourceKind, UUID sourceRefId,
+            LocalDateTime validFrom, LocalDateTime validUntil) {
+
         if (featureKeys == null || featureKeys.isEmpty()) {
             return List.of();
         }
-        LocalDateTime now = LocalDateTime.now(clock);
         List<EntitlementEntity> rows = new ArrayList<>();
         List<String> issuedKeys = new ArrayList<>();
         for (String featureKey : featureKeys) {
@@ -73,7 +82,7 @@ public class EntitlementIssuanceService {
                     .featureKey(featureKey)
                     .sourceKind(sourceKind)
                     .sourceRefId(sourceRefId)
-                    .validFrom(now)
+                    .validFrom(validFrom)
                     .validUntil(validUntil)
                     .organizationId(organizationId)
                     .build());

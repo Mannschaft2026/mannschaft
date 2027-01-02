@@ -6,6 +6,7 @@ import com.mannschaft.app.effortrecord.event.EffortRecordPurgeEventListener;
 import com.mannschaft.app.errorreport.event.ErrorReportPurgeEventListener;
 import com.mannschaft.app.common.DomainEventPublisher;
 import com.mannschaft.app.gdpr.event.DiagnosisPurgeRetryRequestedEvent;
+import com.mannschaft.app.gdpr.event.PaymentPurgeRetryRequestedEvent;
 import com.mannschaft.app.gdpr.event.SupportAccessPurgeRetryRequestedEvent;
 import com.mannschaft.app.gdpr.dto.RetryResultResponse;
 import com.mannschaft.app.gdpr.entity.AccountPurgeCompletionStatusEntity;
@@ -89,7 +90,7 @@ public class GdprPurgeRetryService {
         }
 
         // ドメイン操作を実行（completionStatusRepository の更新はここでは行わない）
-        boolean queued = "diagnosis".equals(domainName) || "supportaccess".equals(domainName);
+        boolean queued = true;
         boolean succeeded = false;
         if ("diagnosis".equals(domainName)) {
             // 同期GDPR TXでは診断のRepositoryを呼ばず、受付コミット後に独立して削除する。
@@ -97,7 +98,10 @@ public class GdprPurgeRetryService {
         } else if ("supportaccess".equals(domainName)) {
             // 同期GDPR TXではサポート閲覧のRepositoryを呼ばず、受付コミット後に独立して削除する（D-3T）。
             eventPublisher.publish(new SupportAccessPurgeRetryRequestedEvent(userId));
+        } else if ("payment".equals(domainName) && paymentPurgeEventListener.hasUnresolvedRefunds(userId)) {
+            eventPublisher.publish(new PaymentPurgeRetryRequestedEvent(userId));
         } else {
+            queued = false;
             succeeded = executeRetry(userId, domainName);
         }
 

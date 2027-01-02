@@ -28,6 +28,7 @@ vi.mock('~/composables/useApi', () => ({ useApi: () => mockApi }))
 const confirmPaymentAction = vi.fn()
 
 mockNuxtImport('useI18n', () => () => ({
+  locale: { value: 'ja' },
   t: (key: string, params?: Record<string, unknown>) =>
     params ? `${key}:${JSON.stringify(params)}` : key,
 }))
@@ -51,6 +52,7 @@ mockNuxtImport('usePlanChangePolling', () => () => ({
 const CONTRACT_ID = '00000000-0000-7000-8000-000000000001'
 const CHANGE_ID = '00000000-0000-7000-8000-000000000020'
 const PREVIEW_ID = '00000000-0000-7000-8000-000000000010'
+const APPROVAL_ID = '00000000-0000-7000-8000-000000000030'
 const CLIENT_SECRET = 'pi_test_secret_value'
 const EFFECTIVE_AT = '2026-09-16T00:00:00Z'
 const PENDING_UPDATE_EXPIRES_AT = '2026-09-16T23:00:00Z'
@@ -103,6 +105,7 @@ function catalogResponse() {
 async function mountPanel() {
   const wrapper = await mountSuspended(BillingManagePanel, {
     props: { scopeKind: 'USER' as const, scopeId: '', canManage: true },
+    global: { stubs: { teleport: true } },
   })
   await flushPromises()
   return wrapper
@@ -148,6 +151,40 @@ describe('P1(AC-71): 再読込・別端末からでも 3DS を再開できる', 
     )
     expect(confirmPaymentAction).toHaveBeenCalledTimes(1)
     expect(confirmPaymentAction.mock.calls[0]?.[0]).toMatchObject({ clientSecret: CLIENT_SECRET })
+  })
+
+  it('支払い結果の照合後、元の変更の Stripe 請求書に戻る', async () => {
+    const invoiceUrl = 'https://invoice.stripe.com/i/test_same_invoice'
+    const path = `/api/v1/me/billing/contracts/${CONTRACT_ID}/changes/${CHANGE_ID}/payment-action`
+    const pending = {
+      changeId: CHANGE_ID,
+      status: 'PENDING_PAYMENT',
+      effectiveAt: EFFECTIVE_AT,
+      paymentActionRequired: false,
+    }
+    mockApi.mockImplementation(async (url: string) => {
+      if (url.includes('/entitlements')) return entitlementsResponse(activePlanFixture({ pendingChange: pending }))
+      if (url === '/api/v1/billing/plans') return catalogResponse()
+      if (url === `${path}/recovery`) return { data: 'ACTION_REQUIRED' }
+      if (url === path) return { data: { paymentAction: {
+        type: 'hosted_invoice', hostedInvoiceUrl: invoiceUrl, expiresAt: new Date(Date.now() + 600_000).toISOString(),
+      } } }
+      throw new Error(`unexpected API call: ${url}`)
+    })
+
+    const wrapper = await mountPanel()
+    await wrapper.get('[data-testid="billing-change-plan"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="plan-change-recover-payment-action-button"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('[data-testid="plan-change-resume-payment-action-button"]').trigger('click')
+    await flushPromises()
+
+    expect(mockApi).toHaveBeenCalledWith(`${path}/recovery`, expect.objectContaining({ method: 'POST' }))
+    expect(mockApi.mock.calls.filter(([url]) => url === path)).toHaveLength(1)
+    expect(mockApi.mock.calls.some(([url]) => String(url).endsWith('/changes'))).toBe(false)
+    expect(confirmPaymentAction).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="plan-change-hosted-invoice-link"]').attributes('href')).toBe(invoiceUrl)
   })
 })
 
@@ -225,6 +262,24 @@ describe('P2-3(AC-135): 再取得が失敗しても暫定状態を捨てず監�
           },
         }
       }
+      if (String(url).endsWith('/changes/approvals/prepare')) {
+        return { data: {
+          transactionId: APPROVAL_ID,
+          contractId: CONTRACT_ID,
+          previewId: PREVIEW_ID,
+          fromPlan: 'BASIC',
+          toPlan: 'FULL',
+          amount: 1500,
+          currency: 'JPY',
+          nextAmount: 2000,
+          nextAt: '2026-10-01T00:00:00Z',
+          expiresAt: '2026-09-16T00:10:00Z',
+          lines: [{ amount: 1500, currency: 'jpy', description: '変更分' }],
+          nextLines: [{ amount: 2000, currency: 'jpy', description: '次月分' }],
+        } }
+      }
+      if (String(url).endsWith('/changes/approvals/passkey/begin')) throw new Error('fixture without a passkey')
+      if (String(url).includes('/changes/approvals/email/')) return { data: {} }
       if (String(url).endsWith('/changes')) {
         return { data: { changeId: CHANGE_ID, status: 'PENDING_PAYMENT', effectiveAt: EFFECTIVE_AT } }
       }
@@ -239,6 +294,24 @@ describe('P2-3(AC-135): 再取得が失敗しても暫定状態を捨てず監�
     await wrapper.get('[data-testid="plan-change-confirm-button"]').trigger('click')
     await flushPromises()
 
+    expect(mockApi.mock.calls.some(([url]) => String(url).endsWith('/changes'))).toBe(false)
+    const passkey = wrapper.find('[data-testid="passkey"]')
+    if (passkey.exists()) {
+      await passkey.trigger('click')
+      await flushPromises()
+    }
+    await wrapper.get('[data-testid="email"]').trigger('click')
+    await flushPromises()
+    await wrapper.get('#purchase-reauth-code').setValue('123456')
+    const form = wrapper.findAll('form').find(candidate => candidate.find('#purchase-reauth-code').exists())
+    expect(form).toBeDefined()
+    await form?.trigger('submit')
+    await flushPromises()
+
+    expect(mockApi).toHaveBeenCalledWith(
+      `/api/v1/me/billing/contracts/${CONTRACT_ID}/changes`,
+      expect.objectContaining({ body: expect.objectContaining({ transactionId: APPROVAL_ID }) }),
+    )
     // 欠陥版は「失敗した再取得」を成功と見なして 1 周で監視を打ち切る（=2）。
     expect(entitlementsCalls).toBeGreaterThanOrEqual(3)
   })

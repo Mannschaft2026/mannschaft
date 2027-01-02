@@ -75,21 +75,23 @@ class BillingPlanChangeConflictRedIT extends AbstractBillingPlanChangeApiIT {
     }
 
     @Test
-    @DisplayName("見積もり後に顧客紐付けが欠けた契約でも、予約時に同じ顧客へ戻せる")
-    void changeRestoresMissingCustomerLinkAfterPreview() throws Exception {
+    @DisplayName("見積もり後に顧客紐付けが欠けた契約では承認済みの決済を実行しない")
+    void changeDoesNotPayWithAnUnlinkedCustomerAfterPreview() throws Exception {
         UUID previewId = createPreviewId();
         transactionTemplate.executeWithoutResult(tx -> billingContractRepository
                 .findByIdAndDeletedAtIsNull(contractId).orElseThrow().setBillingCustomerId(null));
         assertThat(reloadContract().getBillingCustomerId()).isNull();
 
         change(userId, contractId, previewId, contractVersion(), newKey())
-                .andExpect(status().isAccepted());
+                .andExpect(status().isConflict())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath("$.error.code")
+                        .value("PAYMENT_APPROVAL_001"));
 
-        assertThat(reloadContract().getBillingCustomerId()).isEqualTo(customerId);
-        assertThat(reloadPreview(previewId).getConsumedAt()).isNotNull();
-        assertThat(pointerRepository.findById(contractId)).isPresent();
-        assertThat(changesOf()).singleElement()
-                .extracting(BillingContractChangeEntity::getBillingCustomerId).isEqualTo(customerId);
+        assertThat(reloadContract().getBillingCustomerId()).isNull();
+        assertThat(reloadPreview(previewId).getConsumedAt()).isNull();
+        assertThat(pointerRepository.findById(contractId)).isEmpty();
+        assertThat(changesOf()).isEmpty();
+        assertThat(planChangeCalls("applyPlanChange")).isZero();
     }
 
     // ================================================================

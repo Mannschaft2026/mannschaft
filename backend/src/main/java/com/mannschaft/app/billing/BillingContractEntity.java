@@ -40,7 +40,10 @@ import java.time.LocalDateTime;
  */
 @Entity
 @Table(name = "billing_contracts",
-        indexes = @Index(name = "idx_bc_scope", columnList = "scope_kind,scope_id,status"),
+        indexes = {
+                @Index(name = "idx_bc_scope", columnList = "scope_kind,scope_id,status"),
+                @Index(name = "idx_bc_dedicated_customer", columnList = "psp_customer_ref,initial_card_registration_id,deleted_at")
+        },
         // uk_bc_psp_subscription は V151 の ADD UNIQUE KEY と同一（uk_bcc_invoice と同型の宣言漏れ）。
         uniqueConstraints = {
                 @UniqueConstraint(
@@ -145,6 +148,10 @@ public class BillingContractEntity extends UuidV7Entity {
      */
     @Column(name = "psp_customer_ref", length = 64)
     private String pspCustomerRef;
+
+    /** 契約専用の Stripe Customer を作った引継ぎのカード登録試行。既存契約では未設定。 */
+    @Column(name = "initial_card_registration_id", columnDefinition = "BINARY(16)", updatable = false)
+    private java.util.UUID initialCardRegistrationId;
 
     /**
      * Stripe Subscription ID（{@code sub_xxx}・論理参照）。webhook（invoice.* / subscription.deleted）の

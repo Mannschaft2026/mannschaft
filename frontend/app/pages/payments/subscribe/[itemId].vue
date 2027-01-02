@@ -1,6 +1,7 @@
 <script setup lang="ts">
+import { useStripeOperationNotice } from '~/composables/useStripeOperationNotice'
 import type { SwitchableChild } from '~/types/guardianship'
-import type { SubscribeRequest } from '~/types/membershipSubscription'
+import type { MembershipApprovalPreview, SubscribeRequest } from '~/types/membershipSubscription'
 import type { PaymentItemResponse } from '~/types/payment'
 import { formatLocalDateOnly } from '~/utils/localDate'
 import { isEndingAtPeriodEndError } from '~/utils/membershipSubscriptionErrors'
@@ -30,6 +31,7 @@ import { isEndingAtPeriodEndError } from '~/utils/membershipSubscriptionErrors'
  */
 definePageMeta({ middleware: 'auth' })
 
+const { run: runStripeOperation } = useStripeOperationNotice()
 const { t, locale } = useI18n()
 const { formatDate } = useDatetime()
 const route = useRoute()
@@ -39,6 +41,20 @@ const subscriptionApi = useMembershipSubscriptionApi()
 const guardianshipApi = useGuardianshipApi()
 const paymentApi = usePaymentApi()
 const { retrieveSetupIntent } = useStripeSetup()
+const cardApproval = usePaymentApprovalChallenges('/api/v1/me/payment-methods/setup-intent/approvals', () => ({}))
+const cardApprovalId = ref<string | null>(null)
+const activeSetupIntentId = ref<string | null>(null)
+const subscriptionQuote = ref<MembershipApprovalPreview | null>(null)
+const pendingSubscription = ref<SubscribeRequest | null>(null)
+const approvedSubscriptionId = ref<string | null>(null)
+const subscriptionApproval = usePaymentApprovalChallenges(
+  () => `/api/v1/payment-items/${itemId.value}/subscribe/approvals`,
+  () => ({
+    beneficiaryUserId: pendingSubscription.value?.beneficiaryUserId,
+    billingAnchorDay: pendingSubscription.value?.billingAnchorDay,
+  }),
+  'transactionId',
+)
 
 // ── 支払い項目情報（TERM 型の有効期間表示に使用） ────────────────
 const paymentItem = ref<PaymentItemResponse | null>(null)
@@ -257,7 +273,7 @@ async function loadSwitchableChildren() {
  * 受益者未確定（自分の ID も取れない）の場合は明示エラーにする（症状を隠さない）。
  */
 async function startCardStep() {
-  if (processing.value) return
+  if (processing.value || cardApprovalId.value) return
   if (itemId.value === null) {
     pageError.value = t('payment.membership.subscribe.invalidItem')
     return
@@ -275,14 +291,7 @@ async function startCardStep() {
       blockForEnding(endingMessage(ending.validUntil))
       return
     }
-    const res = await subscriptionApi.createSetupIntent()
-    const secret = res.data.clientSecret
-    if (!secret) {
-      pageError.value = t('payment.membership.subscribe.genericError')
-      return
-    }
-    clientSecret.value = secret
-    step.value = 'card'
+    cardApprovalId.value = (await cardApproval.prepare<{ approvalId: string }>()).data.approvalId
   } catch {
     pageError.value = t('payment.membership.subscribe.genericError')
   } finally {
@@ -290,59 +299,112 @@ async function startCardStep() {
   }
 }
 
-/**
- * PaymentMethod 確定後の共通処理: confirm（attach）→ subscribe。
- * 成功で完了ステップへ。失敗は 409 コードをマップして表示し、再試行できるよう card ステップに戻す。
- */
-async function finalizeSubscription(paymentMethodId: string) {
-  if (processing.value) return
-  if (itemId.value === null || beneficiaryUserId.value === null) {
+async function completeCardApproval() {
+  const id = cardApprovalId.value
+  if (!id || processing.value) return
+  processing.value = true
+  try {
+    const { data } = await runStripeOperation(() => subscriptionApi.createSetupIntent(id))
+    if (!data.clientSecret || !data.setupIntentId) {
+      pageError.value = t('payment.membership.subscribe.genericError')
+      return
+    }
+    activeSetupIntentId.value = data.setupIntentId
+    clientSecret.value = data.clientSecret
+    step.value = 'card'
+  } catch {
     pageError.value = t('payment.membership.subscribe.genericError')
-    return
+  } finally {
+    cardApprovalId.value = null
+    processing.value = false
   }
+}
+
+/** Stripeで確認済みのカードを保存してから、サーバーの加入内容を確認する。 */
+async function finalizeSubscription(setupIntentId: string) {
+  if (processing.value || itemId.value === null || beneficiaryUserId.value === null) return
   processing.value = true
   pageError.value = null
   step.value = 'confirm'
   try {
-    await subscriptionApi.confirmPaymentMethod({ paymentMethodId })
-    const body: SubscribeRequest = {
-      beneficiaryUserId: beneficiaryUserId.value,
-      idempotencyKey: newIdempotencyKey(),
-    }
-    await subscriptionApi.subscribe(itemId.value, body)
-    step.value = 'done'
+    const beneficiary = beneficiaryUserId.value
+    await runStripeOperation(() => subscriptionApi.confirmPaymentMethod({ setupIntentId }))
+    pendingSubscription.value = { beneficiaryUserId: beneficiary, idempotencyKey: newIdempotencyKey() }
+    await prepareSubscriptionApproval()
   } catch (err) {
-    if (isEndingAtPeriodEndError(err)) {
-      // 最後の砦（BE の 409）。今は加入できないので、カード入力に戻さず導線のみ出す。
-      blockForEnding(await endingAtPeriodEndMessage())
-      return
-    }
     pageError.value = mapSubscribeError(err)
-    // カード入力からやり直せるよう card ステップへ戻す（SetupIntent は再作成）。
-    clientSecret.value = null
-    step.value = 'card'
-    await restartCardStep()
+    if (!pendingSubscription.value) restartCardStep()
   } finally {
     processing.value = false
   }
 }
 
-/** SetupIntent を作り直してカード入力をやり直す（失敗・キャンセル後の再試行）。 */
-async function restartCardStep() {
-  if (itemId.value === null) return
+async function prepareSubscriptionApproval() {
+  if (!pendingSubscription.value) return
+  subscriptionQuote.value = (await subscriptionApproval.prepare<MembershipApprovalPreview>()).data
+}
+
+async function confirmSubscriptionApproval() {
+  const quote = subscriptionQuote.value
+  if (!quote) return
+  approvedSubscriptionId.value = quote.transactionId
+  subscriptionQuote.value = null
+  await executeSubscription()
+}
+
+async function executeSubscription() {
+  const pending = pendingSubscription.value
+  const id = approvedSubscriptionId.value
+  const targetItemId = itemId.value
+  if (!pending || !id || targetItemId === null || processing.value) return
+  processing.value = true
+  pageError.value = null
   try {
-    const res = await subscriptionApi.createSetupIntent()
-    clientSecret.value = res.data.clientSecret
-  } catch {
-    // 再作成も失敗した場合は受益者選択へ戻す。
-    step.value = 'beneficiary'
+    await runStripeOperation(() => subscriptionApi.subscribe(targetItemId, { ...pending, transactionId: id }))
+    approvedSubscriptionId.value = null
+    pendingSubscription.value = null
+    step.value = 'done'
+  } catch (err) {
+    if (isEndingAtPeriodEndError(err)) {
+      blockForEnding(await endingAtPeriodEndMessage())
+      return
+    }
+    if (errorCode(err) === 'PAYMENT_APPROVAL_001') approvedSubscriptionId.value = null
+    pageError.value = mapSubscribeError(err)
+  } finally {
+    processing.value = false
   }
 }
 
+async function retrySubscription() {
+  if (approvedSubscriptionId.value) {
+    await executeSubscription()
+    return
+  }
+  if (processing.value) return
+  processing.value = true
+  pageError.value = null
+  try {
+    await prepareSubscriptionApproval()
+  } catch (err) {
+    pageError.value = mapSubscribeError(err)
+  } finally {
+    processing.value = false
+  }
+}
+
+/** 再試行では、もう一度カード登録の本人確認から始める。 */
+function restartCardStep() {
+  clientSecret.value = null
+  activeSetupIntentId.value = null
+  cardApprovalId.value = null
+  step.value = 'beneficiary'
+}
+
 // ── StripePaymentForm のイベント ──────────────────────────
-/** カード確定成功（非リダイレクト）→ confirm → subscribe。 */
-function onCardSuccess(paymentMethodId: string) {
-  void finalizeSubscription(paymentMethodId)
+function onCardSuccess() {
+  const setupIntentId = activeSetupIntentId.value
+  if (setupIntentId) void finalizeSubscription(setupIntentId)
 }
 
 /** カードフォームのエラー（読み込み失敗・決済拒否）はそのまま表示する。 */
@@ -416,8 +478,7 @@ async function handleRedirectReturn() {
     const result = await retrieveSetupIntent(secret)
     if (result.status === 'error') {
       pageError.value = result.message
-      step.value = 'card'
-      await restartCardStep()
+      restartCardStep()
       return
     }
     const si = result.setupIntent
@@ -426,23 +487,20 @@ async function handleRedirectReturn() {
       const paymentMethodId = typeof pm === 'string' ? pm : (pm?.id ?? null)
       if (!paymentMethodId) {
         pageError.value = t('payment.membership.subscribe.noPaymentMethod')
-        step.value = 'card'
-        await restartCardStep()
+        restartCardStep()
         return
       }
       // retrieving を解除してから confirm→subscribe へ（finalizeSubscription の processing ガードと衝突させない）。
       retrieving.value = false
-      await finalizeSubscription(paymentMethodId)
+      await finalizeSubscription(si.id)
     } else {
       // canceled / requires_payment_method 等は再試行できるようカード入力へ戻す。
       pageError.value = t('payment.membership.subscribe.authFailed')
-      step.value = 'card'
-      await restartCardStep()
+      restartCardStep()
     }
   } catch {
     pageError.value = t('payment.membership.subscribe.genericError')
-    step.value = 'card'
-    await restartCardStep()
+    restartCardStep()
   } finally {
     retrieving.value = false
   }
@@ -662,10 +720,16 @@ onMounted(initialize)
 
       <!-- ③ 確認・実行（confirm → subscribe 処理中） -->
       <section v-else-if="step === 'confirm'" class="flex flex-col items-center gap-4 py-8">
-        <LoadingBounce />
-        <p class="text-surface-500">
+        <LoadingBounce v-if="processing || retrieving" />
+        <p v-if="processing || retrieving" class="text-surface-500">
           {{ $t('payment.membership.subscribe.finalizing') }}
         </p>
+        <Button
+          v-else
+          :disabled="!!subscriptionQuote"
+          :label="$t('payment.membership.subscribe.retry')"
+          @click="retrySubscription"
+        />
       </section>
 
       <!-- ④ 完了 -->
@@ -685,6 +749,36 @@ onMounted(initialize)
         </NuxtLink>
       </section>
     </template>
+    <PurchaseReauthDialog
+      stripe-notice
+      v-if="cardApprovalId"
+      :open="true"
+      :item="$t('payment.membership.subscribe.stepCard')"
+      :passkey-available="cardApproval.passkeyAvailable.value"
+      :email-available="true"
+      :authenticate-passkey="() => cardApproval.passkey(cardApprovalId!)"
+      :send-email-code="() => cardApproval.sendEmail(cardApprovalId!)"
+      :authenticate-email="(code) => cardApproval.verifyEmail(cardApprovalId!, code)"
+      @cancel="cardApprovalId = null"
+      @authenticated="completeCardApproval"
+    />
+    <PurchaseReauthDialog
+      stripe-notice
+      v-if="subscriptionQuote"
+      :open="true"
+      :organization="subscriptionQuote.payeeName || undefined"
+      :item="subscriptionQuote.itemName"
+      :amount="new Intl.NumberFormat(locale, { style: 'currency', currency: 'JPY' }).format(subscriptionQuote.amount)"
+      :passkey-available="subscriptionApproval.passkeyAvailable.value"
+      :email-available="true"
+      :authenticate-passkey="() => subscriptionApproval.passkey(subscriptionQuote!.transactionId)"
+      :send-email-code="() => subscriptionApproval.sendEmail(subscriptionQuote!.transactionId)"
+      :authenticate-email="(code) => subscriptionApproval.verifyEmail(subscriptionQuote!.transactionId, code)"
+      @cancel="subscriptionQuote = null"
+      @authenticated="confirmSubscriptionApproval"
+    >
+      <MembershipApprovalTerms :quote="subscriptionQuote" />
+    </PurchaseReauthDialog>
     <CommerceDisclosureModal v-model:visible="commerceModalVisible" />
   </div>
 </template>

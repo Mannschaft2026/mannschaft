@@ -4,7 +4,6 @@ import ch.qos.logback.classic.Level;
 import ch.qos.logback.classic.Logger;
 import ch.qos.logback.classic.spi.ILoggingEvent;
 import ch.qos.logback.core.read.ListAppender;
-import com.mannschaft.app.billing.BillingContractChangeStatus;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -42,12 +41,10 @@ class BillingPaymentActionSecretExposureRedIT extends AbstractBillingPaymentActi
     private Level originalLevel;
 
     @BeforeEach
-    void setUp() {
+    void setUp() throws Exception {
         seedUpgradableContract("secret");
-        changeId = insertChange(insertPlanChangeOperation(),
-                BillingContractChangeStatus.REQUIRES_ACTION, userId,
-                Instant.now(clock).plusSeconds(3_600));
         stubPaymentAction(Instant.now(clock).plusSeconds(900));
+        changeId = insertApprovedChange(Instant.now(clock).plusSeconds(3_600));
 
         // ログ検証はロガーのレベルを自分で開ける（fork をまたぐと継承した設定は当てにならない）。
         Logger root = (Logger) LoggerFactory.getLogger(Logger.ROOT_LOGGER_NAME);

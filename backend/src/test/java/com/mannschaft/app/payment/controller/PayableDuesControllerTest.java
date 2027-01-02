@@ -1,10 +1,13 @@
 package com.mannschaft.app.payment.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.security.VerifiedAccessToken;
+import com.mannschaft.app.common.util.SessionHashUtil;
 import com.mannschaft.app.payment.dto.BulkCheckoutRequest;
 import com.mannschaft.app.payment.dto.BulkCheckoutResponse;
 import com.mannschaft.app.payment.dto.BulkCheckoutResultItem;
@@ -28,9 +31,8 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.util.List;
+import java.util.UUID;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.BDDMockito.given;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -53,9 +55,7 @@ class PayableDuesControllerTest {
     @Mock
     private PayableDuesService payableDuesService;
 
-    @Mock
-    private com.mannschaft.app.payment.service.PaymentItemAccessFacade paymentItemAccessFacade;
-
+    @Mock private com.mannschaft.app.payment.service.MemberPaymentBatchCheckoutService batchCheckout;
     private MockMvc mockMvc;
     private final ObjectMapper objectMapper = new ObjectMapper();
 
@@ -65,7 +65,7 @@ class PayableDuesControllerTest {
     void setUp() {
         objectMapper.findAndRegisterModules();
         MessageSource ms = new StaticMessageSource();
-        PayableDuesController controller = new PayableDuesController(payableDuesService, paymentItemAccessFacade);
+        PayableDuesController controller = new PayableDuesController(payableDuesService, batchCheckout);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))
@@ -103,13 +103,17 @@ class PayableDuesControllerTest {
         BulkCheckoutResponse response = new BulkCheckoutResponse(List.of(
                 BulkCheckoutResultItem.checkedOut(10L),
                 BulkCheckoutResultItem.skipped(11L, "ALREADY_PAID")));
-        given(paymentItemAccessFacade.bulkCheckout(anyLong(), any(BulkCheckoutRequest.class)))
-                .willReturn(response);
+        var req = new BulkCheckoutRequest(200L, List.of(10L, 11L), UUID.randomUUID());
+        var token = new VerifiedAccessToken(PAYER_USER_ID, "bulk-checkout-contract", Long.MAX_VALUE);
+        var actor = new PaymentApprovalActor(PAYER_USER_ID, SessionHashUtil.hash(token.jti()));
+        securityUtilsMock.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(PAYER_USER_ID);
+        securityUtilsMock.when(SecurityUtils::getCurrentSessionHash).thenReturn(actor.sessionHash());
+        given(batchCheckout.checkoutLegacy(req, actor)).willReturn(response);
 
-        String body = objectMapper.writeValueAsString(
-                new BulkCheckoutRequest(200L, List.of(10L, 11L)));
+        String body = objectMapper.writeValueAsString(req);
 
         mockMvc.perform(post("/api/v1/me/payable-dues/bulk-checkout")
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, token)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body))
                 .andExpect(status().isOk())

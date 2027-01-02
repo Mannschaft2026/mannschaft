@@ -42,6 +42,24 @@ public interface EntitlementRepository extends AbstractTenantAwareRepository<Ent
             @Param("featureKey") String featureKey,
             @Param("now") LocalDateTime now);
 
+    /** 同じ半開区間条件で、許可をキャッシュできる期限まで取得する。 */
+    @Query("SELECT COUNT(e) AS grantCount, COUNT(e.validUntil) AS boundedCount, MAX(e.validUntil) AS latestEnd "
+            + "FROM EntitlementEntity e "
+            + "WHERE e.scopeKind = :scopeKind AND e.scopeId = :scopeId AND e.featureKey = :featureKey "
+            + "AND e.revokedAt IS NULL AND e.validFrom <= :now "
+            + "AND (e.validUntil IS NULL OR :now < e.validUntil)")
+    ActiveGrantWindow activeGrantWindow(
+            @Param("scopeKind") EntitlementScopeKind scopeKind,
+            @Param("scopeId") Long scopeId,
+            @Param("featureKey") String featureKey,
+            @Param("now") LocalDateTime now);
+
+    interface ActiveGrantWindow {
+        long getGrantCount();
+        long getBoundedCount();
+        LocalDateTime getLatestEnd();
+    }
+
     /**
      * スコープ×機能の現時点で有効な権利行を全件取得する（権利サマリ EP・AC-23 の
      * {@code entitledFeatures} 合成に使用予定）。
@@ -62,6 +80,25 @@ public interface EntitlementRepository extends AbstractTenantAwareRepository<Ent
      */
     List<EntitlementEntity> findBySourceKindAndSourceRefIdAndRevokedAtIsNull(
             EntitlementSourceKind sourceKind, UUID sourceRefId);
+
+    /** 期末より前に有効だった機能。期末以降に到着した失効通知による取消も含める。 */
+    @Query("SELECT DISTINCT e.featureKey FROM EntitlementEntity e "
+            + "WHERE e.sourceKind = :sourceKind AND e.sourceRefId = :sourceRefId "
+            + "AND e.validFrom < :periodEnd "
+            + "AND (e.validUntil IS NULL OR e.validUntil >= :periodEnd) "
+            + "AND (e.revokedAt IS NULL OR e.revokedAt >= :periodEnd)")
+    List<String> findFeatureKeysEffectiveImmediatelyBefore(
+            @Param("sourceKind") EntitlementSourceKind sourceKind,
+            @Param("sourceRefId") UUID sourceRefId,
+            @Param("periodEnd") LocalDateTime periodEnd);
+
+    /** 再試行で同じ開始時刻の付与行を上書きしないよう、取消の有無に関係なく取得する。 */
+    @Query("SELECT e.featureKey FROM EntitlementEntity e "
+            + "WHERE e.sourceKind = :sourceKind AND e.sourceRefId = :sourceRefId AND e.validFrom = :validFrom")
+    List<String> findFeatureKeysIssuedAt(
+            @Param("sourceKind") EntitlementSourceKind sourceKind,
+            @Param("sourceRefId") UUID sourceRefId,
+            @Param("validFrom") LocalDateTime validFrom);
 
     /**
      * 複数の発行元に紐づく未取消の権利行を<b>1本のクエリで</b>取得する（PR6a AC-72 / AC-72b）。

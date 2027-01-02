@@ -4,6 +4,10 @@ import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.admin.batch.BatchEndpoint;
 import com.mannschaft.app.admin.service.FeatureFlagService;
+import com.mannschaft.app.auth.PaymentApprovalErrorCode;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
+import com.mannschaft.app.auth.service.PaymentApprovalService;
+import com.mannschaft.app.auth.service.PaymentApprovalStore;
 import com.mannschaft.app.auth.service.WithdrawalStateQueryService;
 import com.mannschaft.app.billing.BillingContractOperationRepository;
 import com.mannschaft.app.billing.BillingContractRepository;
@@ -89,6 +93,7 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     private final CampaignStripeInvoice invoices;
     private final CampaignStripeSchedule stripe;
     private final SecretTokenVault tokens;
+    private final PaymentApprovalService approvals;
     private final FeatureFlagService flags;
     private final TransactionTemplate tx;
     private final ObjectMapper json;
@@ -97,7 +102,15 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     private final java.util.concurrent.atomic.AtomicInteger expiryPage = new java.util.concurrent.atomic.AtomicInteger();
 
     record Snapshot(Terms terms, Amounts first, Amounts next, Amounts initialRegular, Amounts nextRegular,
-                    String customer, String taxName, int taxBps, boolean live, Instant renewal, Instant normalRenewal) { }
+                    String customer, String taxName, int taxBps, boolean live, Instant renewal, Instant normalRenewal,
+                    Confirmation confirmation) {
+        Snapshot withConfirmation(Confirmation value) {
+            return new Snapshot(terms, first, next, initialRegular, nextRegular, customer, taxName, taxBps,
+                    live, renewal, normalRenewal, value);
+        }
+    }
+
+    record Confirmation(UUID approvalId, String bindingHash, String paymentMethodHash) { }
 
     public record Result(UUID id, String state, BillingQuoteResponse.Money initialTotal,
                          BillingQuoteResponse.Money nextMonthlyTotal, Instant expiresAt, String checkoutUrl,
@@ -134,7 +147,7 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
                     ? preview(monthlyBase, terms, customerRef, operation + ":renewal-discount") : nextRegular;
             ensureMinimum(next.total());
             var snap = new Snapshot(terms, first.amounts(), next, firstRegular, nextRegular, customerRef,
-                    band.getTaxNameSnapshot(), bps, first.liveMode(), quote.periodEnd(), normal);
+                    band.getTaxNameSnapshot(), bps, first.liveMode(), quote.periodEnd(), normal, null);
             BillingQuoteSnapshot saved = tx.execute(status -> {
                 var savedQuote = quotes.save(quote);
                 Instant now = clock.instant();
@@ -263,8 +276,62 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
         }
     }
 
-    public Result status(long actor, UUID id, boolean consent) {
-        var p = owned(actor, id);
+    public boolean isCampaignQuote(UUID quoteId) {
+        return purchases.findByQuoteId(quoteId).isPresent();
+    }
+
+    public Result status(long actor, UUID id) {
+        return progress(owned(actor, id), null, null);
+    }
+
+    public Result confirm(PaymentApprovalActor actor, UUID id, UUID approvalId) {
+        requireEnabled();
+        if (approvalId == null) throw approvalRequired();
+        return progress(owned(actor.userId(), id), actor, approvalId);
+    }
+
+    public PaymentApprovalStore.ApprovalBinding confirmationBinding(PaymentApprovalActor actor, UUID id) {
+        requireEnabled();
+        var purchase = owned(actor.userId(), id);
+        if (!"RESERVED".equals(purchase.getStatus()) || purchase.getStripeSessionId() == null
+                || purchase.getStripeInvoiceId() == null || !clock.instant().isBefore(purchase.getPayBefore())) {
+            throw ineligible();
+        }
+        var snapshot = decode(purchase);
+        verifyFresh(quotes.findById(purchase.getQuoteId()).orElseThrow(this::ineligible));
+        try {
+            var setup = stripe.retrieveSetup(purchase.getStripeSessionId());
+            String method = confirmedMethod(snapshot, setup);
+            var invoice = invoices.retrieve(purchase.getStripeInvoiceId());
+            if (method == null || !"draft".equals(invoice.state()) || !matches(purchase, snapshot, invoice)) {
+                throw ineligible();
+            }
+            return binding(actor, purchase, snapshot, method);
+        } catch (StripeException ex) {
+            throw unavailable();
+        }
+    }
+
+    private PaymentApprovalStore.ApprovalBinding binding(PaymentApprovalActor actor, CampaignPurchaseEntity purchase,
+                                                           Snapshot snapshot, String method) {
+        String user = actor.userId().toString();
+        String operation = "billing-campaign-purchase-confirm";
+        String scope = purchase.getScopeKind() + ":" + purchase.getScopeId();
+        String key = purchase.getId().toString();
+        String currency = snapshot.first().currency();
+        String contents = tokens.hash(serialize(List.of(purchase.getQuoteId(), purchase.getCampaignId(),
+                purchase.getRevisionId(), purchase.getProductKind(), purchase.getProductKey(),
+                purchase.getStripeSessionId(), purchase.getStripeInvoiceId(), purchase.getPayBefore(),
+                snapshot.withConfirmation(null))));
+        if (snapshot.first().total() == 0) {
+            return new PaymentApprovalStore.ZeroAmountBinding(user, actor.sessionHash(), operation, scope, key,
+                    currency, contents, method);
+        }
+        return new PaymentApprovalStore.Binding(user, actor.sessionHash(), operation, scope, key,
+                snapshot.first().total(), currency, contents, method);
+    }
+
+    private Result progress(CampaignPurchaseEntity p, PaymentApprovalActor actor, UUID approvalId) {
         var snap = decode(p);
         if ("APPLIED".equals(p.getStatus()) || "REVIEW".equals(p.getStatus())) {
             return result(p, snap, p.getStatus(), null);
@@ -283,7 +350,7 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
             }
             String method = confirmedMethod(snap, setup);
             if (method == null) return result(p, snap, "PENDING", null);
-            return processInvoice(p, snap, method, consent);
+            return processInvoice(p, snap, method, actor, approvalId);
         } catch (StripeException ex) {
             throw unavailable();
         }
@@ -377,6 +444,10 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
         }
         String method = confirmedMethod(snap, stripe.retrieveSetup(p.getStripeSessionId()));
         if (method == null) throw unavailable();
+        if (!approvedMethod(snap, method)) {
+            review(p, snap);
+            return;
+        }
         settle(p, snap, invoice, method);
     }
 
@@ -427,26 +498,30 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
         });
     }
 
-    private Result processInvoice(CampaignPurchaseEntity p, Snapshot snap, String method, boolean consent)
-            throws StripeException {
+    private Result processInvoice(CampaignPurchaseEntity p, Snapshot snap, String method,
+                                  PaymentApprovalActor actor, UUID approvalId) throws StripeException {
         Facts invoice = invoices.retrieve(p.getStripeInvoiceId());
         if (!matches(p, snap, invoice)) return review(p, snap);
         if ("RESERVED".equals(p.getStatus())) {
-            if (!"draft".equals(invoice.state())) return review(p, snap);
+            if (!"draft".equals(invoice.state())) {
+                var current = purchases.findById(p.getId()).orElseThrow(this::ineligible);
+                if (!"RESERVED".equals(current.getStatus())) return progress(current, actor, approvalId);
+                return review(p, snap);
+            }
             if (!clock.instant().isBefore(p.getPayBefore())) return result(p, snap, "EXPIRED", null);
-            if (!consent) return result(p, snap, "CONSENT_REQUIRED", null);
+            if (actor == null) return result(p, snap, "CONSENT_REQUIRED", null);
             var quote = quotes.findById(p.getQuoteId()).orElseThrow(this::ineligible);
             verifyFresh(quote);
-            tx.executeWithoutResult(status -> {
-                if (!withdrawalState.lockAndIsActive(p.getActorId())) throw ineligible();
-                var locked = purchases.findByIdForUpdate(p.getId()).orElseThrow(this::ineligible);
-                if ("RESERVED".equals(locked.getStatus()) && clock.instant().isBefore(locked.getPayBefore())) {
-                    locked.transition("CONFIRMED", clock.instant());
-                } else if (!"CONFIRMED".equals(locked.getStatus())) throw ineligible();
-            });
         }
+        if (actor != null) {
+            snap = authorizeConfirmation(p, snap, method, actor, approvalId);
+            // Another request can complete the idempotent Stripe operation while this one waits for the lock.
+            invoice = invoices.retrieve(p.getStripeInvoiceId());
+            if (!matches(p, snap, invoice)) return review(p, snap);
+        }
+        if (!approvedMethod(snap, method)) return review(p, snap);
         if ("draft".equals(invoice.state())) {
-            if (!consent || !clock.instant().isBefore(p.getPayBefore())) return result(p, snap, "PENDING", null);
+            if (actor == null || !clock.instant().isBefore(p.getPayBefore())) return result(p, snap, "PENDING", null);
             invoice = invoices.finalizeInvoice(invoice.id(), method, p.getOperationKey());
             if (!matches(p, snap, invoice)) return review(p, snap);
         }
@@ -454,9 +529,40 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
             return settle(p, snap, invoice, method);
         }
         if ("open".equals(invoice.state()) && clock.instant().isBefore(p.getPayBefore())) {
-            return result(p, snap, "PAYMENT_REQUIRED", invoice.hostedUrl());
+            boolean canResume = actor != null || snap.confirmation() == null;
+            return result(p, snap, canResume ? "PAYMENT_REQUIRED" : "PENDING",
+                    canResume ? invoice.hostedUrl() : null);
         }
         return result(p, snap, "PENDING", null);
+    }
+
+    private Snapshot authorizeConfirmation(CampaignPurchaseEntity purchase, Snapshot snapshot, String method,
+                                           PaymentApprovalActor actor, UUID approvalId) {
+        var expected = binding(actor, purchase, snapshot, method);
+        return tx.execute(status -> {
+            if (!withdrawalState.lockAndIsActive(actor.userId())) throw ineligible();
+            scopesGuard.check(actor.userId(), EntitlementScopeKind.valueOf(purchase.getScopeKind()), purchase.getScopeId());
+            var locked = purchases.findByIdForUpdate(purchase.getId()).orElseThrow(this::ineligible);
+            var current = decode(locked);
+            var actual = binding(actor, locked, current, method);
+            if (!expected.equals(actual)) throw approvalRequired();
+            var confirmation = new Confirmation(approvalId, tokens.hash(serialize(actual)), tokens.hash(method));
+            if ("CONFIRMED".equals(locked.getStatus())) {
+                if (!confirmation.equals(current.confirmation())) throw approvalRequired();
+                return current;
+            }
+            if (!"RESERVED".equals(locked.getStatus()) || !clock.instant().isBefore(locked.getPayBefore())) {
+                throw ineligible();
+            }
+            approvals.consume(approvalId, actual);
+            var confirmed = current.withConfirmation(confirmation);
+            locked.confirm(serialize(confirmed), clock.instant());
+            return confirmed;
+        });
+    }
+
+    private boolean approvedMethod(Snapshot snapshot, String method) {
+        return snapshot.confirmation() == null || snapshot.confirmation().paymentMethodHash().equals(tokens.hash(method));
     }
 
     private Result settle(CampaignPurchaseEntity p, Snapshot snap, Facts invoice, String method)
@@ -614,8 +720,16 @@ public class CampaignCheckoutService implements DiscountCampaignPurchaseReadines
     }
 
     private String encode(Snapshot snapshot) {
-        try { return json.writeValueAsString(snapshot); }
-        catch (JsonProcessingException ex) { throw new IllegalStateException("割引見積を保存できません", ex); }
+        return serialize(snapshot);
+    }
+
+    private String serialize(Object value) {
+        try { return json.writeValueAsString(value); }
+        catch (JsonProcessingException ex) { throw new IllegalStateException("割引購入の確認情報を保存できません", ex); }
+    }
+
+    private BusinessException approvalRequired() {
+        return new BusinessException(PaymentApprovalErrorCode.REQUIRED);
     }
 
     private void requireEnabled() {

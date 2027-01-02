@@ -2,12 +2,13 @@ package com.mannschaft.app.payment;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.common.EncryptionService;
+import com.mannschaft.app.common.security.VerifiedAccessToken;
+import com.mannschaft.app.mail.outbox.EmailOutboxRepository;
 import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.dto.BulkCheckoutRequest;
-import com.mannschaft.app.payment.dto.MembershipCheckoutRequest;
-import com.mannschaft.app.payment.dto.SubscribeRequest;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
 import com.mannschaft.app.payment.repository.MembershipSubscriptionRepository;
 import com.mannschaft.app.payment.stripe.StripePaymentProvider;
@@ -15,6 +16,7 @@ import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -22,20 +24,33 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.data.redis.connection.lettuce.LettuceConnectionFactory;
+import org.springframework.data.redis.core.RedisCallback;
+import org.springframework.data.redis.core.StringRedisTemplate;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
+import org.testcontainers.containers.GenericContainer;
 
+import java.util.Comparator;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -66,12 +81,16 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     /** 認可（権原＋所属）を通過した証跡（受領口座未登録 409）。 */
     private static final String ONBOARDING_NOT_READY = "PAYMENT_C030";
     private static final long ABSENT_ITEM_ID = 999_999_999L;
+    private static final String JTI = "payment-item-purchase-scope";
+    private static final String BATCH_APPROVALS = "/api/v1/me/payable-dues/batch/approvals";
 
     @Autowired private MockMvc mockMvc;
     @Autowired private ObjectMapper objectMapper;
     @Autowired private MemberPaymentRepository memberPaymentRepository;
     @Autowired private MembershipSubscriptionRepository membershipSubscriptionRepository;
     @Autowired private StripePaymentProvider stripePaymentProvider;
+    @Autowired private EmailOutboxRepository mail;
+    @Autowired private EncryptionService encryption;
     @Autowired private com.mannschaft.app.payment.connect.ConnectAccountRepository connectAccountRepository;
     @Autowired private com.mannschaft.app.payment.repository.StripeCustomerRepository stripeCustomerRepository;
     @PersistenceContext private EntityManager em;
@@ -99,9 +118,13 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long orgItemId;
     private Long otherTenantOneTimeItemId;
     private Long otherTenantRecurringItemId;
+    private String fixtureTag;
 
     @BeforeEach
     void setUp() {
+        fixtureTag = UUID.randomUUID().toString().substring(0, 8);
+        when(redisTemplate.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(), anyList()))
+                .thenReturn(1L);
         teamAId = insertTeam("PIPS チームA");
         teamBId = insertTeam("PIPS チームB");
         orgId = insertOrganization("PIPS 組織");
@@ -313,6 +336,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
         private String bulk(Long payer, Long beneficiary, List<Long> itemIds) throws Exception {
             setAuthentication(payer);
             return mockMvc.perform(post("/api/v1/me/payable-dues/bulk-checkout")
+                            .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(payer))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(new BulkCheckoutRequest(beneficiary, itemIds))))
                     .andExpect(status().isOk())
@@ -401,14 +425,19 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     @Nested
     @DisplayName("成功経路（201）")
     class SuccessPaths {
+        private GenericContainer<?> valkey;
+        private LettuceConnectionFactory connection;
+        private boolean committedFixture;
 
         @org.junit.jupiter.api.BeforeEach
         void seedPayee() {
             connectAccountRepository.save(com.mannschaft.app.payment.connect.ConnectAccountEntity.builder()
-                    .scopeKind(ScopeKind.TEAM).scopeId(teamAId).stripeAccountId("acct_pips")
+                    .scopeKind(ScopeKind.TEAM).scopeId(teamAId).stripeAccountId("acct_pips_" + fixtureTag)
                     .onboardingStatus(com.mannschaft.app.payment.connect.OnboardingStatus.READY)
                     .payoutsEnabled(true).chargesEnabled(true).country("JP").defaultCurrency("JPY").build());
             for (Long uid : List.of(memberA, guardianOfMember)) {
+                em.createNativeQuery("UPDATE users SET email_verified_at = NOW(6) WHERE id = :id")
+                        .setParameter("id", uid).executeUpdate();
                 stripeCustomerRepository.save(com.mannschaft.app.payment.entity.StripeCustomerEntity.builder()
                         .userId(uid).stripeCustomerId("cus_pips_" + uid).defaultPaymentMethod("pm_pips").build());
             }
@@ -422,120 +451,188 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
                     anyLong(), anyString(), org.mockito.ArgumentMatchers.any(), anyString(), anyString()))
                     .thenAnswer(inv -> new StripePaymentProvider.PaymentIntentInfo(
                             "pi_" + UUID.randomUUID().toString().replace("-", "").substring(0, 20), "cs_pips", "processing"));
-            when(stripePaymentProvider.createProduct(anyString(), org.mockito.ArgumentMatchers.any())).thenReturn("prod_pips");
-            when(stripePaymentProvider.createRecurringPrice(anyString(), org.mockito.ArgumentMatchers.any(),
-                    anyString(), org.mockito.ArgumentMatchers.any())).thenReturn("price_pips");
+            when(stripePaymentProvider.createProduct(anyString(), anyLong(), anyString())).thenReturn("prod_pips");
+            when(stripePaymentProvider.createRecurringPrice(anyString(), any(), anyString(), any(), anyString()))
+                    .thenAnswer(call -> call.<String>getArgument(4).contains("surcharge") ? "price_pips_fee" : "price_pips");
             when(stripePaymentProvider.createSubscription(anyString(), org.mockito.ArgumentMatchers.any(), anyString(),
                     anyString(), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyLong(), anyString()))
-                    .thenReturn(new StripePaymentProvider.SubscriptionInfo("sub_pips", "incomplete", null));
+                    .thenReturn(new StripePaymentProvider.SubscriptionInfo("sub_pips_" + fixtureTag, "incomplete", null));
             em.flush();
-            em.clear();
+            TestTransaction.flagForCommit();
+            TestTransaction.end();
+            committedFixture = true;
+
+            valkey = new GenericContainer<>("valkey/valkey:8-alpine").withExposedPorts(6379);
+            valkey.start();
+            connection = new LettuceConnectionFactory(valkey.getHost(), valkey.getMappedPort(6379));
+            connection.afterPropertiesSet();
+            useValkey(new StringRedisTemplate(connection));
         }
 
-        /**
-         * 単発 checkout の member_payments 起票は REQUIRES_NEW で<b>テストのロールバック外に確定</b>する。
-         * 後続テストへ残さないよう、単発会費項目（checkout 専用）の起票だけを別トランザクションで削除する
-         * （継続課金の起票はテストのトランザクション内で行われロールバックされる。subscribe 系のテストで呼ぶとロック待ちになるため、
-         * checkout・まとめ払いのテストの末尾でだけ呼ぶ）。
-         */
-        void cleanCommittedPayments() {
-            runInNewTransaction("DELETE FROM member_payments WHERE payment_item_id = :itemId", oneTimeItemId);
-            cleanCommittedEscrow();
+        @SuppressWarnings({"unchecked", "rawtypes"})
+        private void useValkey(StringRedisTemplate realRedis) {
+            when(redisTemplate.opsForValue()).thenReturn(realRedis.opsForValue());
+            doAnswer(call -> {
+                Object[] args = call.getRawArguments();
+                Object[] params = args.length == 2 ? new Object[0] : (Object[]) args[2];
+                return realRedis.execute((RedisScript) args[0], (List<String>) args[1], params);
+            }).when(redisTemplate).execute(any(RedisScript.class), anyList(), any(Object[].class));
+            when(redisTemplate.execute(org.mockito.ArgumentMatchers.<RedisScript<Long>>any(), anyList()))
+                    .thenAnswer(call -> realRedis.execute(call.<RedisScript<Long>>getArgument(0), call.getArgument(1)));
+            doAnswer(call -> realRedis.execute(call.<RedisCallback<String>>getArgument(0)))
+                    .when(redisTemplate).execute(org.mockito.ArgumentMatchers.<RedisCallback<String>>any());
         }
 
-        /** 実 ConnectChargeService の escrow 起票も独立 TX で確定するため、本クラスの冪等キーで始まる行を削除する。 */
-        void cleanCommittedEscrow() {
-            new org.springframework.transaction.support.TransactionTemplate(transactionManager,
-                    new org.springframework.transaction.support.DefaultTransactionDefinition(
-                            org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW))
-                    .executeWithoutResult(tx -> em.createNativeQuery(
-                                    "DELETE FROM escrow_transactions WHERE stripe_idempotency_key LIKE 'pips-ok-%'")
-                            .executeUpdate());
+        @AfterEach
+        void cleanCommittedFixtures() {
+            try {
+                if (committedFixture) new TransactionTemplate(transactionManager).executeWithoutResult(tx -> {
+                    em.createNativeQuery("DELETE FROM member_payment_batch_approval_lines WHERE approval_id IN "
+                                    + "(SELECT approval_id FROM member_payment_batch_approval_attempts WHERE payer_user_id = :id)")
+                            .setParameter("id", memberA).executeUpdate();
+                    deleteFixture("member_payment_batch_approval_attempts", "payer_user_id", memberA);
+                    for (Long itemId : List.of(oneTimeItemId, recurringItemId, orgItemId,
+                            otherTenantOneTimeItemId, otherTenantRecurringItemId)) {
+                        deleteFixture("membership_approval_attempts", "item_id", itemId);
+                        deleteFixture("member_payment_approval_attempts", "payment_item_id", itemId);
+                        deleteFixture("member_payments", "payment_item_id", itemId);
+                        deleteFixture("membership_subscriptions", "payment_item_id", itemId);
+                        em.createNativeQuery("DELETE FROM escrow_transactions WHERE source_kind = 'MEMBERSHIP' AND source_id = :id")
+                                .setParameter("id", itemId).executeUpdate();
+                        deleteFixture("payment_items", "id", itemId);
+                    }
+                    for (Long user : List.of(memberA, memberB, outsider, supporterA, withdrawnA, guardianOfMember,
+                            guardianOfOutsider, childMemberOfA, childOutsider, orgMember, descendantMember)) {
+                        deleteFixture("email_outbox", "user_id", user);
+                        deleteFixture("stripe_customers", "user_id", user);
+                        deleteFixture("parental_consent_links", "child_user_id", user);
+                        deleteFixture("parental_consent_links", "parent_user_id", user);
+                        deleteFixture("memberships", "user_id", user);
+                        deleteFixture("users", "id", user);
+                    }
+                    em.createNativeQuery("DELETE FROM connect_accounts WHERE scope_kind = 'TEAM' AND scope_id = :id")
+                            .setParameter("id", teamAId).executeUpdate();
+                    deleteFixture("team_org_memberships", "team_id", descendantTeamId);
+                    for (Long team : List.of(teamAId, teamBId, descendantTeamId)) deleteFixture("teams", "id", team);
+                    deleteFixture("organizations", "id", orgId);
+                });
+            } finally {
+                if (connection != null) connection.destroy();
+                if (valkey != null) valkey.close();
+            }
         }
 
-        private void runInNewTransaction(String sql, Long itemId) {
-            new org.springframework.transaction.support.TransactionTemplate(transactionManager,
-                    new org.springframework.transaction.support.DefaultTransactionDefinition(
-                            org.springframework.transaction.TransactionDefinition.PROPAGATION_REQUIRES_NEW))
-                    .executeWithoutResult(tx -> em.createNativeQuery(sql)
-                            .setParameter("itemId", itemId).executeUpdate());
+        private void deleteFixture(String table, String key, Long id) {
+            em.createNativeQuery("DELETE FROM " + table + " WHERE " + key + " = :id")
+                    .setParameter("id", id).executeUpdate();
+        }
+
+        private UUID approve(String path, Long actor, Map<String, ?> selection) throws Exception {
+            setAuthentication(actor);
+            var requestBody = objectMapper.writeValueAsString(selection);
+            var prepared = mockMvc.perform(post(path + "/prepare")
+                            .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(actor))
+                            .contentType(MediaType.APPLICATION_JSON).content(requestBody))
+                    .andExpect(status().isOk()).andReturn().getResponse();
+            var approvalId = UUID.fromString(objectMapper.readTree(prepared.getContentAsString()).at("/data/transactionId").asText());
+            var challenge = new HashMap<String, Object>(selection);
+            challenge.put("transactionId", approvalId);
+            mockMvc.perform(post(path + "/email/send")
+                            .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(actor))
+                            .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(challenge)))
+                    .andExpect(status().isOk());
+            var message = mail.findAll().stream().filter(row -> actor.equals(row.getUserId()))
+                    .filter(row -> "MFA_EMAIL_OTP".equals(row.getTemplateKind()))
+                    .max(Comparator.comparing(row -> row.getCreatedAt())).orElseThrow();
+            challenge.put("code", objectMapper.readTree(encryption.decryptBytes(message.getPayloadJson())).path("code").asText());
+            mockMvc.perform(post(path + "/email/verify")
+                            .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(actor))
+                            .contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(challenge)))
+                    .andExpect(status().isOk());
+            return approvalId;
         }
 
         @Test
         @DisplayName("[AC1] 所属 MEMBER 本人の checkout は 201 で支払いを PENDING 起票する")
         void 所属本人のcheckoutは201() throws Exception {
-            setAuthentication(memberA);
-            mockMvc.perform(post("/api/v1/payment-items/{itemId}/checkout", oneTimeItemId)
+            String path = "/api/v1/payment-items/" + oneTimeItemId + "/checkout";
+            UUID approval = approve(path + "/approvals", memberA, Map.of("beneficiaryUserId", memberA));
+            mockMvc.perform(post(path).requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(memberA))
                             .header("Idempotency-Key", "pips-ok-" + UUID.randomUUID())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(new MembershipCheckoutRequest(memberA, null))))
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "beneficiaryUserId", memberA, "approvalId", approval))))
                     .andExpect(status().isCreated());
-            em.flush();
             org.mockito.Mockito.verify(stripePaymentProvider).createDestinationPaymentIntent(anyLong(), anyString(),
                     anyString(), anyLong(), anyString(), org.mockito.ArgumentMatchers.any(), anyString());
-            cleanCommittedPayments();
         }
 
         @Test
         @DisplayName("[AC2] 非所属の保護者が所属の子の分を checkout すると 201（GUARDIAN）")
         void 非所属保護者のcheckoutは201() throws Exception {
-            setAuthentication(guardianOfMember);
-            mockMvc.perform(post("/api/v1/payment-items/{itemId}/checkout", oneTimeItemId)
+            String path = "/api/v1/payment-items/" + oneTimeItemId + "/checkout";
+            UUID approval = approve(path + "/approvals", guardianOfMember, Map.of("beneficiaryUserId", childMemberOfA));
+            mockMvc.perform(post(path).requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(guardianOfMember))
                             .header("Idempotency-Key", "pips-ok-" + UUID.randomUUID())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(new MembershipCheckoutRequest(childMemberOfA, null))))
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "beneficiaryUserId", childMemberOfA, "approvalId", approval))))
                     .andExpect(status().isCreated());
-            em.flush();
             org.mockito.Mockito.verify(stripePaymentProvider).createDestinationPaymentIntent(anyLong(), anyString(),
                     anyString(), anyLong(), anyString(), org.mockito.ArgumentMatchers.any(), anyString());
-            cleanCommittedPayments();
         }
 
         @Test
         @DisplayName("[AC1] 所属 MEMBER 本人の subscribe は 201 で継続課金を起票する")
         void 所属本人のsubscribeは201() throws Exception {
             long before = membershipSubscriptionRepository.count();
-            setAuthentication(memberA);
-            mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe", recurringItemId)
-                            .header("Idempotency-Key", "pips-ok-" + UUID.randomUUID())
+            String path = "/api/v1/payment-items/" + recurringItemId + "/subscribe";
+            UUID approval = approve(path + "/approvals", memberA, Map.of("beneficiaryUserId", memberA));
+            mockMvc.perform(post(path).requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(memberA))
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(new SubscribeRequest(memberA, null, null))))
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "beneficiaryUserId", memberA, "transactionId", approval))))
                     .andExpect(status().isCreated());
-            em.flush();
             assertThat(membershipSubscriptionRepository.count()).isEqualTo(before + 1);
-            cleanCommittedEscrow();
         }
 
         @Test
         @DisplayName("[AC2] 非所属の保護者が所属の子の分を subscribe すると 201（GUARDIAN）")
         void 非所属保護者のsubscribeは201() throws Exception {
             long before = membershipSubscriptionRepository.count();
-            setAuthentication(guardianOfMember);
-            mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe", recurringItemId)
-                            .header("Idempotency-Key", "pips-ok-" + UUID.randomUUID())
+            String path = "/api/v1/payment-items/" + recurringItemId + "/subscribe";
+            UUID approval = approve(path + "/approvals", guardianOfMember, Map.of("beneficiaryUserId", childMemberOfA));
+            mockMvc.perform(post(path).requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(guardianOfMember))
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(objectMapper.writeValueAsString(new SubscribeRequest(childMemberOfA, null, null))))
+                            .content(objectMapper.writeValueAsString(Map.of(
+                                    "beneficiaryUserId", childMemberOfA, "transactionId", approval))))
                     .andExpect(status().isCreated());
-            em.flush();
             assertThat(membershipSubscriptionRepository.count()).isEqualTo(before + 1);
-            cleanCommittedEscrow();
         }
 
         @Test
         @DisplayName("[AC10] まとめ払い: 所属項目は起票され CHECKED_OUT、非所属の組織項目は ITEM_NOT_FOUND")
         void まとめ払いの所属項目は起票される() throws Exception {
+            UUID approval = approve(BATCH_APPROVALS, memberA, Map.of("items", List.of(
+                    Map.of("beneficiaryUserId", memberA, "paymentItemId", oneTimeItemId))));
             setAuthentication(memberA);
             mockMvc.perform(post("/api/v1/me/payable-dues/bulk-checkout")
+                            .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(memberA))
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(
-                                    new BulkCheckoutRequest(memberA, List.of(oneTimeItemId, orgItemId)))))
-                    .andExpect(status().isOk())
+                                    new BulkCheckoutRequest(memberA, List.of(oneTimeItemId, orgItemId), approval))))
+                    .andExpect(result -> assertThat(result.getResponse().getStatus())
+                            .as(result.getResponse().getContentAsString()).isEqualTo(200))
+                    .andExpect(jsonPath("$.data.results.length()").value(2))
+                    .andExpect(jsonPath("$.data.results[0].paymentItemId").value(oneTimeItemId))
                     .andExpect(jsonPath("$.data.results[0].status").value("CHECKED_OUT"))
+                    .andExpect(jsonPath("$.data.results[1].paymentItemId").value(orgItemId))
+                    .andExpect(jsonPath("$.data.results[1].status").value("SKIPPED"))
                     .andExpect(jsonPath("$.data.results[1].skipReason").value("ITEM_NOT_FOUND"));
-            em.flush();
+            assertThat(memberPaymentRepository.findByPaymentItemId(oneTimeItemId)).hasSize(1);
+            assertThat(memberPaymentRepository.findByPaymentItemId(orgItemId)).isEmpty();
             org.mockito.Mockito.verify(stripePaymentProvider).createDestinationPaymentIntent(anyLong(), anyString(),
                     anyString(), anyLong(), anyString(), org.mockito.ArgumentMatchers.any(), anyString());
-            cleanCommittedPayments();
         }
     }
 
@@ -581,20 +678,19 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Result checkout(Long payer, Long itemId, Long beneficiary) throws Exception {
-        setAuthentication(payer);
-        return new Result(mockMvc.perform(post("/api/v1/payment-items/{itemId}/checkout", itemId)
-                        .header("Idempotency-Key", "pips-checkout-" + UUID.randomUUID())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new MembershipCheckoutRequest(beneficiary, null))))
-                .andReturn().getResponse());
+        return preparePurchase(payer, itemId, beneficiary, "checkout");
     }
 
     private Result subscribe(Long payer, Long itemId, Long beneficiary) throws Exception {
+        return preparePurchase(payer, itemId, beneficiary, "subscribe");
+    }
+
+    private Result preparePurchase(Long payer, Long itemId, Long beneficiary, String operation) throws Exception {
         setAuthentication(payer);
-        return new Result(mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe", itemId)
-                        .header("Idempotency-Key", "pips-subscribe-" + UUID.randomUUID())
+        return new Result(mockMvc.perform(post("/api/v1/payment-items/{itemId}/{operation}/approvals/prepare", itemId, operation)
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, verifiedAccess(payer))
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new SubscribeRequest(beneficiary, null, null))))
+                        .content(objectMapper.writeValueAsString(Map.of("beneficiaryUserId", beneficiary))))
                 .andReturn().getResponse());
     }
 
@@ -610,8 +706,13 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private void setAuthentication(Long userId) {
-        SecurityContextHolder.getContext().setAuthentication(
-                new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of()));
+        var auth = new UsernamePasswordAuthenticationToken(userId.toString(), null, List.of());
+        auth.setDetails(Map.of("jti", JTI));
+        SecurityContextHolder.getContext().setAuthentication(auth);
+    }
+
+    private VerifiedAccessToken verifiedAccess(Long userId) {
+        return new VerifiedAccessToken(userId, JTI, Long.MAX_VALUE);
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -629,6 +730,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertUser(String email) {
+        email = email.replace("@", "-" + fixtureTag + "@");
         var emailColumns = MembershipTestHelper.userEmailColumns(em, email);
         em.createNativeQuery(
                         "INSERT INTO users ("
@@ -651,6 +753,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name) {
+        name += " " + fixtureTag;
         em.createNativeQuery(
                         "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
                                 + "created_at, updated_at) "
@@ -664,6 +767,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertOrganization(String name) {
+        name += " " + fixtureTag;
         em.createNativeQuery(
                         "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
                                 + "supporter_enabled, version, slug, created_at, updated_at) "
@@ -684,6 +788,7 @@ class PaymentItemPurchaseScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertPaymentItem(String name, Long teamIdParam, Long orgIdParam, String type, boolean isRecurring) {
+        name += " " + fixtureTag;
         em.createNativeQuery(
                         "INSERT INTO payment_items ("
                                 + "team_id, organization_id, name, type, amount, currency, "

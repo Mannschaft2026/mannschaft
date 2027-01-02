@@ -24,6 +24,7 @@ public class MemberPaymentWebhookService {
     private final PaymentItemService paymentItemService;
     @Qualifier("wallClock")
     private final Clock wallClock;
+    private final com.mannschaft.app.tournament.fee.TournamentTeamFeeWebhookVerifier teamCheckoutVerifier;
 
     /**
      * checkout.session.completed を処理する。
@@ -37,10 +38,20 @@ public class MemberPaymentWebhookService {
         }
 
         Long memberPaymentId = Long.parseLong(event.memberPaymentId());
-        MemberPaymentEntity payment = memberPaymentRepository.findById(memberPaymentId).orElse(null);
+        MemberPaymentEntity payment = memberPaymentRepository.findByIdForUpdate(memberPaymentId).orElse(null);
         if (payment == null) {
+            if (event.paymentDetails() != null) {
+                throw new StripeWebhookRetryableException("チーム大会費の決済行がありません");
+            }
             log.warn("支払い記録が見つかりません: memberPaymentId={}", memberPaymentId);
             return;
+        }
+
+        if (event.paymentDetails() != null) {
+            requireMatchingTeamCheckout(event, payment);
+            // Checkout の非同期決済は completed 時点で未入金の場合がある。
+            if (!"paid".equalsIgnoreCase(event.paymentDetails().status())) return;
+            if (payment.getStatus() != PaymentStatus.PENDING && payment.getStatus() != PaymentStatus.PAID) return;
         }
 
         // 冪等処理: PAID 済みはスキップ
@@ -83,11 +94,16 @@ public class MemberPaymentWebhookService {
         }
 
         Long memberPaymentId = Long.parseLong(event.memberPaymentId());
-        MemberPaymentEntity payment = memberPaymentRepository.findById(memberPaymentId).orElse(null);
+        MemberPaymentEntity payment = memberPaymentRepository.findByIdForUpdate(memberPaymentId).orElse(null);
         if (payment == null) {
+            if (event.paymentDetails() != null) {
+                throw new StripeWebhookRetryableException("チーム大会費の決済行がありません");
+            }
             log.warn("支払い記録が見つかりません: memberPaymentId={}", memberPaymentId);
             return;
         }
+
+        if (event.paymentDetails() != null) requireMatchingTeamCheckout(event, payment);
 
         // 冪等処理: PAID / CANCELLED 済みはスキップ
         if (payment.getStatus() != PaymentStatus.PENDING) {
@@ -100,6 +116,28 @@ public class MemberPaymentWebhookService {
         memberPaymentRepository.save(payment);
 
         log.info("Checkout 期限切れ: memberPaymentId={}", memberPaymentId);
+    }
+
+    /** 新チームCheckoutの非同期決済が失敗した場合のみ、未入金のPENDINGを取消す。 */
+    void handleTeamAsyncFailed(StripePaymentProvider.WebhookEventInfo event) {
+        if (event.memberPaymentId() == null || event.paymentDetails() == null) return;
+        Long id = Long.parseLong(event.memberPaymentId());
+        MemberPaymentEntity payment = memberPaymentRepository.findByIdForUpdate(id).orElse(null);
+        if (payment == null) throw new StripeWebhookRetryableException("チーム大会費の決済行がありません");
+        requireMatchingTeamCheckout(event, payment);
+        if (payment.getStatus() == PaymentStatus.PENDING && "unpaid".equalsIgnoreCase(event.paymentDetails().status())) {
+            payment.markAsCancelled();
+            memberPaymentRepository.save(payment);
+        }
+    }
+
+    /** 従来のCheckoutには適用せず、新チーム試行の署名済み実額・顧客・参照を照合する。 */
+    private void requireMatchingTeamCheckout(StripePaymentProvider.WebhookEventInfo event, MemberPaymentEntity payment) {
+        var details = event.paymentDetails();
+        if (!teamCheckoutVerifier.matches(payment.getId(), payment.getAmountPaid(), event.sessionId(),
+                details.customerId(), details.currency(), details.amount(), details.checkoutReference())) {
+            throw new StripeWebhookRetryableException("チーム大会費のCheckout内容が一致しません");
+        }
     }
 
     /** 他の決済機能が所有しない返金を会員費へ反映する。 */
@@ -123,9 +161,14 @@ public class MemberPaymentWebhookService {
             return;
         }
 
+        // 判定に必要な額が不明なイベントを全額返金として扱わず、Stripe に再送を要求する。
+        if (event.refundAmount() == null || event.paymentIntentAmount() == null
+                || event.refundAmount().signum() < 0 || event.paymentIntentAmount().signum() <= 0
+                || event.refundAmount().compareTo(event.paymentIntentAmount()) > 0) {
+            throw new StripeWebhookRetryableException("会費返金イベントの確定額を検証できません");
+        }
         // 全額返金か部分返金かを判定
-        if (event.refundAmount() != null && event.paymentIntentAmount() != null
-                && event.refundAmount().compareTo(event.paymentIntentAmount()) < 0) {
+        if (event.refundAmount().compareTo(event.paymentIntentAmount()) < 0) {
             // 部分返金: status は PAID のまま維持
             log.info("部分返金検知: paymentIntentId={}, refundAmount={}, totalAmount={}",
                     event.paymentIntentId(), event.refundAmount(), event.paymentIntentAmount());

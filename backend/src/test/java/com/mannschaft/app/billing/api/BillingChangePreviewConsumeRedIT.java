@@ -67,8 +67,9 @@ class BillingChangePreviewConsumeRedIT extends AbstractBillingPlanChangeApiIT {
         // 二度目は消費済みで弾かれる。
         change(userId, contractId, previewId, contractVersion(), newKey())
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("ENTITLEMENT_020"));
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
         assertThat(changesOf()).as("二度目で変更行が増えてはならない").hasSize(1);
+        assertThat(planChangeCalls("applyPlanChange")).isEqualTo(1);
     }
 
     // ═════════ AC-8: 並行消費（実DB・単一スレッドでは測れない） ═════════
@@ -103,10 +104,11 @@ class BillingChangePreviewConsumeRedIT extends AbstractBillingPlanChangeApiIT {
 
         change(userId, contractId, previewId, contractVersion(), newKey())
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("ENTITLEMENT_020"));
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
         assertThat(changesOf()).isEmpty();
         assertThat(reloadPreview(previewId).getConsumedAt())
                 .as("失効した preview を消費済みにしてはならない").isNull();
+        assertThat(planChangeCalls("applyPlanChange")).isZero();
     }
 
     @Test
@@ -121,15 +123,16 @@ class BillingChangePreviewConsumeRedIT extends AbstractBillingPlanChangeApiIT {
     }
 
     @Test
-    @DisplayName("AC-9: 期限切れの preview は 409 ENTITLEMENT_020 で reason='PREVIEW_EXPIRED'")
-    void AC09_期限切れは409_PREVIEW_EXPIRED() throws Exception {
+    @DisplayName("AC-9: 期限切れの preview は 409 PAYMENT_APPROVAL_001 で Stripe に送られない")
+    void AC09_期限切れの承認は409() throws Exception {
         UUID previewId = createPreviewId();
         mutatePreview(previewId, p -> p.setExpiresAt(Instant.now().minusSeconds(60)));
 
         change(userId, contractId, previewId, contractVersion(), newKey())
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("ENTITLEMENT_020"))
-                .andExpect(jsonPath("$.error.details.reason").value("PREVIEW_EXPIRED"));
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
+        assertThat(changesOf()).isEmpty();
+        assertThat(reloadPreview(previewId).getConsumedAt()).isNull();
         assertThat(planChangeCalls("applyPlanChange"))
                 .as("失効 preview で Stripe を呼ばない").isZero();
     }
@@ -184,16 +187,17 @@ class BillingChangePreviewConsumeRedIT extends AbstractBillingPlanChangeApiIT {
     // ═════════ AC-21: preview 作成後に target band が RETIRED ═════════
 
     @Test
-    @DisplayName("AC-21: preview 作成後に target band が RETIRED になったら 409 CHANGE_CONFLICT（PREVIEW_EXPIRED ではない）")
-    void AC21_band_RETIRED後のpreviewはCHANGE_CONFLICT() throws Exception {
+    @DisplayName("AC-21: preview 作成後に target band が RETIRED になったら承認を更新するまで 409")
+    void AC21_band_RETIRED後の古い承認は409() throws Exception {
         UUID previewId = createPreviewId();
         mutateBand(toBandId, band -> band.setStatus(BillingPriceVersionStatus.RETIRED));
 
         change(userId, contractId, previewId, contractVersion(), newKey())
                 .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("ENTITLEMENT_021"))
-                .andExpect(jsonPath("$.error.details.reason").value("CHANGE_CONFLICT"));
+                .andExpect(jsonPath("$.error.code").value("PAYMENT_APPROVAL_001"));
         assertThat(changesOf()).isEmpty();
+        assertThat(reloadPreview(previewId).getConsumedAt()).isNull();
+        assertThat(planChangeCalls("applyPlanChange")).isZero();
     }
 
     // ═════════ ヘルパ ═════════

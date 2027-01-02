@@ -1,5 +1,11 @@
 package com.mannschaft.app.payment;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.billing.api.BillingApprovedCheckoutWebhookDispatcher;
+import com.mannschaft.app.billing.api.BillingApprovedCheckoutWebhookRouter;
+import com.mannschaft.app.billing.api.BillingCheckoutFirstRenewalInvoiceDispatcher;
+import com.mannschaft.app.billing.api.BillingCheckoutInitialInvoiceDispatcher;
+import com.mannschaft.app.billing.api.BillingCheckoutSubscriptionWebhookDispatcher;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.payment.entity.MemberPaymentEntity;
 import com.mannschaft.app.payment.repository.MemberPaymentRepository;
@@ -24,7 +30,9 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.BDDMockito.given;
 import static org.mockito.BDDMockito.willThrow;
+import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.verify;
 
 /**
@@ -36,6 +44,7 @@ class StripeWebhookServiceTest {
 
     @Mock private MemberPaymentRepository memberPaymentRepository;
     @Mock private PaymentItemService paymentItemService;
+    @Mock private com.mannschaft.app.tournament.fee.TournamentTeamFeeWebhookVerifier teamCheckoutVerifier;
     @Mock private StripePaymentProvider stripePaymentProvider;
     @Mock private com.mannschaft.app.notification.credit.service.NotificationCreditCheckoutService notificationCreditCheckoutService;
     @Mock private com.mannschaft.app.payment.escrow.EscrowWebhookService escrowWebhookService;
@@ -48,14 +57,73 @@ class StripeWebhookServiceTest {
     @Mock private com.mannschaft.app.billing.invoice.BillingWebhookEventGate billingWebhookEventGate;
     @Mock private com.mannschaft.app.billing.invoice.StripeBillingPayloadParser billingPayloadParser;
 
+    @Mock private BillingApprovedCheckoutWebhookRouter approvedCheckoutWebhooks;
+
     private StripeWebhookService service;
 
     @BeforeEach
     void setUp() {
-        var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC());
-        service = new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
+        service = serviceWith(approvedCheckoutWebhooks);
+    }
+
+    private StripeWebhookService serviceWith(BillingApprovedCheckoutWebhookRouter router) {
+        var memberPayments = new MemberPaymentWebhookService(memberPaymentRepository, paymentItemService, Clock.systemUTC(), teamCheckoutVerifier);
+        return new StripeWebhookService(memberPayments, stripePaymentProvider, notificationCreditCheckoutService,
                 escrowWebhookService, membershipSubscriptionWebhookService, billingSubscriptionWebhookService,
-                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser);
+                billingInvoiceAdjustmentWebhookService, billingWebhookEventGate, billingPayloadParser, router);
+    }
+
+    @Test
+    void 署名確認後のStripe再取得失敗は署名不正に置き換えず再送にする() {
+        var failedLookup = new StripeWebhookRetryableException("承認済み Checkout の照会失敗");
+        given(stripePaymentProvider.constructEvent("signed_payload", "sig")).willThrow(failedLookup);
+
+        assertThatThrownBy(() -> service.handleWebhook("signed_payload", "sig")).isSameAs(failedLookup);
+        verifyNoInteractions(approvedCheckoutWebhooks, billingSubscriptionWebhookService);
+    }
+
+    @Test
+    void 既存のBasil請求は追加のStripe照会なしで既存Billingへ渡す() {
+        var initial = mock(BillingCheckoutInitialInvoiceDispatcher.class);
+        var renewal = mock(BillingCheckoutFirstRenewalInvoiceDispatcher.class);
+        var router = new BillingApprovedCheckoutWebhookRouter(mock(BillingApprovedCheckoutWebhookDispatcher.class),
+                initial, mock(BillingCheckoutSubscriptionWebhookDispatcher.class), renewal, new ObjectMapper());
+        String payload = """
+                {"type":"invoice.paid","id":"evt_current","livemode":false,"api_version":"2025-07-30.basil",
+                 "data":{"object":{"object":"invoice","billing_reason":"subscription_cycle",
+                   "parent":{"type":"subscription_details","subscription_details":{"metadata":{}}}}}}
+                """;
+        var event = mock(StripePaymentProvider.WebhookEventInfo.class);
+        given(event.type()).willReturn("invoice.paid");
+        given(stripePaymentProvider.constructEvent(payload, "sig")).willReturn(event);
+        given(billingSubscriptionWebhookService.handleSubscriptionEventIfBilling(payload, "sig")).willReturn(true);
+
+        serviceWith(router).handleWebhook(payload, "sig");
+
+        verify(stripePaymentProvider).constructEvent(payload, "sig");
+        verifyNoInteractions(initial, renewal, membershipSubscriptionWebhookService);
+        verify(billingSubscriptionWebhookService).handleSubscriptionEventIfBilling(payload, "sig");
+    }
+
+    @Test
+    void 承認試行を持つ請求の一時的な照会失敗は既存処理に渡さず再送にする() {
+        var initial = mock(BillingCheckoutInitialInvoiceDispatcher.class);
+        var renewal = mock(BillingCheckoutFirstRenewalInvoiceDispatcher.class);
+        var router = new BillingApprovedCheckoutWebhookRouter(mock(BillingApprovedCheckoutWebhookDispatcher.class),
+                initial, mock(BillingCheckoutSubscriptionWebhookDispatcher.class), renewal, new ObjectMapper());
+        String payload = """
+                {"type":"invoice.paid","id":"evt_owned","livemode":false,
+                 "data":{"object":{"object":"invoice","metadata":{"billingCheckoutAttemptId":"attempt"}}}}
+                """;
+        var event = mock(StripePaymentProvider.WebhookEventInfo.class);
+        given(event.type()).willReturn("invoice.paid");
+        given(stripePaymentProvider.constructEvent(payload, "sig")).willReturn(event);
+        var failedLookup = new IllegalStateException("Stripe API lookup failed");
+        given(initial.handle(payload, "sig")).willThrow(failedLookup);
+
+        assertThatThrownBy(() -> serviceWith(router).handleWebhook(payload, "sig"))
+                .isInstanceOf(StripeWebhookRetryableException.class).hasCause(failedLookup);
+        verifyNoInteractions(renewal, billingSubscriptionWebhookService, membershipSubscriptionWebhookService);
     }
 
     @Nested
@@ -84,13 +152,72 @@ class StripeWebhookServiceTest {
 
             MemberPaymentEntity payment = MemberPaymentEntity.builder()
                     .userId(1L).paymentItemId(1L).status(PaymentStatus.PAID).build();
-            given(memberPaymentRepository.findById(1L)).willReturn(Optional.of(payment));
+            given(memberPaymentRepository.findByIdForUpdate(1L)).willReturn(Optional.of(payment));
 
             service.handleWebhook("payload", "sig");
 
             verify(memberPaymentRepository, never()).save(any());
             // 非 PI event は escrow へ流れないこと（既存 checkout 処理に行く・委譲分岐の非破壊担保）。
             verify(escrowWebhookService, never()).handleWebhook(any(), any());
+        }
+
+        @Test
+        void チーム大会費の未入金completedはPAIDにしない() {
+            String approval = "01900000-0000-7000-8000-000000000001";
+            var details = new StripePaymentProvider.WebhookPaymentDetails("cus_team", "JPY", 1000L,
+                    "unpaid", "payment", "team-fee-" + approval);
+            var event = new StripePaymentProvider.WebhookEventInfo("checkout.session.completed", "cs_team", "pi_team",
+                    "1", null, null, null, null, null, null, null, details);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            var payment = MemberPaymentEntity.builder().userId(1L).paymentItemId(2L).amountPaid(BigDecimal.valueOf(1000))
+                    .currency("JPY").status(PaymentStatus.PENDING).build();
+            org.springframework.test.util.ReflectionTestUtils.setField(payment, "id", 1L);
+            given(memberPaymentRepository.findByIdForUpdate(1L)).willReturn(Optional.of(payment));
+            given(teamCheckoutVerifier.matches(1L, BigDecimal.valueOf(1000), "cs_team", "cus_team", "JPY", 1000L,
+                    "team-fee-" + approval)).willReturn(true);
+            service.handleWebhook("payload", "sig");
+            verify(memberPaymentRepository, never()).save(any());
+        }
+
+        @Test
+        void チーム大会費の非同期入金成功だけを照合してPAIDにする() {
+            String approval = "01900000-0000-7000-8000-000000000001";
+            var details = new StripePaymentProvider.WebhookPaymentDetails("cus_team", "JPY", 1000L,
+                    "paid", "payment", "team-fee-" + approval);
+            var event = new StripePaymentProvider.WebhookEventInfo("checkout.session.async_payment_succeeded", "cs_team", "pi_team",
+                    "1", null, null, null, null, null, null, null, details);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            var payment = MemberPaymentEntity.builder().userId(1L).paymentItemId(2L).amountPaid(BigDecimal.valueOf(1000))
+                    .currency("JPY").status(PaymentStatus.PENDING).build();
+            org.springframework.test.util.ReflectionTestUtils.setField(payment, "id", 1L);
+            given(memberPaymentRepository.findByIdForUpdate(1L)).willReturn(Optional.of(payment));
+            given(teamCheckoutVerifier.matches(1L, BigDecimal.valueOf(1000), "cs_team", "cus_team", "JPY", 1000L,
+                    "team-fee-" + approval)).willReturn(true);
+            var item = com.mannschaft.app.payment.entity.PaymentItemEntity.builder().name("大会費")
+                    .type(PaymentItemType.ITEM).amount(BigDecimal.valueOf(1000)).currency("JPY").build();
+            given(paymentItemService.findByIdOrThrow(2L)).willReturn(item);
+            service.handleWebhook("payload", "sig");
+            org.assertj.core.api.Assertions.assertThat(payment.getStatus()).isEqualTo(PaymentStatus.PAID);
+            verify(memberPaymentRepository).save(payment);
+        }
+
+        @Test
+        void チーム大会費のWebhookが保存試行に一致しなければ入金反映しない() {
+            String approval = "01900000-0000-7000-8000-000000000001";
+            var details = new StripePaymentProvider.WebhookPaymentDetails("cus_wrong", "JPY", 1000L,
+                    "paid", "payment", "team-fee-" + approval);
+            var event = new StripePaymentProvider.WebhookEventInfo("checkout.session.completed", "cs_team", "pi_team",
+                    "1", null, null, null, null, null, null, null, details);
+            given(stripePaymentProvider.constructEvent("payload", "sig")).willReturn(event);
+            var payment = MemberPaymentEntity.builder().userId(1L).paymentItemId(2L).amountPaid(BigDecimal.valueOf(1000))
+                    .currency("JPY").status(PaymentStatus.PENDING).build();
+            org.springframework.test.util.ReflectionTestUtils.setField(payment, "id", 1L);
+            given(memberPaymentRepository.findByIdForUpdate(1L)).willReturn(Optional.of(payment));
+            given(teamCheckoutVerifier.matches(1L, BigDecimal.valueOf(1000), "cs_team", "cus_wrong", "JPY", 1000L,
+                    "team-fee-" + approval)).willReturn(false);
+            assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                    .isInstanceOf(StripeWebhookRetryableException.class);
+            verify(memberPaymentRepository, never()).save(any());
         }
 
         @Test
@@ -108,6 +235,7 @@ class StripeWebhookServiceTest {
             verify(escrowWebhookService).handleWebhook("payload", "sig");
             // 既存の checkout/refund 処理（memberPayment）には一切流れない。
             verify(memberPaymentRepository, never()).findById(any());
+            verify(memberPaymentRepository, never()).findByIdForUpdate(any());
             verify(memberPaymentRepository, never()).findByStripePaymentIntentId(any());
             verify(memberPaymentRepository, never()).save(any());
         }
@@ -128,6 +256,7 @@ class StripeWebhookServiceTest {
             verify(membershipSubscriptionWebhookService).handleWebhook("payload", "sig");
             verify(escrowWebhookService, never()).handleWebhook(any(), any());
             verify(memberPaymentRepository, never()).findById(any());
+            verify(memberPaymentRepository, never()).findByIdForUpdate(any());
             verify(memberPaymentRepository, never()).save(any());
         }
 
@@ -146,6 +275,7 @@ class StripeWebhookServiceTest {
             // billing が処理 → membership は関与しない（相互 no-op・AC-38）。
             verify(membershipSubscriptionWebhookService, never()).handleWebhook(any(), any());
             verify(memberPaymentRepository, never()).findById(any());
+            verify(memberPaymentRepository, never()).findByIdForUpdate(any());
         }
 
         @Test
@@ -162,6 +292,7 @@ class StripeWebhookServiceTest {
 
             // billing が処理 → 既存の会員費/通知クレジット処理には一切流れない。
             verify(memberPaymentRepository, never()).findById(any());
+            verify(memberPaymentRepository, never()).findByIdForUpdate(any());
             verify(notificationCreditCheckoutService, never()).handlePurchaseCompleted(any());
         }
 
@@ -232,6 +363,22 @@ class StripeWebhookServiceTest {
             verify(escrowWebhookService).handleChargeRefunded("payload", "sig");
             verify(escrowWebhookService, never()).handleWebhook(any(), any());
             verify(memberPaymentRepository).findByStripePaymentIntentId("pi_refund");
+        }
+
+        @Test
+        @DisplayName("会費返金イベントの金額が不明なら完了とせず再送を要求")
+        void 返金額不明は再送要求() {
+            var event = new StripePaymentProvider.WebhookEventInfo(
+                    "charge.refunded", null, "pi_refund", null, null,
+                    null, null, null, null, new BigDecimal("5000"), null);
+            given(stripePaymentProvider.constructEvent(any(), any())).willReturn(event);
+            given(escrowWebhookService.handleChargeRefunded("payload", "sig")).willReturn(false);
+            var payment = MemberPaymentEntity.builder().userId(1L).paymentItemId(1L)
+                    .status(PaymentStatus.PAID).build();
+            given(memberPaymentRepository.findByStripePaymentIntentId("pi_refund")).willReturn(Optional.of(payment));
+            assertThatThrownBy(() -> service.handleWebhook("payload", "sig"))
+                    .isInstanceOf(StripeWebhookRetryableException.class);
+            verify(memberPaymentRepository, never()).save(any());
         }
 
         @Test

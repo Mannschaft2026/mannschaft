@@ -1,9 +1,12 @@
 package com.mannschaft.app.payment.controller;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.mannschaft.app.auth.service.PaymentApprovalActor;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.security.VerifiedAccessToken;
+import com.mannschaft.app.common.util.SessionHashUtil;
 import com.mannschaft.app.payment.BillingInterval;
 import com.mannschaft.app.payment.MembershipBillingErrorCode;
 import com.mannschaft.app.payment.MembershipSubscriptionStatus;
@@ -11,6 +14,8 @@ import com.mannschaft.app.payment.connect.ConnectPaymentErrorCode;
 import com.mannschaft.app.payment.connect.ScopeKind;
 import com.mannschaft.app.payment.dto.MembershipSubscriptionListItemResponse;
 import com.mannschaft.app.payment.entity.MembershipSubscriptionEntity;
+import com.mannschaft.app.payment.service.MembershipInitialApprovalService;
+import com.mannschaft.app.payment.service.MembershipResumeApprovalService;
 import com.mannschaft.app.payment.service.MembershipSubscriptionService;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,10 +37,9 @@ import java.time.LocalDate;
 import java.util.Collections;
 import java.util.UUID;
 
-import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.BDDMockito.willThrow;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -56,8 +60,17 @@ class MembershipSubscriptionControllerTest {
     private static final Long ITEM_ID = 100L;
     private static final UUID SUB_ID = UUID.fromString("019607a0-0000-7000-8000-0000000000cc");
 
+    private static final UUID APPROVAL_ID = UUID.fromString("019607a0-0000-7000-8000-0000000000aa");
+    private static final String SESSION_ID = "membership-controller-session";
+    private static final PaymentApprovalActor ACTOR = new PaymentApprovalActor(PAYER, SessionHashUtil.hash(SESSION_ID));
+    private static final String APPROVAL_BODY = "{\"transactionId\":\"" + APPROVAL_ID + "\"}";
+
     @Mock
     private MembershipSubscriptionService service;
+    @Mock
+    private MembershipInitialApprovalService initialApproval;
+    @Mock
+    private MembershipResumeApprovalService resumeApproval;
 
     @Mock
     private com.mannschaft.app.payment.service.PaymentItemAccessFacade facade;
@@ -77,12 +90,18 @@ class MembershipSubscriptionControllerTest {
         objectMapper.disable(com.fasterxml.jackson.databind.SerializationFeature.WRITE_DATES_AS_TIMESTAMPS);
         MessageSource ms = new StaticMessageSource();
         MembershipSubscriptionController controller = new MembershipSubscriptionController(service, cancelService, facade);
+        controller.setMembershipInitialApprovalService(initialApproval);
+        controller.setMembershipResumeApprovalService(resumeApproval);
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .defaultRequest(get("/").requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE,
+                        new VerifiedAccessToken(PAYER, SESSION_ID, Long.MAX_VALUE)))
                 .setMessageConverters(new MappingJackson2HttpMessageConverter(objectMapper))
                 .setControllerAdvice(new GlobalExceptionHandler(ms))
                 .build();
         securityUtilsMock = Mockito.mockStatic(SecurityUtils.class);
         securityUtilsMock.when(SecurityUtils::getCurrentUserId).thenReturn(PAYER);
+        securityUtilsMock.when(SecurityUtils::getCurrentUserIdOrNull).thenReturn(PAYER);
+        securityUtilsMock.when(SecurityUtils::getCurrentSessionHash).thenReturn(ACTOR.sessionHash());
     }
 
     @AfterEach
@@ -108,10 +127,10 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe 正常系 → 201・camelCase・PENDING")
     void subscribe_201() throws Exception {
-        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
+        given(initialApproval.execute(ITEM_ID, BENEFICIARY, (short) 15, ACTOR, APPROVAL_ID))
                 .willReturn(com.mannschaft.app.payment.dto.MembershipSubscriptionResponse.from(pendingSubscription()));
 
-        String body = "{\"beneficiaryUserId\":1,\"billingAnchorDay\":15}";
+        String body = "{\"beneficiaryUserId\":1,\"billingAnchorDay\":15,\"transactionId\":\"" + APPROVAL_ID + "\"}";
 
         mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe", ITEM_ID)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
@@ -125,8 +144,8 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe 無権原 → 403（MEMBERSHIP_BILLING_001）")
     void subscribe_notAuthorized_403() throws Exception {
-        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(2L), any(), anyString()))
-                .willThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED));
+        willThrow(new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_PAYER_NOT_AUTHORIZED))
+                .given(facade).requireSubscriptionPurchase(ITEM_ID, PAYER, 2L);
 
         String body = "{\"beneficiaryUserId\":2}";
 
@@ -139,10 +158,10 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe 非継続項目 → 409（MEMBERSHIP_BILLING_019）")
     void subscribe_notRecurring_409() throws Exception {
-        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
+        given(initialApproval.execute(ITEM_ID, BENEFICIARY, null, ACTOR, APPROVAL_ID))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_ITEM_NOT_RECURRING));
 
-        String body = "{\"beneficiaryUserId\":1}";
+        String body = "{\"beneficiaryUserId\":1,\"transactionId\":\"" + APPROVAL_ID + "\"}";
 
         mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe", ITEM_ID)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
@@ -153,10 +172,10 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe PM 未保存 → 409（MEMBERSHIP_BILLING_020）")
     void subscribe_pmNotSaved_409() throws Exception {
-        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
+        given(initialApproval.execute(ITEM_ID, BENEFICIARY, null, ACTOR, APPROVAL_ID))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_PAYMENT_METHOD_NOT_SAVED));
 
-        String body = "{\"beneficiaryUserId\":1}";
+        String body = "{\"beneficiaryUserId\":1,\"transactionId\":\"" + APPROVAL_ID + "\"}";
 
         mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe", ITEM_ID)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
@@ -167,10 +186,10 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("subscribe 受領口座 非READY → 409（PAYMENT_C030）")
     void subscribe_notReady_409() throws Exception {
-        given(facade.subscribe(eq(ITEM_ID), eq(PAYER), eq(BENEFICIARY), any(), anyString()))
+        given(initialApproval.execute(ITEM_ID, BENEFICIARY, null, ACTOR, APPROVAL_ID))
                 .willThrow(new BusinessException(ConnectPaymentErrorCode.ONBOARDING_NOT_READY));
 
-        String body = "{\"beneficiaryUserId\":1}";
+        String body = "{\"beneficiaryUserId\":1,\"transactionId\":\"" + APPROVAL_ID + "\"}";
 
         mockMvc.perform(post("/api/v1/payment-items/{itemId}/subscribe", ITEM_ID)
                         .contentType(MediaType.APPLICATION_JSON).content(body))
@@ -286,10 +305,11 @@ class MembershipSubscriptionControllerTest {
                 .status(MembershipSubscriptionStatus.ACTIVE)
                 .build();
         resumed.setId(SUB_ID);
-        given(facade.resume(eq(SUB_ID), eq(PAYER)))
+        given(resumeApproval.execute(SUB_ID, ACTOR, APPROVAL_ID))
                 .willReturn(com.mannschaft.app.payment.dto.MembershipSubscriptionResponse.from(resumed));
 
-        mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", SUB_ID))
+        mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", SUB_ID)
+                        .contentType(MediaType.APPLICATION_JSON).content(APPROVAL_BODY))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.data.skipUntil").doesNotExist());
     }
@@ -297,10 +317,11 @@ class MembershipSubscriptionControllerTest {
     @Test
     @DisplayName("resume スキップ未適用 → 409（MEMBERSHIP_BILLING_022）")
     void resume_notSkipped_409() throws Exception {
-        given(facade.resume(eq(SUB_ID), eq(PAYER)))
+        given(resumeApproval.execute(SUB_ID, ACTOR, APPROVAL_ID))
                 .willThrow(new BusinessException(MembershipBillingErrorCode.SUBSCRIPTION_NOT_SKIPPED));
 
-        mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", SUB_ID))
+        mockMvc.perform(post("/api/v1/membership-subscriptions/{id}/resume", SUB_ID)
+                        .contentType(MediaType.APPLICATION_JSON).content(APPROVAL_BODY))
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.error.code").value("MEMBERSHIP_BILLING_022"));
     }

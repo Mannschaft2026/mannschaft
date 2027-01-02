@@ -40,6 +40,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
@@ -272,35 +273,6 @@ public class MemberPaymentService {
     }
 
     /**
-     * 全額返金を実行する。
-     */
-    @Transactional
-    public MemberPaymentResponse refundPayment(Long paymentItemId, Long paymentId, Long refundedBy) {
-        MemberPaymentEntity entity = memberPaymentRepository.findByIdAndPaymentItemId(paymentId, paymentItemId)
-                .orElseThrow(() -> new BusinessException(PaymentErrorCode.PAYMENT_NOT_FOUND));
-
-        // STRIPE（オンライン決済）以外は返金不可（CASH/BANK_TRANSFER/MANUAL のオフライン記録は取り消しで運用）。
-        if (entity.getPaymentMethod() != PaymentMethod.STRIPE) {
-            throw new BusinessException(PaymentErrorCode.MANUAL_PAYMENT_NOT_REFUNDABLE);
-        }
-        if (entity.getStatus() == PaymentStatus.REFUNDED || entity.getStatus() == PaymentStatus.CANCELLED) {
-            throw new BusinessException(PaymentErrorCode.ALREADY_REFUNDED);
-        }
-        if (entity.getStatus() == PaymentStatus.PENDING) {
-            throw new BusinessException(PaymentErrorCode.PENDING_PAYMENT_NOT_REFUNDABLE);
-        }
-
-        // Stripe 先、DB 後
-        String refundId = stripePaymentProvider.createRefund(
-                entity.getStripePaymentIntentId(), paymentId, refundedBy);
-
-        entity.markAsRefunded(refundId);
-        MemberPaymentEntity saved = memberPaymentRepository.save(entity);
-        log.info("返金実行: id={}, refundId={}", paymentId, refundId);
-        return enrichUserName(paymentMapper.toMemberPaymentResponse(saved));
-    }
-
-    /**
      * Stripe Checkout セッションを作成する。
      */
     @Transactional
@@ -387,11 +359,16 @@ public class MemberPaymentService {
     @Transactional
     public ConnectCheckoutResponse createConnectCheckout(Long paymentItemId, Long beneficiaryUserId,
                                                          Long payerUserId, String idempotencyKey) {
-        PaymentItemEntity paymentItem = paymentItemService.findByIdOrThrow(paymentItemId);
-
-        // 1-2. 払い手分離の権原検証（P1 では SELF のみ通過・他は 403）。manualRecordByAdmin=false（Connect 即時決済）。
         PayerRelationship relationship = paymentAuthorizationService.authorizePayment(
                 payerUserId, beneficiaryUserId, paymentItemId, false);
+        return createApprovedConnectCheckout(paymentItemId, beneficiaryUserId, payerUserId, idempotencyKey, null, relationship);
+    }
+
+    @Transactional
+    public ConnectCheckoutResponse createApprovedConnectCheckout(Long paymentItemId, Long beneficiaryUserId,
+            Long payerUserId, String idempotencyKey,
+            com.mannschaft.app.payment.escrow.ApprovedChargeSnapshot snapshot, PayerRelationship relationship) {
+        PaymentItemEntity paymentItem = paymentItemService.findByIdOrThrow(paymentItemId);
 
         // 同じキーの完了後再送だけは既存結果を返す。新しいキーによる重複支払いは外部I/Oより前に拒否する。
         boolean idempotentReplay = connectChargeService.hasExistingIdempotencyKey(idempotencyKey);
@@ -420,8 +397,7 @@ public class MemberPaymentService {
                 payerUserId,
                 paymentItemId,
                 paymentItem.getOrganizationId(),
-                idempotencyKey,
-                beneficiaryUserId);
+                idempotencyKey, null, null, false, beneficiaryUserId, java.util.Map.of(), snapshot);
 
         var replay = connectChargeService.findExistingMembershipCharge(chargeCommand);
         MembershipChargeResult chargeResult = replay.isPresent()
@@ -465,7 +441,7 @@ public class MemberPaymentService {
 
     public ConnectCheckoutStatusResponse getConnectCheckoutStatus(Long paymentItemId, Long memberPaymentId,
                                                                    Long currentUserId) {
-        MemberPaymentEntity payment = memberPaymentRepository.findByIdAndPaymentItemId(memberPaymentId, paymentItemId)
+        MemberPaymentEntity payment = memberPaymentRepository.findOneByIdAndPaymentItemId(memberPaymentId, paymentItemId)
                 .orElseThrow(() -> new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_CHECKOUT_NOT_FOUND));
         if (!currentUserId.equals(payment.getPayerUserId()) && !currentUserId.equals(payment.getUserId())) {
             throw new BusinessException(MembershipBillingErrorCode.MEMBERSHIP_CHECKOUT_NOT_FOUND);
@@ -521,7 +497,7 @@ public class MemberPaymentService {
      * PENDING→PAID に反映する（設計書 02 §1.1 / §4.2）。
      *
      * <p>{@link com.mannschaft.app.payment.escrow.MembershipPaymentCaptureListener} が
-     * {@code EscrowCapturedEvent}（AFTER_COMMIT）を受けて呼ぶ。{@code escrow_transaction_id} で member_payment を
+     * {@code EscrowCapturedEvent}（BEFORE_COMMIT）を受けて呼ぶ。{@code escrow_transaction_id} で member_payment を
      * 突合し、PENDING のときのみ PAID 化して有効期間（type 別: ANNUAL_FEE+365 / MONTHLY_FEE+31 / ITEM・DONATION=null）
      * を設定する。</p>
      *
@@ -534,10 +510,10 @@ public class MemberPaymentService {
      *         連結）の場合はその継続課金 ID（呼び出し側＝リスナが PENDING→ACTIVE 化の起点に用いる・F08.9 P5 第三波）。
      *         会費外/未連結/既に PAID/後段状態/単発（subscription 連結なし）の場合は {@code null}。
      */
-    @Transactional
+    @Transactional(propagation = Propagation.MANDATORY)
     public UUID applyMembershipPaidByEscrow(UUID escrowTransactionId) {
         MemberPaymentEntity payment = memberPaymentRepository
-                .findByEscrowTransactionId(escrowTransactionId)
+                .findByEscrowTransactionIdForUpdate(escrowTransactionId)
                 .orElse(null);
         if (payment == null) {
             // 会費以外の escrow（RECRUITMENT 等）や、Connect checkout を経由しない記録には member_payment が無い。no-op。

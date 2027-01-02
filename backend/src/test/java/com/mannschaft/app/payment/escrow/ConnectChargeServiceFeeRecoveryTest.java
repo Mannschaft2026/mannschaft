@@ -72,7 +72,7 @@ class ConnectChargeServiceFeeRecoveryTest {
     private static final long HEADROOM = AMOUNT - SELF_FEE; // 9,750
 
     private ConnectChargeService service() {
-        return new ConnectChargeService(
+        return ConnectChargeTestFixtures.create(
                 escrowTransactionRepository, connectAccountRepository,
                 feeCalculator, stripePaymentProvider, accessControlService, ledgerEntryRepository,
                 refundRepository, new PayeeScopeResolver(), feePolicyResolver, feeRecoveryBalanceRepository,

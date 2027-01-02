@@ -59,7 +59,7 @@ class ConnectChargePaymentViewTest {
 
     private EscrowQueryService service() {
         return new EscrowQueryService(
-                escrowTransactionRepository, connectAccountRepository, stripePaymentProvider,
+                escrowTransactionRepository, connectAccountRepository,
                 accessControlService, refundRepository, new PayeeScopeResolver());
     }
 
@@ -84,20 +84,20 @@ class ConnectChargePaymentViewTest {
     }
 
     @Test
-    @DisplayName("札主本人×PENDING_CONFIRMATION: clientSecret を retrieve して返す＋手数料内訳同梱・新規 authorize は呼ばない")
+    @DisplayName("札主本人×PENDING_CONFIRMATION: 未承認の照会は clientSecret を返さず手数料内訳を返す")
     void payer_pendingConfirmation_returnsClientSecret() {
         EscrowQueryService svc = service();
         given(escrowTransactionRepository.findBySourceKindAndSourceIdAndSourceParticipantId(
                 EscrowSourceKind.RECRUITMENT, 100L, 200L))
                 .willReturn(Optional.of(escrow(EscrowStatus.PENDING_CONFIRMATION, "pi_abc")));
-        given(stripePaymentProvider.retrievePaymentIntentClientSecret("pi_abc"))
-                .willReturn(new StripePaymentProvider.PaymentIntentInfo("pi_abc", "pi_abc_secret", "requires_confirmation"));
 
         EscrowQueryService.PaymentView view = svc.getRecruitmentPaymentView(
                 EscrowSourceKind.RECRUITMENT, 100L, 200L, PAYER_USER_ID);
 
         assertThat(view.status()).isEqualTo(EscrowStatus.PENDING_CONFIRMATION);
-        assertThat(view.clientSecret()).isEqualTo("pi_abc_secret");
+        assertThat(view.clientSecret()).isNull();
+        assertThat(view.confirmationRequired()).isTrue();
+        verify(stripePaymentProvider, never()).retrievePaymentIntentClientSecret(anyString());
         assertThat(view.faceAmount()).isEqualTo(10_000L);
         assertThat(view.chargeAmount()).isEqualTo(10_250L);
         assertThat(view.applicationFeeAmount()).isEqualTo(500L);

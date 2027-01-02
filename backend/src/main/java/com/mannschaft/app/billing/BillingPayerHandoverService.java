@@ -1,8 +1,6 @@
 package com.mannschaft.app.billing;
 
-import com.mannschaft.app.billing.BillingPaymentGateway.CheckoutSessionInfo;
 import com.mannschaft.app.billing.BillingPaymentGateway.SubscriptionSnapshot;
-import com.mannschaft.app.billing.BillingPayerHandoverTxService.AcceptTransition;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService.CheckoutCompletion;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService.ReconcileTarget;
 import com.mannschaft.app.billing.BillingPayerHandoverTxService.SwitchContext;
@@ -10,7 +8,6 @@ import com.mannschaft.app.auth.service.WithdrawalStateQueryService;
 import com.mannschaft.app.common.BusinessException;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -118,13 +115,11 @@ public class BillingPayerHandoverService {
     private final BillingOperationAuthorizer billingOperationAuthorizer;
     private final BillingPaymentGateway billingPaymentGateway;
     private final BillingPayerHandoverTxService handoverTxService;
+    private final BillingPayerHandoverActorOperations actorOperations;
     private final BillingPayerHandoverCandidateResolver candidateResolver;
     /** 退会申請の現在状態（auth ドメインへは Service 経由でのみ触れる・検分2巡目 P1-1）。 */
     private final WithdrawalStateQueryService withdrawalStateQueryService;
     private final Clock clock;
-
-    @Value("${app.base-url}")
-    private String appBaseUrl;
 
     /**
      * 引継要求の作成結果。
@@ -140,19 +135,6 @@ public class BillingPayerHandoverService {
     public record HandoverRequestResult(UUID handoverRequestId, UUID oldContractId,
             EntitlementScopeKind scopeKind, Long scopeId, PayerHandoverStatus status,
             Instant requestedAt, Instant expiresAt) {
-    }
-
-    /**
-     * 引継承諾の結果。
-     *
-     * @param handoverRequestId 引継要求 ID
-     * @param status            {@link PayerHandoverStatus#ACCEPTED} または
-     *                          {@link PayerHandoverStatus#REQUIRES_PAYMENT_METHOD}（差し戻し・例外ではない）
-     * @param newContractId     引継先契約（差し戻し時は {@code null}）
-     * @param checkoutUrl       新サブスクの Checkout URL（回復経路で既存サブスクを再利用した場合は {@code null}）
-     */
-    public record HandoverAcceptResult(UUID handoverRequestId, PayerHandoverStatus status,
-            UUID newContractId, String checkoutUrl) {
     }
 
     // ============================================================
@@ -185,7 +167,7 @@ public class BillingPayerHandoverService {
         billingOperationAuthorizer.requireCanManage(operatorUserId, scopeKind, scopeId);
 
         // ③ 契約解決。スコープ越境は存在自体を明かさず 404 で畳む（IDOR 二重防御）。
-        BillingContractEntity contract = billingContractRepository.findByIdAndDeletedAtIsNull(oldContractId)
+        BillingContractEntity contract = billingContractRepository.findByIdForUpdate(oldContractId)
                 .orElseThrow(() -> new BusinessException(EntitlementErrorCode.HANDOVER_NOT_FOUND));
 
         return createHandoverRequest(contract, scopeKind, scopeId, operatorUserId);
@@ -403,118 +385,6 @@ public class BillingPayerHandoverService {
         log.info("柱③-B: 退会取消に伴い引継要求を終端化しました oldPayerUserId={}, 対象={}, 終端化={}",
                 oldPayerUserId, targetIds.size(), failed);
         return failed;
-    }
-
-    // ============================================================
-    // 2段目: 新 payer（他 ADMIN）による承諾
-    // ============================================================
-
-    /**
-     * 引継要求を承諾する（承諾型2段の2段目・設計書 §3.2・§3.6・§5.6）。
-     *
-     * <h2>トランザクションの分割（3段）</h2>
-     * <ol>
-     *   <li><b>tx1</b>: 行を {@code SELECT ... FOR UPDATE} でロックし、スコープ一致・認可・期限・状態を検証（AC-11/12）</li>
-     *   <li><b>tx 外</b>: 新 payer の支払い手段検証（二段検証の1段目・AC-16）と、新サブスクの照会／作成（Stripe）</li>
-     *   <li><b>tx2</b>: 行ロックを取り直して再検証し、{@code ACCEPTED} 遷移＋新契約を {@code PENDING_HANDOVER} で作成</li>
-     * </ol>
-     * <p>ロックを2度取るのは、<b>外部 API 呼び出しを行ロック保持中の tx に抱えない</b>ためである。
-     * tx2 が状態を取り直して再検証するので、割り込んだ別 ADMIN の承諾と二重に成立することはない（AC-12）。</p>
-     *
-     * <h2>支払い手段が無い場合（AC-16）</h2>
-     * <p>例外にせず {@link PayerHandoverStatus#REQUIRES_PAYMENT_METHOD} を結果の status で返す。
-     * この時点では<b>旧契約に一切触れていない</b>（旧サブスクへの {@code cancel_at_period_end} も未設定）ため、
-     * 旧契約は完全に無傷のまま維持される。</p>
-     *
-     * @param scopeKind URL 由来のスコープ種別（行の scope と不一致なら 404 で畳む・IDOR）
-     * @param scopeId   URL 由来のスコープ ID
-     */
-    public HandoverAcceptResult acceptHandover(EntitlementScopeKind scopeKind, Long scopeId,
-            UUID handoverRequestId, Long operatorUserId) {
-
-        // tx1: 行ロック下でスコープ一致・認可・期限・状態を検証する。
-        handoverTxService.validateAcceptable(scopeKind, scopeId, handoverRequestId, operatorUserId);
-
-        // 二段検証の1段目（AC-16）。Stripe 参照は tx の外で行う。
-        if (!billingPaymentGateway.hasUsablePaymentMethod(operatorUserId)) {
-            handoverTxService.transitionToRequiresPaymentMethod(
-                    scopeKind, scopeId, handoverRequestId, operatorUserId);
-            log.info("柱③-B: 支払い手段が未登録のため承諾を差し戻しました（旧契約は無傷）"
-                    + " handoverRequestId={}, operatorUserId={}", handoverRequestId, operatorUserId);
-            return new HandoverAcceptResult(handoverRequestId,
-                    PayerHandoverStatus.REQUIRES_PAYMENT_METHOD, null, null);
-        }
-
-        // tx2: ACCEPTED へ遷移し、新契約を PENDING_HANDOVER で先行作成（pointer は作らない）。
-        AcceptTransition accepted = handoverTxService.transitionToAccepted(
-                scopeKind, scopeId, handoverRequestId, operatorUserId);
-
-        // ★§3.2 回復順序（この順序が二重サブスク＝二重課金を防ぐ一次防衛。入れ替えてはならない）。
-        // (i) DB に psp_new_subscription_ref が既にあれば作成をスキップ。
-        String subscriptionRef = accepted.existingNewSubscriptionRef();
-        if (subscriptionRef == null) {
-            // (ii) Stripe List Subscriptions を全ページ走査し metadata.handoverRequestId で突合。
-            //      「Stripe には作成済みだが DB 反映前に落ちた」ケースを回収する（read-after-write 整合のため待機不要）。
-            //
-            // ★この照会が失敗したときに REQUESTED へ巻き戻してはならない（Codex検分3巡目 P1）。
-            //   照会は §3.2（R3-P0）の定めどおり customer={新 Customer} に絞って走査する。つまり
-            //   「A の Customer にサブスクが在るか」が不明なまま巻き戻すと、次に別 ADMIN B が承諾した際の
-            //   回復照会は B の Customer しか見ないため A のサブスクを発見できず、二重サブスク＝二重課金の
-            //   窓が開く（冪等キーもパラメータが変わるため効かない）。
-            //   よって Stripe 上の作成有無が曖昧な間は承諾者を A に固定したまま ACCEPTED に留め、
-            //   A 本人の再試行でのみ同じ Customer を照会させて回収する。
-            //   （A が戻らなければ猶予期限で EXPIRED となり §5.3 の purge fallback に渡る。
-            //     これは設計書が「誰も承諾しなかった場合」に定める既存の挙動そのものであり、
-            //     新しい状態も新しい遷移も増やさない。）
-            subscriptionRef = billingPaymentGateway
-                    .findHandoverSubscriptionRef(accepted.newPayerUserId(), handoverRequestId)
-                    .orElse(null);
-            if (subscriptionRef != null) {
-                handoverTxService.persistNewSubscriptionRef(handoverRequestId, subscriptionRef);
-                log.warn("柱③-B: Stripe には作成済みだが DB 未反映の新サブスクを回収しました"
-                        + " handoverRequestId={}, subscriptionRef={}", handoverRequestId, subscriptionRef);
-            }
-        }
-        if (subscriptionRef != null) {
-            // 既存サブスクを再利用するため Checkout は生成しない（二重作成の回避）。
-            return new HandoverAcceptResult(handoverRequestId, PayerHandoverStatus.ACCEPTED,
-                    accepted.newContractId(), null);
-        }
-
-        // (iii) DB も List も空のときだけ新規作成する。
-        if (accepted.priceJpy() == null) {
-            // §5.1 の絞り込みを通っていれば有償契約のはず。ここに来るのは整合性の破れなので隠さず上申する。
-            throw new BusinessException(EntitlementErrorCode.HANDOVER_CONTRACT_NOT_ELIGIBLE);
-        }
-
-        // ここまで来た時点で「DB にも Stripe にも新サブスクは存在しない」ことを<b>照会成功をもって確認済み</b>。
-        // したがって Checkout 作成に失敗した場合に限り、Stripe 上に何も残っていないことが確定しているので
-        // 安全に REQUESTED へ巻き戻せる（別 ADMIN が承諾しても回収漏れが起きない）。
-        // 旧契約にも一切触れていない（cancel_at_period_end は checkout.session.completed と同時のみ・R3-P1-3）。
-        // 例外は握りつぶさず必ず再送出する（呼び出し元・監視に失敗を正しく伝える）。
-        CheckoutSessionInfo info;
-        try {
-            info = billingPaymentGateway.createHandoverSubscriptionCheckout(
-                    accepted.newPayerUserId(),
-                    accepted.priceJpy(),
-                    accepted.displayName(),
-                    accepted.newContractId(),
-                    accepted.oldContractId(),
-                    handoverRequestId,
-                    // ★AC-5: trial_end は旧契約の current_period_end と同一 unix 秒（隙間も重複も生じない）。
-                    accepted.oldPeriodEnd(),
-                    appBaseUrl + "/billing/plans?handover=success",
-                    appBaseUrl + "/billing/plans?handover=cancelled");
-        } catch (RuntimeException ex) {
-            // 自分自身が実行した承諾試行の巻き戻しであり、対象は今作った新契約に限る。
-            handoverTxService.rollbackAcceptanceToRequested(
-                    handoverRequestId, accepted.newContractId(),
-                    "Checkout Session の作成に失敗: " + ex.getClass().getSimpleName());
-            throw ex;
-        }
-
-        return new HandoverAcceptResult(handoverRequestId, PayerHandoverStatus.ACCEPTED,
-                accepted.newContractId(), info.url());
     }
 
     /**
@@ -1000,16 +870,29 @@ public class BillingPayerHandoverService {
      *
      * <p><b>必ず CAS で失敗確定の権利を取った後に呼ぶこと。</b> 完了の記録
      * （{@code old_cancel_scheduled_at} の NULL クリア）は全ての Stripe 呼び出しが成功した後にだけ行う。
-     * 途中で落ちれば列は残り、「{@code FAILED} なのに残っている」という証跡から
-     * 夜次バッチが回収して再試行する（Stripe 側の操作はいずれも冪等）。</p>
+     * 途中で落ちれば {@code FAILING_CLEANUP} に留まり、夜次バッチが回収する。
+     * 手動で承認した旧契約の撤回は、送信開始を記録した後は Stripe の読み取りで照合する。</p>
      *
      * @param oldSubscriptionRef 差し戻す旧サブスク（差し戻さない判断のときは {@code null}）
      */
-    private void cleanupAfterFailure(UUID handoverRequestId, String oldSubscriptionRef,
+    private boolean cleanupAfterFailure(UUID handoverRequestId, String oldSubscriptionRef,
             String newSubscriptionRef, boolean renotify) {
+        return cleanupAfterFailure(handoverRequestId, oldSubscriptionRef, newSubscriptionRef, renotify, null);
+    }
+
+    private boolean cleanupAfterFailure(UUID handoverRequestId, String oldSubscriptionRef,
+            String newSubscriptionRef, boolean renotify, UUID expectedApprovalId) {
         try {
+            var intent = handoverTxService.loadRevertIntent(handoverRequestId).orElse(null);
+            if (!Objects.equals(expectedApprovalId, intent == null ? null : intent.approvalId())) {
+                return false;
+            }
             if (newSubscriptionRef != null) {
                 billingPaymentGateway.cancelHandoverNewSubscription(newSubscriptionRef, handoverRequestId);
+            }
+            if (intent != null) {
+                return applyApprovedReversion(handoverRequestId, intent)
+                        && handoverTxService.finalizeApprovedReversion(handoverRequestId, intent.approvalId());
             }
             if (oldSubscriptionRef != null) {
                 billingPaymentGateway.revertCancelAtPeriodEndForHandover(
@@ -1025,7 +908,46 @@ public class BillingPayerHandoverService {
         // ★終端化・新契約の無効化・AC-20 の再要求を【1つの TX】で確定する（4巡目）。
         //   分けると、その間の停止で「元要求は FAILED・再要求は無し」が残り、
         //   終端は抽出対象外なので夜次バッチからも永久に見えなくなる。
-        handoverTxService.finalizeFailure(handoverRequestId, renotify);
+        return handoverTxService.finalizeFailure(handoverRequestId, renotify);
+    }
+
+    private boolean applyApprovedReversion(UUID handoverRequestId, BillingPayerHandoverTxService.RevertIntent intent) {
+        if (!Boolean.FALSE.equals(intent.dispatched())) {
+            // 送信済み・送信不明・移行前の世代は実物の照合だけを行う。
+            return hasAppliedReversion(intent);
+        }
+        if (intent.requiresReapproval()) {
+            return false;
+        }
+        var subscription = billingPaymentGateway.retrieveSubscription(intent.subscriptionRef());
+        if (subscription == null) {
+            return false;
+        }
+        if (!intent.subscriptionRef().equals(subscription.subscriptionRef())
+                || !subscription.cancelAtPeriodEnd() || subscription.currentPeriodEnd() == null
+                || !subscription.currentPeriodEnd().isAfter(clock.instant())) {
+            return false;
+        }
+        var current = billingPaymentGateway.previewCancelResume(intent.subscriptionRef(), intent.customerRef());
+        if (current == null) {
+            return false;
+        }
+        if (!new com.mannschaft.app.common.token.SecretTokenVault().matches(
+                BillingHandoverRevertApproval.quoteContents(current, subscription.currentPeriodEnd()),
+                intent.quoteHash())) {
+            actorOperations.advanceUnsentReversion(handoverRequestId, intent.approvalId(), true);
+            return false;
+        }
+        if (!actorOperations.advanceUnsentReversion(handoverRequestId, intent.approvalId(), false)) {
+            return false;
+        }
+        billingPaymentGateway.revertApprovedHandoverCancel(intent.subscriptionRef(), handoverRequestId, intent.approvalId());
+        return hasAppliedReversion(intent);
+    }
+
+    private boolean hasAppliedReversion(BillingPayerHandoverTxService.RevertIntent intent) {
+        return billingPaymentGateway.hasAppliedHandoverRevert(
+                intent.subscriptionRef(), intent.customerRef(), intent.approvalId(), intent.nextChargeAt());
     }
 
     /**
@@ -1046,8 +968,8 @@ public class BillingPayerHandoverService {
     /**
      * 失敗確定後に取り残された Stripe 後始末を再試行し、完了したら AC-20 の再要求まで進める。
      *
-     * <p>Stripe 側の操作（新サブスクの即時解約・旧サブスクの差し戻し）はいずれも冪等であり、
-     * 既に済んでいる場合も安全に再送できる。</p>
+     * <p>自動補償は既存の冪等キーで再試行する。手動承認の旧契約差し戻しは、承認世代の
+     * 送信記録に従って未送信の操作を実行するか、送信済みの結果を照合する。</p>
      *
      * @return 後始末を完了できたなら {@code true}
      */
@@ -1061,9 +983,8 @@ public class BillingPayerHandoverService {
         //   ここで既定値を使うと、RESUME で「戻さない・再要求しない」と決めた行を
         //   夜次が勝手に旧契約へ差し戻し、再要求まで作ってしまう（＝運用判断の上書き）。
         //   loadFailureCleanupTarget は差し戻さない判断のとき oldSubscriptionRef を null で返す。
-        cleanupAfterFailure(handoverRequestId, target.oldSubscriptionRef(),
-                target.newSubscriptionRef(), target.renotify());
-        return true;
+        return cleanupAfterFailure(handoverRequestId, target.oldSubscriptionRef(),
+                target.newSubscriptionRef(), target.renotify(), target.revertApprovalId());
     }
 
     // ============================================================
@@ -1094,15 +1015,18 @@ public class BillingPayerHandoverService {
 
         Objects.requireNonNull(target, "target must not be null");
         // tx1: 行ロック下でスコープ一致・認可・状態（MANUAL_INTERVENTION 限定）を検証する。
-        BillingPayerHandoverTxService.ResumeContext ctx = handoverTxService.loadResumeContext(
+        BillingPayerHandoverTxService.ResumeContext ctx = actorOperations.loadResumeContext(
                 scopeKind, scopeId, handoverRequestId, operatorUserId);
 
         if (target == ResumeTarget.SWITCHING) {
             // Stripe には触れない。次回の切替バッチが実行前チェック（§3.6.1(b)）を通して再評価する。
-            handoverTxService.resumeToSwitching(handoverRequestId);
+            actorOperations.resumeToSwitching(scopeKind, scopeId, handoverRequestId, operatorUserId);
             log.warn("柱③-B: 運用者の RESUME により切替を再試行させます handoverRequestId={}, operatorUserId={}",
                     handoverRequestId, operatorUserId);
             return;
+        }
+        if (revertOldCancelSchedule) {
+            throw BillingHandoverRevertApproval.required();
         }
 
         // ★【CAS で権利を取ってから Stripe を変更する】（PR-4 Codex検分3巡目 P1-1）。
@@ -1110,20 +1034,32 @@ public class BillingPayerHandoverService {
         //   SWITCHING へ戻した直後に、他方の FAILED 確定が成立してしまうのを防ぐ。
         //   ★運用者の判断（差し戻すか／再要求するか）をこの CAS で永続化する（5巡目 P1-2）。
         //   夜次の再試行はこの値を読むため、後始末が落ちて再試行になっても判断が上書きされない。
-        if (!handoverTxService.markFailedPendingCleanup(
-                handoverRequestId, List.of(PayerHandoverStatus.MANUAL_INTERVENTION),
-                revertOldCancelSchedule, false)) {
+        if (!actorOperations.reserveManualFailure(scopeKind, scopeId, handoverRequestId, operatorUserId)) {
             log.warn("柱③-B: 他の処理が先に状態を進めたため RESUME→FAILED を中止します"
                     + " handoverRequestId={}", handoverRequestId);
             return;
         }
         // 新 trial サブスクは無課金のため取り消してよい（放置すると孤児として課金され得る）。
         // RESUME→FAILED は「引継自体を諦める」という運用者の判断なので、再要求は作らない。
-        cleanupAfterFailure(handoverRequestId, revertOldCancelSchedule ? ctx.oldSubscriptionRef() : null,
-                ctx.newSubscriptionRef(), false);
+        cleanupAfterFailure(handoverRequestId, null, ctx.newSubscriptionRef(), false);
         log.warn("柱③-B: 運用者の RESUME により引継を FAILED で確定しました"
                         + " handoverRequestId={}, operatorUserId={}, 旧サブスク差し戻し={}",
                 handoverRequestId, operatorUserId, revertOldCancelSchedule);
+    }
+
+    public void resumeWithApprovedReversion(EntitlementScopeKind kind, Long scopeId, UUID handoverId,
+                                            BillingHandoverRevertApproval approval) {
+        var ctx = actorOperations.reserveApprovedReversion(kind, scopeId, handoverId, approval);
+        if (!cleanupAfterFailure(handoverId, ctx.oldSubscriptionRef(), ctx.newSubscriptionRef(), false, approval.id())) {
+            boolean requiresReapproval = handoverTxService.loadRevertIntent(handoverId)
+                    .filter(intent -> approval.id().equals(intent.approvalId()))
+                    .map(BillingPayerHandoverTxService.RevertIntent::requiresReapproval)
+                    .orElse(false);
+            if (requiresReapproval) {
+                throw BillingHandoverRevertApproval.required();
+            }
+            throw new BusinessException(EntitlementErrorCode.HANDOVER_NOT_RESUMABLE);
+        }
     }
 
     // ============================================================

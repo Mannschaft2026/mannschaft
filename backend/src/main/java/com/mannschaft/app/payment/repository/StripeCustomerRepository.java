@@ -1,6 +1,8 @@
 package com.mannschaft.app.payment.repository;
 
 import com.mannschaft.app.payment.entity.StripeCustomerEntity;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
 
@@ -16,6 +18,10 @@ public interface StripeCustomerRepository extends JpaRepository<StripeCustomerEn
      * ユーザー ID で Stripe Customer を取得する。
      */
     Optional<StripeCustomerEntity> findByUserId(Long userId);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT c FROM StripeCustomerEntity c WHERE c.userId = :userId")
+    Optional<StripeCustomerEntity> lockByUserId(Long userId);
 
     /**
      * Stripe Customer ID で取得する。

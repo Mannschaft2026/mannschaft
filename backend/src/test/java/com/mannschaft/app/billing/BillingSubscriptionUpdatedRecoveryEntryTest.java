@@ -1,5 +1,6 @@
 package com.mannschaft.app.billing;
 
+import com.mannschaft.app.billing.api.BillingApprovedCheckoutWebhookRouter;
 import com.mannschaft.app.billing.invoice.BillingInvoiceAdjustmentWebhookService;
 import com.mannschaft.app.billing.invoice.BillingWebhookEventGate;
 import com.mannschaft.app.billing.invoice.StripeBillingObjectView.EventEnvelope;
@@ -72,6 +73,7 @@ class BillingSubscriptionUpdatedRecoveryEntryTest {
     @Mock private BillingInvoiceAdjustmentWebhookService billingInvoiceAdjustmentWebhookService;
     @Mock private BillingWebhookEventGate billingWebhookEventGate;
     @Mock private StripeBillingPayloadParser billingPayloadParser;
+    @Mock private BillingApprovedCheckoutWebhookRouter approvedCheckoutWebhooks;
 
     @InjectMocks private StripeWebhookService dispatcher;
 

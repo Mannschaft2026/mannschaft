@@ -27,6 +27,8 @@ public interface PaymentBeneficiarySettingRepository
      */
     Optional<PaymentBeneficiarySettingEntity> findByTeamId(Long teamId);
 
+    java.util.List<PaymentBeneficiarySettingEntity> findByTeamIdIn(java.util.Collection<Long> teamIds);
+
     /**
      * 組織IDで受益者制限設定を取得する。
      * レコードが存在しない場合は {@link Optional#empty()} を返す。
@@ -35,6 +37,8 @@ public interface PaymentBeneficiarySettingRepository
      * @return 該当組織の設定（存在しない場合は empty）
      */
     Optional<PaymentBeneficiarySettingEntity> findByOrganizationId(Long organizationId);
+
+    java.util.List<PaymentBeneficiarySettingEntity> findByOrganizationIdIn(java.util.Collection<Long> organizationIds);
 
     /**
      * チームIDに対応する設定レコードが存在するか確認する。

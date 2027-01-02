@@ -63,7 +63,7 @@ class ConnectChargeServiceRefundTest {
 
     private ConnectChargeService service() {
         // 返金は escrow 保存値（amount − application_fee）ベースで rate 非依存ゆえ resolver は未使用（モックのみ渡す）。
-        return new ConnectChargeService(
+        return ConnectChargeTestFixtures.create(
                 escrowTransactionRepository, connectAccountRepository,
                 feeCalculator, stripePaymentProvider, accessControlService, ledgerEntryRepository,
                 refundRepository, new PayeeScopeResolver(), feePolicyResolver, feeRecoveryBalanceRepository);
@@ -94,6 +94,126 @@ class ConnectChargeServiceRefundTest {
 
     private void givenPayeeResolves() {
         lenient().when(connectAccountRepository.findById(PAYEE_ACCOUNT_ID)).thenReturn(Optional.of(payeeAccount()));
+    }
+
+    @Test
+    @DisplayName("承認プレビューは既存の両モードの実Stripe額とフラグを示す")
+    void refundPreview_preservesBothModes() {
+        ConnectChargeService svc = service();
+        givenPayeeResolves();
+        given(escrowTransactionRepository.findById(ESCROW_ID)).willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
+        given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of());
+        given(stripePaymentProvider.resolveTransferIdFromPaymentIntent("pi_abc")).willReturn("tr_xyz");
+        given(stripePaymentProvider.retrieveTransferDestination("tr_xyz")).willReturn("acct_payee");
+        var payer = svc.previewRefund(ESCROW_ID, 100L, FeeBearer.PAYER, ACTOR_USER_ID);
+        assertThat(payer.settlementAmount()).isEqualTo(100L);
+        assertThat(payer.stripeRefundAmount()).isEqualTo(100L);
+        assertThat(payer.residualBefore()).isEqualTo(9750L);
+        assertThat(payer.explicitTransferReversal()).isTrue();
+        assertThat(payer.reverseTransfer()).isFalse();
+        assertThat(payer.refundApplicationFee()).isFalse();
+        var payee = svc.previewRefund(ESCROW_ID, 100L, FeeBearer.PAYEE, ACTOR_USER_ID);
+        assertThat(payee.stripeRefundAmount()).isEqualTo(105L);
+        assertThat(payee.explicitTransferReversal()).isFalse();
+        assertThat(payee.reverseTransfer()).isTrue();
+        assertThat(payee.refundApplicationFee()).isTrue();
+        verify(stripePaymentProvider, never()).reverseTransfer(anyString(), anyLong(), anyString());
+        verify(stripePaymentProvider, never()).createConnectRefund(anyString(), anyLong(), anyString(), anyBoolean(), anyBoolean(), anyString());
+    }
+
+    @Test
+    void 受取側負担の承認済み返金は同じ試行metadataをStripeへ送る() {
+        var svc = service();
+        var captured = escrow(EscrowStatus.CAPTURED);
+        var attempt = UUID.randomUUID();
+        givenPayeeResolves();
+        given(escrowTransactionRepository.findById(ESCROW_ID)).willReturn(Optional.of(captured));
+        given(escrowTransactionRepository.findByIdForUpdate(ESCROW_ID)).willReturn(Optional.of(captured));
+        given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of());
+        given(stripePaymentProvider.resolveTransferIdFromPaymentIntent("pi_abc")).willReturn("tr_xyz");
+        given(stripePaymentProvider.retrieveTransferDestination("tr_xyz")).willReturn("acct_payee");
+        given(stripePaymentProvider.createConnectRefund(anyString(), anyLong(), anyString(), anyBoolean(), anyBoolean(), anyString(), any()))
+                .willReturn(new StripePaymentProvider.ConnectRefundInfo("re_approved", "pending"));
+        given(escrowTransactionRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+        given(refundRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+        given(ledgerEntryRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
+        var quote = svc.previewRefund(ESCROW_ID, 100L, FeeBearer.PAYEE, ACTOR_USER_ID);
+        svc.refundInApprovedTransaction(ESCROW_ID, 100L, FeeBearer.PAYEE, null, null, ACTOR_USER_ID, quote, attempt);
+        var metadata = java.util.Map.of("mannschaftEscrowRefundAttempt", attempt.toString(),
+                "mannschaftEscrowId", ESCROW_ID.toString(), "mannschaftRefundActor", Long.toString(ACTOR_USER_ID),
+                "mannschaftFeeBearer", "PAYEE", "mannschaftRefundSequence", "1");
+        verify(stripePaymentProvider).createConnectRefund(eq("pi_abc"), eq(105L),
+                eq("requested_by_customer"), eq(true), eq(true), anyString(), eq(metadata));
+        verify(stripePaymentProvider, never()).reverseTransfer(anyString(), anyLong(), anyString(), any());
+    }
+
+    @org.junit.jupiter.params.ParameterizedTest
+    @org.junit.jupiter.params.provider.EnumSource(FeeBearer.class)
+    void 照合済み既存返金の記帳はStripe書込みを再実行しない(FeeBearer bearer) {
+        var svc = service();
+        var captured = escrow(EscrowStatus.CAPTURED);
+        givenPayeeResolves();
+        given(escrowTransactionRepository.findById(ESCROW_ID)).willReturn(Optional.of(captured));
+        given(escrowTransactionRepository.findByIdForUpdate(ESCROW_ID)).willReturn(Optional.of(captured));
+        given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of());
+        given(stripePaymentProvider.resolveTransferIdFromPaymentIntent("pi_abc")).willReturn("tr_xyz");
+        given(stripePaymentProvider.retrieveTransferDestination("tr_xyz")).willReturn("acct_payee");
+        given(escrowTransactionRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+        given(refundRepository.save(any())).willAnswer(inv -> inv.getArgument(0));
+        given(ledgerEntryRepository.saveAll(any())).willAnswer(inv -> inv.getArgument(0));
+        var quote = svc.previewRefund(ESCROW_ID, 100L, bearer, ACTOR_USER_ID);
+        var result = svc.recoverApprovedRefund(ESCROW_ID, 100L, bearer, null, null, ACTOR_USER_ID, quote,
+                UUID.randomUUID(), new StripePaymentProvider.ConnectRefundInfo("re_existing", "succeeded"));
+        assertThat(result.refundedAmount()).isEqualTo(100L);
+        ArgumentCaptor<RefundEntity> saved = ArgumentCaptor.forClass(RefundEntity.class);
+        verify(refundRepository).save(saved.capture());
+        assertThat(saved.getValue().getStripeRefundId()).isEqualTo("re_existing");
+        assertThat(saved.getValue().getStatus()).isEqualTo(RefundStatus.SUCCEEDED);
+        verify(stripePaymentProvider, never()).createConnectRefund(anyString(), anyLong(), anyString(), anyBoolean(), anyBoolean(), anyString());
+        verify(stripePaymentProvider, never()).createConnectRefund(anyString(), anyLong(), anyString(), anyBoolean(), anyBoolean(), anyString(), any());
+        verify(stripePaymentProvider, never()).reverseTransfer(anyString(), anyLong(), anyString());
+        verify(stripePaymentProvider, never()).reverseTransfer(anyString(), anyLong(), anyString(), any());
+    }
+
+    @Test
+    void 確定済みの巻戻しから続行する返金は同じ試行のRefundだけを送る() {
+        var svc = service();
+        givenPayeeResolves();
+        var captured = escrow(EscrowStatus.CAPTURED);
+        given(escrowTransactionRepository.findByIdForUpdate(ESCROW_ID)).willReturn(Optional.of(captured));
+        given(escrowTransactionRepository.findById(ESCROW_ID)).willReturn(Optional.of(captured));
+        given(refundRepository.findByEscrowTransactionId(ESCROW_ID)).willReturn(List.of());
+        given(stripePaymentProvider.resolveTransferIdFromPaymentIntent("pi_abc")).willReturn("tr_xyz");
+        given(stripePaymentProvider.retrieveTransferDestination("tr_xyz")).willReturn("acct_payee");
+        var quote = svc.previewRefund(ESCROW_ID, 100L, FeeBearer.PAYER, ACTOR_USER_ID);
+        var attempt = EscrowRefundAttempt.builder().escrowId(ESCROW_ID).actorUserId(ACTOR_USER_ID)
+                .operation("REFUND").feeBearer(FeeBearer.PAYER).requestedAmount(100L).settlementAmount(100L)
+                .stripeRefundAmount(100L).currency("JPY").stripePaymentIntentId("pi_abc").stripeChargeId("ch_test")
+                .stripeTransferId("tr_xyz").status(EscrowRefundAttempt.Status.RESERVED).refundSequence(1)
+                .residualBefore(9750L).stripeRefundedBefore(0L)
+                .payerDispatchStage(EscrowRefundAttempt.PayerDispatchStage.READY).build();
+        attempt.setId(UUID.randomUUID());
+        var metadata = EscrowRefundRecoveryService.stripeEvidenceMetadata(attempt);
+        var reversal = new StripePaymentProvider.EscrowReversalDetails("trr_same", "tr_xyz", 100L, "jpy", metadata);
+        given(stripePaymentProvider.findEscrowReversal("tr_xyz", attempt.getId().toString())).willReturn(Optional.of(reversal));
+        given(stripePaymentProvider.retrieveEscrowReversal("tr_xyz", "trr_same")).willReturn(reversal);
+        String refundKey = "refund-" + ESCROW_ID + "-1";
+        given(stripePaymentProvider.createConnectRefund("pi_abc", 100L, "requested_by_customer", false, false, refundKey, metadata))
+                .willReturn(new StripePaymentProvider.ConnectRefundInfo("re_same", "pending"));
+
+        assertThatThrownBy(() -> svc.refundInApprovedTransaction(
+                ESCROW_ID, 100L, FeeBearer.PAYER, null, null, ACTOR_USER_ID, quote, attempt.getId()))
+                .isInstanceOf(BusinessException.class);
+        attempt.markSending();
+        attempt.recordPayerReversal(svc.reverseApprovedPayerTransfer(attempt, quote));
+        verify(stripePaymentProvider, never()).createConnectRefund(anyString(), anyLong(), anyString(),
+                anyBoolean(), anyBoolean(), anyString(), any());
+        attempt.claimPayerRefund();
+        svc.sendApprovedPayerRefund(attempt, quote, ACTOR_USER_ID);
+
+        verify(stripePaymentProvider).reverseTransfer("tr_xyz", 100L, "reversal-" + ESCROW_ID + "-1", metadata);
+        verify(stripePaymentProvider).createConnectRefund("pi_abc", 100L, "requested_by_customer", false, false,
+                refundKey, metadata);
     }
 
     @Test
@@ -368,6 +488,23 @@ class ConnectChargeServiceRefundTest {
 
         verify(stripePaymentProvider, never()).createConnectRefund(anyString(), anyLong(), anyString(),
                 anyBoolean(), anyBoolean(), anyString());
+    }
+
+    @Test
+    void 組織の返金権限拒否を従来どおり403に変換する() {
+        var svc = service();
+        var account = ConnectAccountEntity.builder().scopeKind(ScopeKind.ORG).scopeId(77L).organizationId(77L)
+                .stripeAccountId("acct_org").payoutsEnabled(true).build();
+        account.setId(PAYEE_ACCOUNT_ID);
+        given(connectAccountRepository.findById(PAYEE_ACCOUNT_ID)).willReturn(Optional.of(account));
+        given(escrowTransactionRepository.findByIdForUpdate(ESCROW_ID)).willReturn(Optional.of(escrow(EscrowStatus.CAPTURED)));
+        org.mockito.BDDMockito.willThrow(new BusinessException(com.mannschaft.app.common.CommonErrorCode.COMMON_002))
+                .given(accessControlService).checkAdminOrHasPermission(ACTOR_USER_ID, 77L, "ORGANIZATION", "MANAGE_RECRUITMENTS");
+        assertThatThrownBy(() -> svc.refund(ESCROW_ID, 100L, FeeBearer.PAYER, null, null, ACTOR_USER_ID))
+                .isInstanceOf(BusinessException.class)
+                .extracting(e -> ((BusinessException) e).getErrorCode()).isEqualTo(ConnectPaymentErrorCode.PAYMENT_FORBIDDEN);
+        verify(stripePaymentProvider, never()).reverseTransfer(anyString(), anyLong(), anyString());
+        verify(stripePaymentProvider, never()).createConnectRefund(anyString(), anyLong(), anyString(), anyBoolean(), anyBoolean(), anyString());
     }
 
     @Test

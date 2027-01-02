@@ -12,9 +12,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.web.servlet.MockMvc;
 
 import java.nio.ByteBuffer;
+import java.util.Map;
+import java.util.List;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import com.mannschaft.app.common.security.VerifiedAccessToken;
 import java.util.UUID;
 
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.authentication;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -114,8 +119,11 @@ class BillingPortalSessionApiIT extends AbstractMySqlIntegrationTest {
     @Test
     @DisplayName("AC63_Customer が ACTIVE 以外なら Portal を開始せず 409")
     void AC63_ACTIVE以外は409() throws Exception {
+        var auth = new UsernamePasswordAuthenticationToken(String.valueOf(ACTOR_ID), null, List.of());
+        auth.setDetails(Map.of("jti", "portal-inactive-test"));
         mockMvc.perform(post(PATH)
-                        .with(user(String.valueOf(ACTOR_ID)))
+                        .with(authentication(auth))
+                        .requestAttr(VerifiedAccessToken.REQUEST_ATTRIBUTE, new VerifiedAccessToken(ACTOR_ID, "portal-inactive-test", 9999999999L))
                         .header("Idempotency-Key", KEY)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(body(INACTIVE_SCOPE_ID)))

@@ -112,6 +112,49 @@
       "close": "Cerrar"
     },
     "manage": {
+      "handover": {
+        "registerCard": "Registrar una tarjeta para este cobro",
+        "saveCard": "Guardar tarjeta",
+        "finalizeCard": "Consultar el registro",
+        "registrationFailed": "No se pudo registrar la tarjeta.",
+        "firstCharge": "Fecha del primer cobro",
+        "retry": "Volver a autorizar el primer cobro",
+        "retryBy": "Plazo para volver a autorizar {date}",
+        "phase": {
+          "SCHEDULED": "El primer cobro está programado.",
+          "COLLECTING": "Estamos comprobando el primer cobro.",
+          "REAPPROVAL_REQUIRED": "El primer cobro requiere una nueva autorización.",
+          "PAID": "Se ha confirmado el primer pago.",
+          "EXPIRED": "El plazo para autorizar de nuevo el primer cobro ha vencido."
+        },
+        "title": "Transferencia de la facturación",
+        "action": "Asumir la facturación",
+        "accepted": "Se ha aceptado la transferencia.",
+        "paymentMethodRequired": "Añade un método de pago y vuelve a intentarlo.",
+        "failed": "No se pudo transferir la facturación."
+      },
+      "contractPaymentMethod": {
+        "registerNote": "Después de registrar la tarjeta, selecciónala y verifica tu identidad para aplicarla a este contrato.",
+        "open": "Consultar o cambiar la tarjeta del contrato",
+        "contract": "Contrato {product} (ID {id})",
+        "current": "Tarjeta de este contrato: {card}",
+        "maskedCard": "{brand} •••• {last4}",
+        "newCard": "Tarjeta guardada para aplicar a este contrato",
+        "selectCard": "Selecciona una tarjeta",
+        "confirm": "Continuar para verificar tu identidad",
+        "confirmNote": "No se realizará ningún cargo ahora. La tarjeta seleccionada se usará para futuras facturas de este contrato.",
+        "noCard": "No hay tarjetas guardadas aptas para este contrato.",
+        "alreadyApplied": "La tarjeta guardada apta ya está aplicada a este contrato.",
+        "unavailable": "En este momento no se puede cambiar la tarjeta de este contrato.",
+        "success": "La tarjeta se aplicó a este contrato.",
+        "pendingResult": "No se pudo confirmar el resultado del cambio de tarjeta.",
+        "retry": "Volver a consultar la misma solicitud",
+        "refresh": "Actualizar los datos del contrato",
+        "forbidden": "Solo la persona responsable de los pagos de este contrato puede cambiar su tarjeta.",
+        "changed": "El estado del contrato o de la tarjeta ha cambiado. Actualiza los datos y vuelve a intentarlo.",
+        "failed": "No se pudieron verificar los datos de la tarjeta de este contrato."
+      },
+      "portal": {"title": "Gestionar información de facturación", "description": "Gestiona los métodos de pago guardados, los datos de facturación y el historial de facturas en Stripe.", "action": "Abrir información de facturación", "failed": "No se pudo abrir la información de facturación."},
       "title": "Facturación y gestión de planes",
       "personalTitle": "Facturación y gestión de planes",
       "teamTitle": "Facturación y gestión de planes del equipo",
@@ -137,6 +180,7 @@
       "cancelReservationTitle": "¿Programar la cancelación?",
       "cancelReservationBody": "Podrá usarlo hasta el {endDate}. No se le facturará a partir del {nextBillingDate}.",
       "resumeCancelCta": "Deshacer la cancelación programada",
+      "resumePaymentNotice": "Esta acción no genera un cobro inmediato. En la próxima facturación se utilizará el método de pago predeterminado de ese momento.",
       "resumeSuccess": "Se ha deshecho la cancelación programada. Puede seguir usando el servicio",
       "sourceBadge": {
         "plan": "Plan",
@@ -170,7 +214,9 @@
         "expiresAtNotice": "Si el pago no se completa antes del {date}, este cambio se cancelará automáticamente",
         "expiresAtUnknownNotice": "Estamos comprobando la fecha límite de pago. Si el pago no se completa, este cambio se cancelará automáticamente más adelante.",
         "confirmCta": "Confirmar este cambio",
+        "checkPaymentStatus": "Consultar el estado del pago",
         "resumePaymentActionCta": "Reanudar el pago",
+        "openStripeInvoiceCta": "Abrir factura de Stripe (nueva pestaña)",
         "cancelCta": "Cancelar"
       },
       "help": {

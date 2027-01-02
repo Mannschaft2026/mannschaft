@@ -93,6 +93,7 @@ export interface MarketRefundRequest {
   feeBearer?: FeeBearer | null
   reason?: string | null
   reasonDetail?: string | null
+  transactionId?: string
 }
 
 /**
@@ -123,6 +124,7 @@ export interface ReceivedEscrowResponse {
   chargeAmount: number
   applicationFeeAmount: number
   refundedAmount: number
+  currency: string
   createdAt: string
 }
 
@@ -159,7 +161,7 @@ export interface MarketRefundResponse {
  * （payment/escrow/dto/RecruitmentPaymentResponse.java と 1:1）。
  *
  * 金額はすべて最小通貨単位（円整数・BE は long）。
- *   - clientSecret: 支払者本人 × PENDING_CONFIRMATION 時のみ非 null（Stripe.js で confirm する）。
+ *   - clientSecret: 通常照会では null。承認済み API で取得する。
  *   - escrowTransactionId: エスクロー取引 ID（UUID 文字列）。返金 EP の {id} に渡す。
  *   - faceAmount: 額面（受取側が設定した謝礼の元値）。
  *   - chargeAmount: 課金額（支払者への実請求額＝額面 + 支払手数料）。
@@ -172,4 +174,6 @@ export interface RecruitmentPaymentResponse {
   faceAmount: number
   chargeAmount: number
   applicationFeeAmount: number
+  currency: string
+  confirmationRequired: boolean
 }
