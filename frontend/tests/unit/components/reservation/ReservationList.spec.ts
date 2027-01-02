@@ -130,7 +130,7 @@ describe('ReservationList.vue（mine モード）', () => {
     })
     await new Promise(r => setTimeout(r, 0))
 
-    expect(wrapper.text()).toContain('2026-07-10')
+    expect(wrapper.text()).toContain('07/10/2026')
     expect(wrapper.text()).toContain('Time unavailable - 11:00')
     expect(wrapper.text()).toContain('Bookable item unavailable')
     expect(wrapper.text()).toContain('History menu')

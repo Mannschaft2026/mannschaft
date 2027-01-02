@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import type { ReservationResponse, RecurringCancelDto } from '~/types/reservation'
 import type { ReservationCancelScope } from '~/composables/useReservationApi'
+import { formatNumericLocalDate } from '~/utils/localDate'
 
 const props = withDefaults(defineProps<{
   teamId: string
@@ -22,7 +23,7 @@ const props = withDefaults(defineProps<{
  */
 const emit = defineEmits<{ changed: [] }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const reservationApi = useReservationApi()
 const notification = useNotification()
 const confirm = useConfirm()
@@ -332,7 +333,7 @@ defineExpose({ refresh: loadReservations })
       <Column :header="t('reservation.column.datetime')" style="width: 200px">
         <template #body="{ data }">
           <div class="text-sm">
-            <p class="font-medium">{{ data.slot?.slotDate || t('reservation.history.date_unavailable') }}</p>
+            <p class="font-medium">{{ formatNumericLocalDate(data.slot?.slotDate, locale) || t('reservation.history.date_unavailable') }}</p>
             <p class="text-surface-500">
               {{ data.slot?.startTime || t('reservation.history.time_unavailable') }} - {{ endTimeLabel(data) }}
             </p>
@@ -470,7 +471,7 @@ defineExpose({ refresh: loadReservations })
               :key="`${w.date}-${idx}`"
               class="flex justify-between gap-2 text-xs"
             >
-              <span>{{ w.date }}</span>
+              <span>{{ formatNumericLocalDate(w.date, locale) }}</span>
               <span class="text-surface-500">{{ skipReasonLabel(w.reason) }}</span>
             </li>
           </ul>

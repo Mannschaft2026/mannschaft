@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import type { AdRateCardResponse, PricingModel } from '~/types/advertiser'
+import { formatNumericLocalDate } from '~/utils/localDate'
 
 definePageMeta({ middleware: ['auth', 'system-admin'] })
 const advertiserApi = useAdvertiserApi()
 const { success, error: showError } = useNotification()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 
 const rateCards = ref<AdRateCardResponse[]>([])
 const loading = ref(true)
@@ -101,9 +102,11 @@ onMounted(load)
       <Column field="minDailyBudget" :header="$t('advertising.rate_cards.col_min_daily_budget')">
         <template #body="{ data }">¥{{ data.minDailyBudget.toLocaleString() }}</template>
       </Column>
-      <Column field="effectiveFrom" :header="$t('advertising.rate_cards.col_effective_from')" />
+      <Column field="effectiveFrom" :header="$t('advertising.rate_cards.col_effective_from')">
+        <template #body="{ data }">{{ formatNumericLocalDate(data.effectiveFrom, locale) }}</template>
+      </Column>
       <Column field="effectiveUntil" :header="$t('advertising.rate_cards.col_effective_until')">
-        <template #body="{ data }">{{ data.effectiveUntil || $t('advertising.rate_cards.unlimited') }}</template>
+        <template #body="{ data }">{{ formatNumericLocalDate(data.effectiveUntil, locale) || $t('advertising.rate_cards.unlimited') }}</template>
       </Column>
       <Column header="">
         <template #body="{ data }">

@@ -1,7 +1,7 @@
 /**
  * 日付だけの値（期限・活動日など）を画面の言語の書き方で出す — 実機 E2E（CMP-260905-2214）
  *
- * 対象: チームのプロジェクト一覧と年間計画、システム管理の組織一覧。API モックなし。プロジェクトは自分で作り、最後に消す。
+ * 対象: チームのプロジェクト一覧と年間計画、システム管理の組織一覧と広告料金。API モックなし。プロジェクトと料金は自分で作り、最後に消す。
  */
 import { expect, test } from '@playwright/test'
 import { loginViaApi } from '../fixtures/auth'
@@ -52,7 +52,7 @@ test('プロジェクトの期限と年間計画の月が、6言語それぞれ�
   }
 })
 
-test('システム管理の組織一覧の登録日が、6言語それぞれの書き方で出る', async ({ page }, info) => {
+test('システム管理の組織一覧の登録日と広告料金の適用開始日が、6言語それぞれの書き方で出る', async ({ page }, info) => {
   test.setTimeout(600_000)
   await loginAsOperator(page)
   const me = (await (await page.request.get(`${BE}/api/v1/users/me`)).json()) as { data: { locale: Lang | null } }
@@ -61,6 +61,14 @@ test('システム管理の組織一覧の登録日が、6言語それぞれの�
     ja: /^\d{4}\/\d{2}\/\d{2}$/, en: /^\d{2}\/\d{2}\/\d{4}$/, zh: /^\d{4}\/\d{2}\/\d{2}$/,
     ko: /^\d{4}\. \d{2}\. \d{2}\.$/, es: /^\d{2}\/\d{2}\/\d{4}$/, de: /^\d{2}\.\d{2}\.\d{4}$/,
   }
+  const FROM: Record<Lang, string> = {
+    ja: '2028/04/05', en: '04/05/2028', zh: '2028/04/05', ko: '2028. 04. 05.', es: '05/04/2028', de: '05.04.2028',
+  }
+  const created = await page.request.post(`${BE}/api/v1/system-admin/ad-rate-cards`, {
+    data: { pricingModel: 'CPM', unitPrice: 777, minDailyBudget: 1000, effectiveFrom: '2028-04-05' },
+  })
+  expect(created.status(), await created.text()).toBe(201)
+  const card = ((await created.json()) as { data: { id: number } }).data.id
   let current: Lang = original
   try {
     for (const lang of LANGS) {
@@ -71,8 +79,14 @@ test('システム管理の組織一覧の登録日が、6言語それぞれの�
       await expect(rows.first().getByText(SHAPE[lang])).toBeVisible({ timeout: 60_000 })
       await expect(rows.getByText(/\d{4}-\d{2}-\d{2}/)).toHaveCount(0)
       await shot(page, info, `organizations-${lang}`)
+
+      await open(page, '/admin/ad-rate-cards', lang)
+      await expect(page.locator('main tbody').getByText(FROM[lang], { exact: true })).toBeVisible({ timeout: 60_000 })
+      await expect(page.locator('main tbody').getByText(/\d{4}-\d{2}-\d{2}/)).toHaveCount(0)
+      await shot(page, info, `ad-rate-cards-${lang}`)
     }
   } finally {
+    expect((await page.request.delete(`${BE}/api/v1/system-admin/ad-rate-cards/${card}`)).ok(), '料金の後始末').toBe(true)
     await switchLanguage(page, current, original)
   }
 })
