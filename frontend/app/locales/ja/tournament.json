@@ -310,12 +310,6 @@
       "back": "大会詳細に戻る",
       "rank": "順位",
       "team": "チーム",
-      "played": "試合数",
-      "winDrawLoss": "勝/分/敗",
-      "goalDiff": "得失点差",
-      "setsWonLost": "勝S/敗S",
-      "points": "勝点",
-      "form": "直近フォーム",
       "recalculate": "再計算",
       "recalculated": "順位表を再計算しました",
       "recalculateFailed": "順位表の再計算に失敗しました",
@@ -323,7 +317,28 @@
       "pdfFailed": "PDFの出力に失敗しました",
       "empty": "順位データがありません",
       "noDivisions": "部門が登録されていません",
-      "loadFailed": "順位表の取得に失敗しました"
+      "loadFailed": "順位表の取得に失敗しました",
+      "short": {
+        "played": "試",
+        "winDrawLoss": "勝/分/敗",
+        "goalDiff": "得失",
+        "setsWonLost": "勝S/敗S",
+        "points": "勝点",
+        "form": "直近"
+      },
+      "full": {
+        "played": "試合数",
+        "winDrawLoss": "勝ち/引き分け/負け",
+        "goalDiff": "得失点差",
+        "setsWonLost": "勝ちセット/負けセット",
+        "points": "勝ち点",
+        "form": "直近フォーム"
+      },
+      "formLetter": {
+        "W": "勝ち",
+        "D": "引き分け",
+        "L": "負け"
+      }
     },
     "rankings": {
       "title": "ランキング",

@@ -52,3 +52,37 @@ describe('matchdayViewsFromPublic', () => {
     expect(matchdayViewsFromPublic([md], labels)[0]!.groups).toHaveLength(2)
   })
 })
+
+describe('bracketRoundsFromPublic の勝者の強調（CMP-261216-1827 アリシゼーション ④）', () => {
+  const round = (m: PublicMatchday['matches']): PublicMatchday[] => [{ id: 1, name: 'SF', matchdayNumber: 1, matches: m }]
+
+  it('BYE（相手がいない枠）: BE の生成の形（result=BYE・勝者なし）は勝ちにしない', () => {
+    const [r] = bracketRoundsFromPublic(round([
+      { id: 1, matchNumber: 1, home: team(9), away: undefined, result: 'BYE', status: 'SCHEDULED' },
+    ]), labels)
+    expect(r!.matches[0]).toMatchObject({ homeWon: false, awayWon: false })
+  })
+
+  it('BYE（相手がいない枠）: 勝ち上がる側の勝者 ID が入っていても（実機検証の seed の形）点数が無いので勝ちにしない', () => {
+    const [r] = bracketRoundsFromPublic(round([
+      { id: 1, matchNumber: 1, home: team(9), away: undefined, winnerParticipantId: 9, result: 'BYE', status: 'SCHEDULED' },
+    ]), labels)
+    expect(r!.matches[0]).toMatchObject({ homeWon: false, awayWon: false })
+  })
+
+  it('点数の無い未戦の試合は勝者 ID が入っていても勝ちにしない', () => {
+    const [r] = bracketRoundsFromPublic(round([
+      { id: 1, matchNumber: 1, home: team(1), away: team(2), winnerParticipantId: 2, result: 'PENDING', status: 'SCHEDULED' },
+    ]), labels)
+    expect(r!.matches[0]).toMatchObject({ homeWon: false, awayWon: false })
+  })
+
+  it('点数のある試合・不戦勝の結果がある試合は勝者を勝ちにする', () => {
+    const [r] = bracketRoundsFromPublic(round([
+      { id: 1, matchNumber: 1, home: team(1), away: team(2), winnerParticipantId: 1, homeScore: 2, awayScore: 0, result: 'HOME_WIN', status: 'COMPLETED' },
+      { id: 2, matchNumber: 2, home: team(3), away: team(4), winnerParticipantId: 4, result: 'FORFEIT_AWAY_WIN', status: 'COMPLETED' },
+    ]), labels)
+    expect(r!.matches[0]).toMatchObject({ homeWon: true, awayWon: false })
+    expect(r!.matches[1]).toMatchObject({ homeWon: false, awayWon: true })
+  })
+})
