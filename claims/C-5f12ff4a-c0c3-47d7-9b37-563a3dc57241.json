@@ -1,0 +1,17 @@
+{
+  "id": "C-5f12ff4a-c0c3-47d7-9b37-563a3dc57241",
+  "cmp": "CMP-260905-2214",
+  "owner": "8dc16ee1-cda3-42c8-84db-9995bc7eeef1",
+  "paths": [
+    "frontend/app/components/reservation/ReservationList.vue",
+    "frontend/app/components/reservation/ReservationUnavailabilityManager.vue",
+    "frontend/app/pages/admin/ad-rate-cards.vue",
+    "frontend/tests/unit/i18n/raw-local-dates.spec.ts",
+    "frontend/tests/unit/components/reservation/ReservationList.spec.ts",
+    "frontend/tests/unit/i18n/ad-rate-cards-notification-settings-locale.spec.ts",
+    "frontend/app/components/reservation/ReservationUnavailabilityManager.manualDates.spec.ts"
+  ],
+  "summary": "予約の一覧・受付停止・広告料金の日付を言語の書式にする（ユーザー承認で #6766・#6920・#6712 を待たずに実施）",
+  "claimedAt": "2027-01-02T07:36:00.689Z",
+  "reviewAt": "2027-01-03T07:36:00.689Z"
+}
