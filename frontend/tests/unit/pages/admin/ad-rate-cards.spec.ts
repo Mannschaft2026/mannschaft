@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeAll, beforeEach, vi } from 'vitest'
-import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { mockNuxtImport, mountSuspended } from '@nuxt/test-utils/runtime'
 import AdRateCardsPage from '~/pages/admin/ad-rate-cards.vue'
 
 /**
@@ -15,6 +15,7 @@ import AdRateCardsPage from '~/pages/admin/ad-rate-cards.vue'
  */
 
 const adminGetRateCards = vi.fn()
+mockNuxtImport('useConfirm', () => () => ({ require: vi.fn() }))
 
 vi.mock('~/composables/useAdvertiserApi', () => ({
   useAdvertiserApi: () => ({

@@ -5,6 +5,8 @@ definePageMeta({ middleware: ['auth', 'system-admin'] })
 const advertiserApi = useAdvertiserApi()
 const { success, error: showError } = useNotification()
 const { t } = useI18n()
+const { confirmAction, closeConfirm } = useConfirmDialog()
+onUnmounted(closeConfirm)
 
 const rateCards = ref<AdRateCardResponse[]>([])
 const loading = ref(true)
@@ -61,13 +63,21 @@ async function create() {
   finally { creating.value = false }
 }
 
-async function remove(id: number) {
-  try {
-    await advertiserApi.adminDeleteRateCard(id)
-    success(t('advertising.rate_cards.deleted'))
-    await load()
-  }
-  catch { showError(t('advertising.rate_cards.delete_failed')) }
+function remove(id: number) {
+  confirmAction({
+    header: t('dialog.confirm_title'),
+    message: t('dialog.confirm_delete'),
+    acceptLabel: t('button.delete'),
+    rejectLabel: t('button.cancel'),
+    onAccept: async () => {
+      try {
+        await advertiserApi.adminDeleteRateCard(id)
+        success(t('advertising.rate_cards.deleted'))
+        await load()
+      }
+      catch { showError(t('advertising.rate_cards.delete_failed')) }
+    },
+  })
 }
 
 onMounted(load)
