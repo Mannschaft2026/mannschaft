@@ -1,0 +1,123 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261217-1435",
+  "scope": "app",
+  "implementation": {
+    "pr": 7153,
+    "sha": "73a3d528c768d30b12bec3cb6ee7178236569971"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "下書きを見られるのは、募集を管理できる人と在籍中の作成者本人だけ。サポーター化した作成者は見るだけ",
+      "tests": [
+        {
+          "name": "RecruitmentDraftVisibilityContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentDraftVisibilityContractIT.java"
+        },
+        {
+          "name": "立場横断の実機確認",
+          "evidence": "docs/evidence/CMP-261217-1435.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "見られない下書きは一覧に出さず、件数にも数えない（自分の下書きは含める）",
+      "tests": [
+        {
+          "name": "RecruitmentDraftVisibilityContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentDraftVisibilityContractIT.java"
+        },
+        {
+          "name": "立場横断の実機確認",
+          "evidence": "docs/evidence/CMP-261217-1435.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "見られない人には、詳細・試算・申込・書き込みを不在と同じ 404 R001 にし、DB を変えない",
+      "tests": [
+        {
+          "name": "RecruitmentDraftVisibilityContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentDraftVisibilityContractIT.java"
+        },
+        {
+          "name": "RecruitmentManagePermissionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentManagePermissionContractIT.java"
+        },
+        {
+          "name": "RecruitmentListingTemplateScopeContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentListingTemplateScopeContractIT.java"
+        },
+        {
+          "name": "立場横断の実機確認",
+          "evidence": "docs/evidence/CMP-261217-1435.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "下書きを見られるが書き込めない人は 403 COMMON_002",
+      "tests": [
+        {
+          "name": "RecruitmentDraftVisibilityContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentDraftVisibilityContractIT.java"
+        },
+        {
+          "name": "RecruitmentManagePermissionContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/recruitment/RecruitmentManagePermissionContractIT.java"
+        },
+        {
+          "name": "立場横断の実機確認",
+          "evidence": "docs/evidence/CMP-261217-1435.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "詳細の取得失敗で白紙にせず、404・403・その他を分けて表示する。参加状況の取得失敗は未申込扱いにしない",
+      "tests": [
+        {
+          "name": "[id].loadError.spec.ts",
+          "evidence": "frontend/app/pages/recruitment-listings/[id].loadError.spec.ts"
+        },
+        {
+          "name": "立場横断の実機確認",
+          "evidence": "docs/evidence/CMP-261217-1435.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53130609139
+    },
+    {
+      "runId": 53130609297
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7153"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-1435.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261217-1435.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "V11: 数字でない id で 400 になり、再試行しても直らないエラーが出ていた",
+      "test": "[id].loadError.spec.ts",
+      "redEvidence": "https://github.com/Mannschaft2026/mannschaft/pull/7194",
+      "greenEvidence": "https://github.com/Mannschaft2026/mannschaft/blob/67c80bc963050c6776a157b8954b8791e7f586e1/frontend/app/pages/recruitment-listings/%5Bid%5D.loadError.spec.ts"
+    }
+  ]
+}
