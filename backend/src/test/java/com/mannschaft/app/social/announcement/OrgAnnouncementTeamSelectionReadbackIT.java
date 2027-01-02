@@ -774,13 +774,7 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
          */
         private void assertNoTrace(Observed o, AnnouncementFeedEntity feed, String who) {
             assertThat(o.fields()).as(o.label() + "（T3 のダッシュボードに項目が無い）").isEqualTo(Map.of("掲載", "なし"));
-            List<Map<String, Object>> items = teamNotices(people.get(who), t3);
-            assertThat(items).as(o.label() + "（T3 の応答に ID・題名・抜粋・元の ID が無い）")
-                    .noneMatch(i -> feed.getId().equals(asLong(i.get("id")))
-                            || feed.getTitleCache().equals(i.get("title_cache"))
-                            || feed.getExcerptCache().equals(i.get("excerpt_cache"))
-                            || (feed.getSourceId().equals(asLong(i.get("source_id")))
-                                && feed.getSourceType().name().equals(i.get("source_type"))));
+            assertNoTraceInTeamNotices(who, t3, o.label(), feed);
         }
 
         /** 最終結果が LOCKED の項目の形（題名だけ。元の種別・ID・抜粋・宛先の記録のキーが無い）を主張する（D7・D8）。 */
@@ -871,10 +865,7 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             assertThat(beforeDeleteOnT3).as("陽性対照: 削除前は T3 のダッシュボードに掲載される").isTrue();
             assertThat(onDashboardSingle).as("S3 の後: T3 のダッシュボードに掲載されない").isFalse();
             assertThat(onDashboardBatch).isFalse();
-            assertThat(teamNotices(people.get(who), t3)).as("T3 の応答に題名・抜粋・元の ID が無い")
-                    .noneMatch(i -> List.of(single.getTitleCache(), batch.getTitleCache()).contains(i.get("title_cache"))
-                            || List.of(single.getExcerptCache(), batch.getExcerptCache()).contains(i.get("excerpt_cache"))
-                            || List.of(thread1.getId(), thread2.getId()).contains(asLong(i.get("source_id"))));
+            assertNoTraceInTeamNotices(who, t3, "S3 の後の T3", single, batch);
             assertThat(previewSingle).as("プレビューは元スレッドが読めないので 404").isEqualTo("404");
             assertThat(previewBatch).isEqualTo("404");
             assertThat(singleRead).as("S3 の後: 単件の既読は 404").isEqualTo(404);
@@ -900,18 +891,21 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             boolean onT1Single = teamNotice("M1", t1, single.getId()).isPresent();
             boolean onT1Batch = teamNotice("M1", t1, batch.getId()).isPresent();
             String previewSingle = observePreview(single, "M1");
+            String previewBatch = observePreview(batch, "M1");
             int singleRead = singleReadStatus(single, "M1");
             int batchMarked = readBatchMarked(List.of(batch.getId()), "M1");
             System.out.println("AC-B8d RECORD who=M1 削除前のプレビュー=" + beforeDelete + " 削除前の掲載T1=" + beforeDeleteOnT1
                     + " single=" + single.getId() + " dashboardT1=" + onT1Single + " preview=" + previewSingle
                     + " singleRead=" + singleRead + " | batch=" + batch.getId() + " dashboardT1=" + onT1Batch
-                    + " readBatchMarked=" + batchMarked);
+                    + " preview=" + previewBatch + " readBatchMarked=" + batchMarked);
 
             assertThat(beforeDelete).as("陽性対照: 削除前は委任 200").isEqualTo("委");
             assertThat(beforeDeleteOnT1).as("陽性対照: 削除前は T1 のダッシュボードに掲載される").isTrue();
             assertThat(onT1Single).as("S3 の後: T1 のダッシュボードに掲載されない").isFalse();
             assertThat(onT1Batch).isFalse();
-            assertThat(previewSingle).isEqualTo("404");
+            assertNoTraceInTeamNotices("M1", t1, "S3 の後の T1", single, batch);
+            assertThat(previewSingle).as("プレビューは元スレッドが読めないので 404").isEqualTo("404");
+            assertThat(previewBatch).isEqualTo("404");
             assertThat(singleRead).as("S3 の後: T1 の単件の既読は 404").isEqualTo(404);
             assertThat(countRead(single.getId(), people.get("M1"))).as("既読行は書かれない").isZero();
             assertThat(batchMarked).as("S3 の後: T1 の read-batch は 0 件").isZero();
@@ -1098,20 +1092,31 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             assertLegacyMissesT3(single);
             assertLegacyMissesT3(batch);
 
-            boolean dashSingle = teamNotice("M3", t3, single.getId()).isPresent();
+            Optional<Map<String, Object>> dashSingleItem = teamNotice("M3", t3, single.getId());
+            boolean dashSingle = dashSingleItem.isPresent();
             boolean dashBatch = teamNotice("M3", t3, batch.getId()).isPresent();
+            Map<String, String> singleFields = dashSingleItem.map(OrgAnnouncementTeamSelectionReadbackIT::fields)
+                    .orElseGet(() -> Map.of("掲載", "なし"));
             List<Long> listed = orgList("M3").ids();
             String preview = observePreview(single, "M3");
             int singleRead = singleReadStatus(single, "M3");
             int batchMarked = readBatchMarked(List.of(batch.getId()), "M3");
             System.out.println("AC-B8s RECORD single=" + single.getId() + " batch=" + batch.getId() + " dashboardT3="
-                    + dashSingle + "/" + dashBatch + " orgList=" + listed + " preview=" + preview + " singleRead="
+                    + dashSingle + "/" + dashBatch + " 項目(single)=" + singleFields + " orgList=" + listed + " preview=" + preview + " singleRead="
                     + singleRead + " readBatchMarked=" + batchMarked + " 旧判定の期待: dashboard=false/false singleRead=404"
                     + " readBatchMarked=0");
 
             assertThat(listed).as("陽性対照: 開始済みの同じ形の告知は組織一覧に出る").contains(started.getId());
             assertThat(dashSingle).as("T3 のダッシュボードに掲載（S5）").isTrue();
             assertThat(dashBatch).isTrue();
+            // 返却項目の実測（S5 は S7 の対象外。元の公開記事を読めるので FULL で元の種別・ID・抜粋を返す。残存影響として記録）
+            assertThat(singleFields).as("T3 のダッシュボードの項目（開始前でも FULL）")
+                    .containsEntry("id", "値:" + single.getId())
+                    .containsEntry("title_cache", "非空")
+                    .containsEntry("access_state", "値:FULL")
+                    .containsEntry("source_type", "値:BLOG_POST")
+                    .containsEntry("source_id", "値:" + single.getSourceId())
+                    .containsEntry("excerpt_cache", "非空");
             assertThat(listed).as("組織一覧は開始前を除く（前後で同じ）").doesNotContain(single.getId(), batch.getId());
             assertThat(preview).as("プレビューは開始前を除く（前後で同じ）").isEqualTo("404");
             assertThat(singleRead).as("単件の既読が新しく通る").isEqualTo(200);
@@ -1260,6 +1265,23 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
         List<Long> ids = new ArrayList<>();
         root.path("data").forEach(item -> ids.add(item.path("id").asLong()));
         return new OrgList(ids, root.path("meta").path("unreadCount").asLong());
+    }
+
+    /**
+     * チームのダッシュボードの応答（お知らせの全項目）に、指定した告知の痕跡が1つも無いことを主張する（T1・T3 共通。
+     * AC-B2d・AC-B8d）。痕跡 = 告知の ID、題名（title_cache）、抜粋（excerpt_cache）、元の（source_type, source_id）の組。
+     * 告知の ID で項目を探すだけでは、別の項目に題名・抜粋・元の情報が残った場合を検出できないため、全項目を走査する。
+     */
+    private void assertNoTraceInTeamNotices(String who, Long teamId, String label, AnnouncementFeedEntity... feeds) {
+        List<Map<String, Object>> items = teamNotices(people.get(who), teamId);
+        for (AnnouncementFeedEntity feed : feeds) {
+            assertThat(items).as(label + "（" + who + " の応答に告知 " + feed.getId() + " の ID・題名・抜粋・元の ID が無い）")
+                    .noneMatch(i -> feed.getId().equals(asLong(i.get("id")))
+                            || feed.getTitleCache().equals(i.get("title_cache"))
+                            || feed.getExcerptCache().equals(i.get("excerpt_cache"))
+                            || (feed.getSourceId().equals(asLong(i.get("source_id")))
+                                && feed.getSourceType().name().equals(i.get("source_type"))));
+        }
     }
 
     /** 組織一覧（limit=50）から告知 1 件の行を取り出す（無ければ試験を失敗させる）。 */
