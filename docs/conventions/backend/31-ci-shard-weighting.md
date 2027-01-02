@@ -90,7 +90,12 @@ nightly と deploy の上限は上記の既存値を維持する。
   shard の合計は `predictedShardSeconds` と同じ数え方（同じ shard に同じ構成が既にあれば読み込みは足さない）。
   `verifyShardCoverage` のログと番人の予測 max/avg 比もこの関数で求める。
 - **限界**: shard 内では `forkEvery`（180 クラス/ワーカー）ごとに JVM を作り直すため、同じ構成でも JVM の数だけ読み直す
-  （全 IT 共通の構成は shard あたり 7〜12 回）。割り当てではこれは減らない。
+  （全 IT 共通の構成は変更前に一部の shard で 10〜12 回）。JUnit のクラス順序制御は JVM 内でしか働かない。
+- **ワーカーへの配布順**（CMP-261229-2214）: 分割した通常の `:test` では、対応表上のクラス数が
+  `forkEvery` 以上の共有構成を Gradle の走査の先頭にまとめる。毎回読み直すと判定した構成は先頭に寄せない。
+  残りのクラスも未掲載分を含めて後続で走査し、両方に同じ shard・migration の選別を適用する。
+  表が空か JVM を再起動しない場合は元の順序を使う。各 JVM への配布は Gradle が決めるため、
+  変更の効果は全 shard の `[ci-ctx]` の load・reload 回数とジョブ実行時間の合計で確かめる。
 - **再生成**: `regen-shard-weights.sh` は新しい重み表をいったん一時ファイルへ書き、それを来歴に
   `scripts/regen-shard-context-groups.py --weights <一時ファイル>` が**同じ run・同じ attempt** の各 shard ジョブのログ
   （attempt 指定の jobs API。別 attempt・別 head のジョブが混じれば拒否）の `[ci-ctx]` 行から対応表を一時ファイルへ作る。
