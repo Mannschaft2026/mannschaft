@@ -33,6 +33,7 @@
 /admin/vendors                                                   # api: 機械判定
 /admin/villages/creation-requests                                # api: 機械判定
 /ads/unsubscribe                                                 # api: 機械判定
+/billing/campaign-purchase/*                                     # rule: CMP-260917-0121: 割引購入の確認・決済手段登録後の復帰。既存 /billing/plans と同じ課金（billing）の範囲外
 /billing/plans                                                   # api: 機械判定
 /committee-invitations/*                                         # api: 機械判定
 /committees/*                                                    # api: 機械判定
@@ -183,6 +184,8 @@
 /property-history                                                # rule: 物件履歴（property）は範囲外
 /property-history/*                                              # rule: 物件履歴（property）は範囲外
 /provisioning/accept                                             # api: 機械判定
+/public/organizations/*/tournaments                              # rule: CMP-261216-1827: 大会（tournament）の公開ページ（一覧・詳細）。大会は範囲外。組織ページの大会タブは画面内で閉じる
+/public/organizations/*/tournaments/*                            # rule: CMP-261216-1827: 大会（tournament）の公開ページ（一覧・詳細）。大会は範囲外。組織ページの大会タブは画面内で閉じる
 /recruitment-listings                                            # api: 機械判定
 /recruitment-listings/*                                          # api: 機械判定
 /reflections                                                     # rule: 振り返り（reflection）は範囲外

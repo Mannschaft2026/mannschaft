@@ -1,33 +1,35 @@
 # TODO の入口と操作の台帳（CMP-261230-1248）。番人 TodoEntryPointAuthorizationGuardTest が、コードから求めた値と突き合わせる。
 # 列（タブ区切り）: 入口（Controller#メソッド）／窓口へ渡す操作（TodoAction。窓口を通らない入口は -）／理由（- のとき必須）
+# PROJECT. の付くものは、プロジェクト・マイルストーンの操作（ProjectAction。ProjectAccessGuard へ渡す。CMP-261230-1946）。
+# 誰が○かは docs/security/project_access_policy_design.md §2。プロジェクトの処理を呼ぶ入口に - は使えない（番人が不合格にする）。
 # 操作ごとに誰が○かは docs/security/todo_access_policy_design.md §2.1。入口を足したら、まず操作の名前を決めて TodoAccessGuard に渡す。
 # 対象は todo.controller の入口。他機能の入口（行動メモ・告知・クイックメモなど）は番人の FEATURE_EXEMPT・REFERENCE_CHECKED_BY が見る。
 # TODO の親・プロジェクト・マイルストーンの指定は、操作とは別に TodoAccessGuard#requireParent / requireParentFor / requireProject で照合する。
-MilestoneGateController#changePersonalCompletionMode	-	マイルストーンの権限（対象外）
-MilestoneGateController#changeTeamCompletionMode	-	マイルストーンの権限（対象外）
-MilestoneGateController#forceUnlockPersonalMilestone	-	マイルストーンの権限（対象外）
-MilestoneGateController#forceUnlockTeamMilestone	-	マイルストーンの権限（対象外）
-MilestoneGateController#getPersonalGatesSummary	-	マイルストーンの権限（対象外）
-MilestoneGateController#getTeamGatesSummary	-	マイルストーンの権限（対象外）
-MilestoneGateController#initializePersonalGate	-	マイルストーンの権限（対象外）
-MilestoneGateController#initializeTeamGate	-	マイルストーンの権限（対象外）
-MilestoneGateController#reorderPersonalMilestoneTodos	-	マイルストーンの権限（対象外）
-MilestoneGateController#reorderTeamMilestoneTodos	-	マイルストーンの権限（対象外）
-MyOrgProjectController#listMyOrgProjects	-	プロジェクトの権限（対象外）
-MyTeamProjectController#listMyTeamProjects	-	プロジェクトの権限（対象外）
-OrgProjectController#completeMilestone	-	マイルストーンの権限（対象外）
-OrgProjectController#completeProject	-	プロジェクトの権限（対象外）
-OrgProjectController#createMilestone	-	マイルストーンの権限（対象外）
-OrgProjectController#createProject	-	プロジェクトの権限（対象外）
-OrgProjectController#deleteMilestone	-	マイルストーンの権限（対象外）
-OrgProjectController#deleteProject	-	プロジェクトの権限（対象外）
-OrgProjectController#getProject	-	プロジェクトの権限（対象外）
-OrgProjectController#listMilestones	-	マイルストーンの権限（対象外）
-OrgProjectController#listProjectTodos	VIEW	
-OrgProjectController#listProjects	-	プロジェクトの権限（対象外）
-OrgProjectController#reopenProject	-	プロジェクトの権限（対象外）
-OrgProjectController#updateMilestone	-	マイルストーンの権限（対象外）
-OrgProjectController#updateProject	-	プロジェクトの権限（対象外）
+MilestoneGateController#changePersonalCompletionMode	PROJECT.CONFIGURE_GATE	
+MilestoneGateController#changeTeamCompletionMode	PROJECT.CONFIGURE_GATE	
+MilestoneGateController#forceUnlockPersonalMilestone	PROJECT.FORCE_UNLOCK	
+MilestoneGateController#forceUnlockTeamMilestone	PROJECT.FORCE_UNLOCK	
+MilestoneGateController#getPersonalGatesSummary	PROJECT.VIEW	
+MilestoneGateController#getTeamGatesSummary	PROJECT.VIEW	
+MilestoneGateController#initializePersonalGate	PROJECT.CONFIGURE_GATE	
+MilestoneGateController#initializeTeamGate	PROJECT.CONFIGURE_GATE	
+MilestoneGateController#reorderPersonalMilestoneTodos	PROJECT.CONFIGURE_GATE	
+MilestoneGateController#reorderTeamMilestoneTodos	PROJECT.CONFIGURE_GATE	
+MyOrgProjectController#listMyOrgProjects	PROJECT.VIEW	
+MyTeamProjectController#listMyTeamProjects	PROJECT.VIEW	
+OrgProjectController#completeMilestone	PROJECT.COMPLETE_MILESTONE	
+OrgProjectController#completeProject	PROJECT.EDIT	
+OrgProjectController#createMilestone	PROJECT.EDIT_MILESTONE	
+OrgProjectController#createProject	PROJECT.CREATE	
+OrgProjectController#deleteMilestone	PROJECT.EDIT_MILESTONE	
+OrgProjectController#deleteProject	PROJECT.EDIT	
+OrgProjectController#getProject	PROJECT.VIEW	
+OrgProjectController#listMilestones	PROJECT.VIEW	
+OrgProjectController#listProjectTodos	PROJECT.VIEW,VIEW	
+OrgProjectController#listProjects	PROJECT.VIEW	
+OrgProjectController#reopenProject	PROJECT.EDIT	
+OrgProjectController#updateMilestone	PROJECT.EDIT_MILESTONE	
+OrgProjectController#updateProject	PROJECT.EDIT	
 OrgTodoController#addAssignee	ASSIGN	
 OrgTodoController#addComment	PROGRESS	
 OrgTodoController#addSharedMemo	PROGRESS	
@@ -81,19 +83,19 @@ PersonalTodoController#toggleTodo	PROGRESS
 PersonalTodoController#unlinkSchedule	EDIT	
 PersonalTodoController#updatePersonalTodo	EDIT	
 PersonalTodoController#upsertPersonalMemo	VIEW	
-TeamProjectController#completeMilestone	-	マイルストーンの権限（対象外）
-TeamProjectController#completeProject	-	プロジェクトの権限（対象外）
-TeamProjectController#createMilestone	-	マイルストーンの権限（対象外）
-TeamProjectController#createProject	-	プロジェクトの権限（対象外）
-TeamProjectController#deleteMilestone	-	マイルストーンの権限（対象外）
-TeamProjectController#deleteProject	-	プロジェクトの権限（対象外）
-TeamProjectController#getProject	-	プロジェクトの権限（対象外）
-TeamProjectController#listMilestones	-	マイルストーンの権限（対象外）
-TeamProjectController#listProjectTodos	VIEW	
-TeamProjectController#listProjects	-	プロジェクトの権限（対象外）
-TeamProjectController#reopenProject	-	プロジェクトの権限（対象外）
-TeamProjectController#updateMilestone	-	マイルストーンの権限（対象外）
-TeamProjectController#updateProject	-	プロジェクトの権限（対象外）
+TeamProjectController#completeMilestone	PROJECT.COMPLETE_MILESTONE	
+TeamProjectController#completeProject	PROJECT.EDIT	
+TeamProjectController#createMilestone	PROJECT.EDIT_MILESTONE	
+TeamProjectController#createProject	PROJECT.CREATE	
+TeamProjectController#deleteMilestone	PROJECT.EDIT_MILESTONE	
+TeamProjectController#deleteProject	PROJECT.EDIT	
+TeamProjectController#getProject	PROJECT.VIEW	
+TeamProjectController#listMilestones	PROJECT.VIEW	
+TeamProjectController#listProjectTodos	PROJECT.VIEW,VIEW	
+TeamProjectController#listProjects	PROJECT.VIEW	
+TeamProjectController#reopenProject	PROJECT.EDIT	
+TeamProjectController#updateMilestone	PROJECT.EDIT_MILESTONE	
+TeamProjectController#updateProject	PROJECT.EDIT	
 TeamTodoController#addAssignee	ASSIGN	
 TeamTodoController#addComment	PROGRESS	
 TeamTodoController#addSharedMemo	PROGRESS	
@@ -127,19 +129,19 @@ TeamTodoStatusLabelController#create	-	状態ラベルの定義の権限（TODO 
 TeamTodoStatusLabelController#delete	-	状態ラベルの定義の権限（TODO への操作ではない）
 TeamTodoStatusLabelController#list	-	状態ラベルの定義の権限（TODO への操作ではない）
 TeamTodoStatusLabelController#update	-	状態ラベルの定義の権限（TODO への操作ではない）
-UserProjectController#completeMilestone	-	マイルストーンの権限（対象外）
-UserProjectController#completeProject	-	プロジェクトの権限（対象外）
-UserProjectController#createMilestone	-	マイルストーンの権限（対象外）
-UserProjectController#createProject	-	プロジェクトの権限（対象外）
-UserProjectController#deleteMilestone	-	マイルストーンの権限（対象外）
-UserProjectController#deleteProject	-	プロジェクトの権限（対象外）
-UserProjectController#getProject	-	プロジェクトの権限（対象外）
-UserProjectController#listMilestones	-	マイルストーンの権限（対象外）
-UserProjectController#listProjectTodos	VIEW	
-UserProjectController#listProjects	-	プロジェクトの権限（対象外）
-UserProjectController#reopenProject	-	プロジェクトの権限（対象外）
-UserProjectController#updateMilestone	-	マイルストーンの権限（対象外）
-UserProjectController#updateProject	-	プロジェクトの権限（対象外）
+UserProjectController#completeMilestone	PROJECT.COMPLETE_MILESTONE	
+UserProjectController#completeProject	PROJECT.EDIT	
+UserProjectController#createMilestone	PROJECT.EDIT_MILESTONE	
+UserProjectController#createProject	PROJECT.CREATE	
+UserProjectController#deleteMilestone	PROJECT.EDIT_MILESTONE	
+UserProjectController#deleteProject	PROJECT.EDIT	
+UserProjectController#getProject	PROJECT.VIEW	
+UserProjectController#listMilestones	PROJECT.VIEW	
+UserProjectController#listProjectTodos	PROJECT.VIEW,VIEW	
+UserProjectController#listProjects	PROJECT.VIEW	
+UserProjectController#reopenProject	PROJECT.EDIT	
+UserProjectController#updateMilestone	PROJECT.EDIT_MILESTONE	
+UserProjectController#updateProject	PROJECT.EDIT	
 UserTodoStatusLabelController#create	-	状態ラベルの定義の権限（TODO への操作ではない）
 UserTodoStatusLabelController#delete	-	状態ラベルの定義の権限（TODO への操作ではない）
 UserTodoStatusLabelController#list	-	状態ラベルの定義の権限（TODO への操作ではない）

@@ -20,6 +20,11 @@
       "token_reuse": "토큰 재사용 감지",
       "device_changed": "기기 변경 감지",
       "new_device": "새 기기 로그인",
+      "webauthn_registered": "WebAuthn 인증 정보 등록",
+      "webauthn_removed": "WebAuthn 인증 정보 삭제",
+      "reauth_succeeded": "본인 확인 성공",
+      "reauth_failed": "본인 확인 실패",
+      "same_device_reconnected": "같은 기기에서 재연결",
       "from": "시작일",
       "to": "종료일",
       "clear": "초기화"

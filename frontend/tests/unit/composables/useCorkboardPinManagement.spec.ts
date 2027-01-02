@@ -52,7 +52,7 @@ vi.mock('primevue/usetoast', () => ({
 
 vi.mock('~/composables/useErrorReport', () => ({
   useErrorReport: () => ({ captureQuiet: mockCaptureQuiet }),
-}))
+}));
 
 // Nuxt auto-import 相当: globalThis にも同じモックを差し込む
 ;(globalThis as Record<string, unknown>).useCorkboardApi = () => ({

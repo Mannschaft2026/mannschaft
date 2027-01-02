@@ -3,9 +3,12 @@
 // - 認可: 組織 ADMIN 限定 EP（/api/v1/surveys/{id}/results/team-breakdown）。
 //   本コンポーネントは呼び出し側（survey 詳細ページ）で ADMIN かつ組織スコープのときのみ描画する。
 //   万一 403 が返った場合は症状を握りつぶさず「権限がありません」を表示する。
+//   匿名を守るため伏せた 403（SURVEY_025 / 026）は、権限なしと区別して理由を表示する。
 // - 5 名未満のチーム（masked=true）は内訳を隠し「集計対象外」と表現する。
 // - teamId=null は「組織直接メンバー」グループ（i18n で表示名を決める）。
 import type { SurveyTeamBreakdownResponse } from '~/composables/useSurveyApi'
+import type { SurveyResultsWithheldReason } from '~/types/survey'
+import { resultsWithheldReasonFromError } from '~/utils/surveyResultPrivacy'
 
 const props = defineProps<{
   surveyId: number
@@ -22,15 +25,19 @@ const data = ref<Breakdown | null>(null)
 const loading = ref(false)
 const fetchFailed = ref(false)
 const forbidden = ref(false)
+const withheldReason = ref<SurveyResultsWithheldReason | null>(null)
 
 async function load() {
   loading.value = true
   fetchFailed.value = false
   forbidden.value = false
+  withheldReason.value = null
   try {
     const res = await getTeamBreakdown(props.surveyId)
     data.value = res.data ?? null
   } catch (e) {
+    withheldReason.value = resultsWithheldReasonFromError(e)
+    if (withheldReason.value) return
     const status = (e as { statusCode?: number; response?: { status?: number } })
     const code = status.statusCode ?? status.response?.status
     if (code === 403) {
@@ -83,6 +90,18 @@ onMounted(load)
       <LoadingBounce />
     </div>
 
+    <!-- 匿名を守るため伏せている（403 SURVEY_025 / 026）。権限なしとは区別し、再試行ボタンは出さない -->
+    <div
+      v-else-if="withheldReason"
+      class="flex flex-col items-center gap-2 rounded-lg border border-surface-300 bg-surface-50 p-6 text-center dark:border-surface-600 dark:bg-surface-800/60"
+      data-testid="survey-team-breakdown-withheld"
+    >
+      <i class="pi pi-shield text-2xl text-surface-400" />
+      <p class="text-sm text-surface-500 dark:text-surface-300">
+        {{ t(`surveys.results.withheldForPrivacy.${withheldReason}`) }}
+      </p>
+    </div>
+
     <!-- 権限なし（403）: 症状を隠さず明示する -->
     <div
       v-else-if="forbidden"
@@ -102,7 +121,7 @@ onMounted(load)
     >
       <i class="pi pi-exclamation-triangle text-2xl text-red-500" />
       <p class="text-sm text-red-700 dark:text-red-200">{{ t('surveys.teamBreakdown.fetchFailed') }}</p>
-      <Button :label="t('surveys.teamBreakdown.retry')" icon="pi pi-refresh" size="small" @click="load" />
+      <Button :label="t('surveys.teamBreakdown.retry')" icon="pi pi-refresh" size="small" data-testid="survey-team-breakdown-retry" @click="load" />
     </div>
 
     <!-- 空（トグル OFF / 非組織 / 匿名 などで byTeam なし） -->

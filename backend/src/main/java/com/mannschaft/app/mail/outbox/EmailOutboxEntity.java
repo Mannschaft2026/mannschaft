@@ -12,6 +12,7 @@ import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
 import lombok.experimental.SuperBuilder;
+import org.hibernate.annotations.DynamicUpdate;
 
 import java.time.LocalDateTime;
 import java.util.Map;
@@ -30,8 +31,14 @@ import java.util.Map;
  * 注入した壁時計 {@code Clock}（{@code @Qualifier("wallClock")}）から取って引数で渡す。
  * エンティティは現在時刻を自ら取得しない
  * （docs/architecture/datetime_policy_utc_instant_vs_wallclock.md、{@code BlogPostEntity#publish} と同じ流儀）。</p>
+ *
+ * <p>CMP-261230-1648: {@code @DynamicUpdate}（変更した列だけ UPDATE）は外してはならない。行を読んでから保存するまでの間に、
+ * 30日パージ（{@link EmailOutboxPayloadPurgeBatch}）等が別トランザクションで payload_json を NULL に commit し得る。
+ * 全列 UPDATE だと読んだ時点の古い値を書き戻し、消した秘密が復活する。読んで保存する経路は
+ * 同じトランザクション内の管理状態のまま行うこと（デタッチした Entity の merge は古い値を書き戻す）。</p>
  */
 @Entity
+@DynamicUpdate
 @Table(name = "email_outbox")
 @Getter
 @NoArgsConstructor(access = AccessLevel.PUBLIC)
@@ -149,11 +156,15 @@ public class EmailOutboxEntity extends UuidV7Entity {
         this.status = EmailOutboxStatus.SENDING.name();
     }
 
-    /** SES 送信成功時。{@link EmailOutboxStatus#SENT} に確定し、messageId と sent_at を記録。 */
+    /**
+     * SES 送信成功時。{@link EmailOutboxStatus#SENT} に確定し、messageId と sent_at を記録。
+     * 再送しないので秘密を含む payload は消す（CMP-261230-1648）。
+     */
     public void markSent(String sesMessageId) {
         this.status = EmailOutboxStatus.SENT.name();
         this.sesMessageId = sesMessageId;
         this.sentAt = LocalDateTime.now();
+        this.payloadJson = null;
     }
 
     /**
@@ -192,9 +203,10 @@ public class EmailOutboxEntity extends UuidV7Entity {
         this.lastError = truncateError(ex);
     }
 
-    /** SYSTEM_ADMIN の手動キャンセル。 */
+    /** SYSTEM_ADMIN の手動キャンセル。再送しないので秘密を含む payload は消す（CMP-261230-1648）。 */
     public void markCancelled() {
         this.status = EmailOutboxStatus.CANCELLED.name();
+        this.payloadJson = null;
     }
 
     /**

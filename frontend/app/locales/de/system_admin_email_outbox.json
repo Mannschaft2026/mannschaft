@@ -14,7 +14,8 @@
       "to_date": "Bis Datum",
       "all_statuses": "Alle Status",
       "apply": "Anwenden",
-      "clear": "Zurücksetzen"
+      "clear": "Zurücksetzen",
+      "to_address": "E-Mail-Adresse des Empfängers (exakte Übereinstimmung)"
     },
     "table": {
       "id": "ID",
@@ -28,9 +29,9 @@
     "detail": {
       "title": "Details",
       "to_address": "Empfänger",
-      "payload_vars": "Vorlagenvariablen",
+      "body_hidden_notice": "Der Nachrichtentext wird nicht angezeigt, da er vertrauliche Angaben wie Bestätigungscodes oder URLs zum Zurücksetzen des Passworts enthalten kann.",
+      "payload_state": "Status des Nachrichtentexts",
       "ses_message_id": "SES-Nachrichten-ID",
-      "body_purged": "Inhalt wurde gemäß DSGVO-Richtlinie gelöscht",
       "next_attempt_at": "Nächster Versuchszeitpunkt",
       "sent_at": "Gesendet am",
       "last_error": "Letzter Fehler",
@@ -51,9 +52,21 @@
       "DEAD_LETTER": "Unzustellbar",
       "CANCELLED": "Abgebrochen"
     },
+    "payload_state": {
+      "PRESENT": "Gespeichert",
+      "PURGED": "Gelöscht"
+    },
     "retry_success": "Zur Wiederholungswarteschlange hinzugefügt",
     "cancel_success": "Erfolgreich abgebrochen",
     "retry_conflict": "In diesem Status kann kein neuer Versuch gestartet werden",
+    "retry_purged": "Erneuter Versuch nicht möglich, da der Nachrichtentext gelöscht wurde",
+    "retry_unavailable_purged": "Der Nachrichtentext wurde gelöscht, daher ist kein erneuter Versand möglich. Bitten Sie die Person, den Vorgang erneut zu durchlaufen.",
+    "cancel_confirm": {
+      "header": "Versand abbrechen",
+      "message": "Diesen Versand abbrechen? Dabei wird auch der Nachrichtentext gelöscht; das lässt sich nicht rückgängig machen.",
+      "accept": "Versand abbrechen",
+      "reject": "Zurück"
+    },
     "cancel_conflict": "In diesem Status kann nicht abgebrochen werden",
     "load_failed": "Daten konnten nicht geladen werden",
     "no_data": "Keine Daten vorhanden",

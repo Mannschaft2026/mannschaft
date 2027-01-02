@@ -39,6 +39,7 @@
       "nextWeek": "El próximo lunes (09:00)"
     },
     "empty": "No hay mensajes",
+    "truncated": "Hay demasiados mensajes y algunos no se muestran.",
     "loadMore": "Cargar más",
     "filter": {
       "priority": "Prioridad",
@@ -98,7 +99,7 @@
       "title": "Cómo usar la bandeja de entrada",
       "tabs": {
         "title": "Organiza las notificaciones con pestañas",
-        "body": "Gestiona el estado de tus notificaciones con tres pestañas: Bandeja de entrada, Pospuestas y Archivo. Cada pestaña muestra una insignia con el recuento.",
+        "body": "Gestiona el estado de tus notificaciones con tres pestañas: Bandeja de entrada, Pospuestas y Archivo. Las pestañas con elementos muestran una insignia con el recuento; la de la bandeja de entrada solo cuenta las notificaciones no leídas.",
         "step1": "Haz clic en la pestaña que quieras entre las tres de la parte superior de la página",
         "step2": "\"Bandeja de entrada\" muestra las notificaciones no leídas o pendientes, \"Pospuestas\" las que revisarás más tarde y \"Archivo\" las ya procesadas",
         "step3": "Basta con hacer clic en una pestaña para cambiar la vista"

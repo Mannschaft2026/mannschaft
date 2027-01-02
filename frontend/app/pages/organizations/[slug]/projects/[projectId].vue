@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { parseApiError } from '~/utils/apiError'
 import { normalizeProjectDetail, toProgressPercent } from '~/utils/projectDetail'
 import type {
@@ -17,7 +18,7 @@ const { isAdminOrDeputy, loadPermissions } = useRoleAccess('organization', orgSl
 const projectApi = useProjectApi()
 const notification = useNotification()
 const { error: showError } = notification
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const confirmDialog = useConfirm()
 
 const project = ref<ProjectResponse | null>(null)
@@ -137,14 +138,10 @@ async function saveMilestone(form: CreateMilestoneRequest) {
   }
 }
 
-async function toggleMilestoneComplete(ms: MilestoneResponse) {
-  try {
-    await projectApi.completeOrgMilestone(orgSlug, projectId, ms.id)
-    await load()
-  } catch {
-    showError(t('project.error.update_failed'))
-  }
-}
+const { completing, completeMilestone } = useMilestoneCompletion(
+  (milestoneId) => projectApi.completeOrgMilestone(orgSlug, projectId, milestoneId),
+  load,
+)
 
 function removeMilestone(ms: MilestoneResponse) {
   confirmDialog.require({
@@ -225,7 +222,7 @@ onMounted(async () => {
               class="text-2xl font-bold"
               :class="(project.daysRemaining ?? 0) < 0 ? 'text-red-500' : ''"
             >
-              {{ project.dueDate ?? $t('project.stats.no_due_date') }}
+              {{ formatNumericLocalDate(project.dueDate, locale) || $t('project.stats.no_due_date') }}
             </p>
           </div>
         </div>
@@ -243,9 +240,10 @@ onMounted(async () => {
         :project-id="projectId"
         :can-edit="isAdminOrDeputy"
         :can-force-unlock="false"
+        :completing="completing"
         @create="openCreateMilestone"
         @edit="openEditMilestone"
-        @toggle-complete="toggleMilestoneComplete"
+        @toggle-complete="completeMilestone"
         @remove="removeMilestone"
         @todos-reordered="load"
       />

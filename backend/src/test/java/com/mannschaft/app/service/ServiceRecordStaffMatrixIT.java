@@ -8,6 +8,7 @@ import com.mannschaft.app.service.entity.ServiceRecordEntity;
 import com.mannschaft.app.service.repository.ServiceRecordRepository;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
 import org.junit.jupiter.api.AfterEach;
@@ -151,6 +152,7 @@ class ServiceRecordStaffMatrixIT extends AbstractMySqlIntegrationTest {
 
     @PersistenceContext private EntityManager em;
 
+    private TeamOrgFixtureHelper.CommittedTeam committedTeamA;
     private Long teamA;
     private Long teamB;
     private Long orgO;
@@ -162,7 +164,8 @@ class ServiceRecordStaffMatrixIT extends AbstractMySqlIntegrationTest {
     @BeforeEach
     void setUp() {
         String suffix = UUID.randomUUID().toString().substring(0, 8);
-        teamA = insertTeam("SVCSTAFF A " + suffix);
+        committedTeamA = TeamOrgFixtureHelper.commitTeam(transactionManager, em, "SVCSTAFF A " + suffix);
+        teamA = committedTeamA.id();
         teamB = insertTeam("SVCSTAFF B " + suffix);
         orgO = insertOrganization("SVCSTAFF O " + suffix);
         linkTeamToOrganization(teamA, orgO);
@@ -184,6 +187,9 @@ class ServiceRecordStaffMatrixIT extends AbstractMySqlIntegrationTest {
     @AfterEach
     void tearDown() {
         SecurityContextHolder.clearContext();
+        if (committedTeamA != null) {
+            committedTeamA.rollbackAndDelete(transactionManager, em);
+        }
     }
 
     static Stream<Arguments> cells() {

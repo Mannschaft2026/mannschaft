@@ -69,6 +69,7 @@ import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import com.mannschaft.app.team.service.TeamShiftSettingsService;
@@ -607,6 +608,25 @@ public class TeamService {
      */
     public boolean isProvisioned(Long teamId) {
         return teamRepository.findById(teamId).map(TeamEntity::isProvisioned).orElse(false);
+    }
+
+    /**
+     * {@link #isProvisioned} の一括版（CMP-261231-1620。チームの数によらず SQL 1 本）。不在のチームは含めない（単件と同じ）。
+     *
+     * @return 準備中のチームの ID
+     */
+    public java.util.Set<Long> findProvisionedIds(java.util.Collection<Long> teamIds) {
+        if (teamIds == null || teamIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        java.util.Set<Long> provisioned = new java.util.HashSet<>();
+        for (TeamEntity team : teamRepository.findAllById(
+                teamIds.stream().filter(java.util.Objects::nonNull).distinct().toList())) {
+            if (team.isProvisioned()) {
+                provisioned.add(team.getId());
+            }
+        }
+        return provisioned;
     }
 
     /**
@@ -1282,6 +1302,19 @@ public class TeamService {
             slugs.put(((Number) row[0]).longValue(), (String) row[1]);
         }
         return slugs;
+    }
+
+    /**
+     * 指定 ID のうち、個別の入口（{@link #resolveTeamId}）から開けるチームだけを 1 SQL で返す（CMP-261230-1946）。
+     *
+     * <p>在籍の行はチームの削除後・承認前にも残るため、在籍から集めた ID を検索条件にする前に絞る。アーカイブ済みは
+     * 個別の入口と同じく含める。空の入力では SQL を発行しない。</p>
+     */
+    public Set<Long> filterOpenIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(teamRepository.findOpenIdsByIdIn(ids));
     }
 
     /**

@@ -2834,6 +2834,24 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/discount-campaigns/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割引キャンペーンの詳細 */
+        get: operations["getDiscountCampaignDraft"];
+        /** 割引キャンペーンの下書きを更新 */
+        put: operations["updateDiscountCampaignDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/billing/tax-codes/{id}": {
         parameters: {
             query?: never;
@@ -5981,6 +5999,22 @@ export interface paths {
         get: operations["listEndpoints"];
         put?: never;
         post: operations["createEndpoint"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/webhooks/endpoints/{id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["sendTest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -10159,7 +10193,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレート作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         post: operations["createForTeam_2"];
         delete?: never;
@@ -10213,7 +10247,10 @@ export interface paths {
         /** チーム募集枠一覧 */
         get: operations["list_19"];
         put?: never;
-        /** チーム募集枠作成 (DRAFT で作成) */
+        /**
+         * チーム募集枠作成 (DRAFT で作成)
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
+         */
         post: operations["create_16"];
         delete?: never;
         options?: never;
@@ -10232,7 +10269,7 @@ export interface paths {
         put?: never;
         /**
          * チームの募集テンプレートから募集枠作成
-         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForTeam"];
         delete?: never;
@@ -14705,6 +14742,58 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/system-admin/discount-campaigns": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割引キャンペーンの一覧 */
+        get: operations["listDiscountCampaignDrafts"];
+        put?: never;
+        /** 割引キャンペーンの下書きを作成 */
+        post: operations["createDiscountCampaignDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/discount-campaigns/{id}/stop": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 割引キャンペーンを停止 */
+        post: operations["stopDiscountCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/discount-campaigns/{id}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** 割引キャンペーンを公開 */
+        post: operations["publishDiscountCampaign"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/system-admin/billing/tax-codes": {
         parameters: {
             query?: never;
@@ -16391,7 +16480,7 @@ export interface paths {
         put?: never;
         /**
          * 募集テンプレート論理削除（アーカイブ）
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         post: operations["archiveTemplate"];
         delete?: never;
@@ -19567,7 +19656,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレート作成
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         post: operations["createForOrg_2"];
         delete?: never;
@@ -19586,7 +19675,10 @@ export interface paths {
         /** 組織募集枠一覧 */
         get: operations["list_60"];
         put?: never;
-        /** 組織募集枠作成 (DRAFT で作成) */
+        /**
+         * 組織募集枠作成 (DRAFT で作成)
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
+         */
         post: operations["create_59"];
         delete?: never;
         options?: never;
@@ -19605,7 +19697,7 @@ export interface paths {
         put?: never;
         /**
          * 組織の募集テンプレートから募集枠作成
-         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能。有効な参照ポリシーを複製し、無効な参照は 400 RECRUITMENT_302
          */
         post: operations["createFromTemplateForOrg"];
         delete?: never;
@@ -21398,23 +21490,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/v1/notifications/{notificationId}/snooze": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** 通知スヌーズ */
-        post: operations["snoozeNotification"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/v1/notifications/{notificationId}/read": {
         parameters: {
             query?: never;
@@ -22940,6 +23015,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/billing/campaign-purchases/{id}/confirm": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["confirmCampaignPurchase"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/attendance/notices": {
         parameters: {
             query?: never;
@@ -23368,7 +23459,7 @@ export interface paths {
         put?: never;
         /**
          * スヌーズ
-         * @description 通知を指定時刻まで受信箱から隠す（upsert）。時刻到来で自動復帰する。
+         * @description 通知を指定時刻まで受信箱と通知一覧から隠す（upsert）。1 枚に畳まれる相手も一緒に隠す。時刻到来で自動復帰する。
          */
         post: operations["snooze"];
         delete?: never;
@@ -30714,7 +30805,7 @@ export interface paths {
         head?: never;
         /**
          * 募集テンプレート編集
-         * @description ADMIN/DEPUTY_ADMIN 権限が必要
+         * @description ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能
          */
         patch: operations["updateTemplate_15"];
         trace?: never;
@@ -39984,7 +40075,7 @@ export interface paths {
         };
         /**
          * メール outbox 詳細取得
-         * @description to_address / payload を復号して返す。閲覧ログを記録する。
+         * @description マスク済み宛先と payload の有無を返す（payload の中身は返さない）。閲覧ログを記録する。
          */
         get: operations["getDetail_6"];
         put?: never;
@@ -40007,6 +40098,23 @@ export interface paths {
          * @description キューの深さ・24h 成功率・最古 PENDING 経過秒を返す。
          */
         get: operations["getMetrics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/system-admin/discount-campaigns/{id}/usages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 割引キャンペーンの利用状況 */
+        get: operations["listDiscountCampaignUsages"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42408,7 +42516,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 公開大会一覧 */
+        /**
+         * 公開大会一覧
+         * @description 公開組織の PUBLIC・公開状態（OPEN / IN_PROGRESS / COMPLETED）の大会。 組織が公開でなければ 404（PUBLIC_001）。page<0 は 0、size<=0 は既定 20、101 以上は 100 に丸める。
+         */
         get: operations["listPublicTournaments"];
         put?: never;
         post?: never;
@@ -42442,8 +42553,31 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 公開個人ランキング */
+        /**
+         * 公開個人ランキング
+         * @description page<0 は 0、size<=0 は既定 50、101 以上は 100 に丸める。選手の user ID は含まない。
+         */
         get: operations["getPublicRankings"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開部門一覧
+         * @description 部門の id・名前・階層・表示順（階層→表示順）。
+         */
+        get: operations["listPublicDivisions"];
         put?: never;
         post?: never;
         delete?: never;
@@ -42469,6 +42603,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/participants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開参加チーム一覧
+         * @description 表示名（未解決は null）・参加状態・公開チームだけ slug。user ID・連絡先は含まない。
+         */
+        get: operations["listPublicParticipants"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/matrix": {
         parameters: {
             query?: never;
@@ -42486,6 +42640,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/public/organizations/{orgId}/tournaments/{tId}/divisions/{divId}/matchdays": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 公開節一覧（節ごとの結果）
+         * @description 節と各試合の対戦チーム表示名・日時・スコア・状態。スコア修正理由・個人成績は含まない。
+         */
+        get: operations["listPublicMatchdays"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/public/organizations/{orgId}/tournaments/{tId}/bracket": {
         parameters: {
             query?: never;
@@ -42493,7 +42667,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 公開トーナメント表 */
+        /**
+         * 公開トーナメント表
+         * @description 各枠にチーム表示名。BYE・未確定の枠は null。
+         */
         get: operations["getPublicBracket"];
         put?: never;
         post?: never;
@@ -47389,6 +47566,22 @@ export interface paths {
          * @description change が REQUIRES_ACTION のときだけ、Stripe から都度 clientSecret を取得して返す。DB には保存しない。
          */
         get: operations["paymentAction"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/billing/campaign-purchases/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["campaignPurchase"];
         put?: never;
         post?: never;
         delete?: never;
@@ -52585,6 +52778,8 @@ export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
         UpdateWebhookEndpointRequest: {
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             isActive?: boolean;
@@ -52601,6 +52796,8 @@ export interface components {
             autoDisabledAt?: string;
             /** Format: date-time */
             createdAt?: string;
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             /** Format: int32 */
@@ -54355,6 +54552,8 @@ export interface components {
             includeDiffFromPrevious?: boolean;
             includePolls?: boolean;
             includeReactions?: boolean;
+            /** @description 自動生成の ON/OFF。省略・null は、更新では現状維持、新規作成では true */
+            isEnabled?: boolean | null;
             language?: string;
             /** Format: int32 */
             maxPostsPerDigest?: number;
@@ -57468,6 +57667,57 @@ export interface components {
             updatedAt?: string;
             /** Format: int64 */
             updatedBy?: number;
+        };
+        DiscountCampaignDraftRequest: {
+            /** Format: int32 */
+            discountBps: number;
+            /** @enum {string} */
+            duration: "FIRST_INVOICE" | "MONTHS";
+            /** Format: date-time */
+            endsAt: string;
+            /** Format: int64 */
+            expectedVersion?: number;
+            /** Format: int32 */
+            months?: number;
+            name: string;
+            products: components["schemas"]["DiscountCampaignProduct"][];
+            scopeKinds: ("USER" | "TEAM" | "ORG")[];
+            /** Format: date-time */
+            startsAt: string;
+            /** Format: int32 */
+            usageLimit?: number;
+        };
+        DiscountCampaignProduct: {
+            productKey: string;
+            /** @enum {string} */
+            productKind: "PLAN" | "ADDON";
+        };
+        ApiResponseDiscountCampaignResponse: {
+            data?: components["schemas"]["DiscountCampaignResponse"];
+        };
+        DiscountCampaignResponse: {
+            /** Format: int32 */
+            discountBps?: number;
+            /** @enum {string} */
+            duration?: "FIRST_INVOICE" | "MONTHS";
+            /** Format: date-time */
+            endsAt?: string;
+            /** Format: uuid */
+            id?: string;
+            /** Format: int32 */
+            months?: number;
+            name?: string;
+            products?: components["schemas"]["DiscountCampaignProduct"][];
+            /** Format: int32 */
+            revision?: number;
+            scopeKinds?: ("USER" | "TEAM" | "ORG")[];
+            /** Format: date-time */
+            startsAt?: string;
+            status?: string;
+            /** Format: int32 */
+            usageLimit?: number;
+            /** Format: int64 */
+            version?: number;
         };
         BillingTaxCodeUpdateRequest: {
             displayName?: string;
@@ -60735,6 +60985,8 @@ export interface components {
             webhookUrl?: string;
         };
         CreateWebhookEndpointRequest: {
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             name: string;
@@ -60751,6 +61003,8 @@ export interface components {
         WebhookEndpointCreatedResponse: {
             /** Format: date-time */
             createdAt?: string;
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
             description?: string;
             eventTypes?: string[];
             /** Format: int64 */
@@ -60764,6 +61018,18 @@ export interface components {
             /** Format: int32 */
             timeoutMs?: number;
             url?: string;
+        };
+        ApiResponseWebhookTestSendResponse: {
+            data?: components["schemas"]["WebhookTestSendResponse"];
+        };
+        WebhookTestSendResponse: {
+            /** @enum {string} */
+            deliveryFormat?: "GENERIC" | "SLACK";
+            /** @enum {string} */
+            failureReason?: "HTTP_STATUS" | "TIMEOUT" | "INVALID_URL" | "UNRESOLVED_HOST" | "BLOCKED_ADDRESS" | "TLS" | "CONNECTION" | "EXPIRED" | "ENDPOINT_STOPPED" | "NO_LONGER_DELIVERABLE";
+            /** Format: int32 */
+            statusCode?: number;
+            success?: boolean;
         };
         PropertyWorkDocumentRequest: {
             /** Format: int32 */
@@ -60906,6 +61172,12 @@ export interface components {
             id?: number;
             policy?: components["schemas"]["SurveyPolicyDto"];
             questions?: components["schemas"]["QuestionResponse"][];
+            /**
+             * @description 匿名アンケートの結果を伏せている理由。BEFORE_CLOSE = 締切前、FEW_RESPONDENTS = 回答者5人未満。伏せていないとき、または閲覧者に結果を見る権限が無いときは null
+             * @example BEFORE_CLOSE
+             * @enum {string|null}
+             */
+            resultsWithheldReason?: "BEFORE_CLOSE" | "FEW_RESPONDENTS" | null;
             schedule?: components["schemas"]["SurveyScheduleDto"];
             scope?: components["schemas"]["SurveyScopeDto"];
             stats?: components["schemas"]["SurveyStatsDto"];
@@ -68234,6 +68506,27 @@ export interface components {
             teamId?: number;
             teamName?: string;
         };
+        DiscountCampaignLifecycleRequest: {
+            /** Format: int64 */
+            expectedVersion: number;
+            /** Format: uuid */
+            idempotencyKey: string;
+        };
+        ApiResponseStopResponse: {
+            data?: components["schemas"]["StopResponse"];
+        };
+        StopResponse: {
+            status?: string;
+        };
+        ApiResponsePublication: {
+            data?: components["schemas"]["Publication"];
+        };
+        Publication: {
+            code?: string;
+            maskedCode?: string;
+            /** Format: uuid */
+            revisionId?: string;
+        };
         BillingTaxCodeCreateRequest: {
             code?: string;
             displayName?: string;
@@ -71963,10 +72256,6 @@ export interface components {
             /** Format: int64 */
             userId?: number;
         };
-        SnoozeRequest: {
-            /** Format: date-time */
-            snoozedUntil: string;
-        };
         ApiResponseRegenerateResponse: {
             data?: components["schemas"]["RegenerateResponse"];
         };
@@ -72844,6 +73133,7 @@ export interface components {
             status?: string;
         };
         CreateBillingQuoteRequest: {
+            couponCode?: string;
             productKey?: string;
             productKind?: string;
             /** Format: int64 */
@@ -72855,6 +73145,7 @@ export interface components {
             data?: components["schemas"]["BillingQuoteResponse"];
         };
         BillingQuoteResponse: {
+            campaignDiscount?: components["schemas"]["CampaignDiscount"];
             /** Format: date-time */
             expiresAt?: string;
             initialTotal?: components["schemas"]["Money"];
@@ -72868,6 +73159,14 @@ export interface components {
             productKind?: "PLAN" | "ADDON";
             /** Format: uuid */
             quoteId?: string;
+        };
+        CampaignDiscount: {
+            /** Format: int64 */
+            initialDiscountAmount?: number;
+            initialRegularTotal?: components["schemas"]["Money"];
+            /** Format: int64 */
+            nextDiscountAmount?: number;
+            nextRegularTotal?: components["schemas"]["Money"];
         };
         Money: {
             /** Format: int64 */
@@ -72993,9 +73292,25 @@ export interface components {
             data?: components["schemas"]["CheckoutSessionResponse"];
         };
         CheckoutSessionResponse: {
+            /** Format: uuid */
+            campaignPurchaseId?: string;
             checkoutUrl?: string;
             /** Format: date-time */
             expiresAt?: string;
+        };
+        ApiResponseResult: {
+            data?: components["schemas"]["Result"];
+        };
+        Result: {
+            campaignDiscount?: components["schemas"]["CampaignDiscount"];
+            checkoutUrl?: string;
+            /** Format: date-time */
+            expiresAt?: string;
+            /** Format: uuid */
+            id?: string;
+            initialTotal?: components["schemas"]["Money"];
+            nextMonthlyTotal?: components["schemas"]["Money"];
+            state?: string;
         };
         FamilyAttendanceNoticeRequest: {
             attachedFileKeys?: string[];
@@ -82848,6 +83163,7 @@ export interface components {
             canCreateVoteSession?: boolean;
             canGrantAdminOnlyPermissions?: boolean;
             canManageConfirmable?: boolean;
+            canManageRecruitments?: boolean;
             canManageReservations?: boolean;
             permissions?: string[];
             roleName?: string;
@@ -83752,6 +84068,7 @@ export interface components {
             locale?: string;
             /** Format: date-time */
             nextAttemptAt?: string;
+            payloadState?: string;
             /** Format: int32 */
             retryCount?: number;
             /** Format: date-time */
@@ -83789,11 +84106,10 @@ export interface components {
             id?: string;
             lastError?: string;
             locale?: string;
+            maskedToAddress?: string;
             /** Format: date-time */
             nextAttemptAt?: string;
-            payloadVars?: {
-                [key: string]: string;
-            };
+            payloadState?: string;
             /** Format: int32 */
             retryCount?: number;
             /** Format: date-time */
@@ -83803,7 +84119,6 @@ export interface components {
             sourceEventId?: string;
             status?: string;
             templateKind?: string;
-            toAddress?: string;
         };
         ApiResponseEmailOutboxMetricsResponse: {
             data?: components["schemas"]["EmailOutboxMetricsResponse"];
@@ -83823,6 +84138,31 @@ export interface components {
             queueDepthSending?: number;
             /** Format: double */
             successRate24h?: number;
+        };
+        CursorPagedResponseDiscountCampaignResponse: {
+            data?: components["schemas"]["DiscountCampaignResponse"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        CursorPagedResponseDiscountCampaignUsage: {
+            data?: components["schemas"]["DiscountCampaignUsage"][];
+            meta?: components["schemas"]["CursorMeta"];
+        };
+        DiscountCampaignUsage: {
+            /** Format: date-time */
+            createdAt?: string;
+            currency?: string;
+            /** Format: int64 */
+            expectedAmount?: number;
+            /** Format: uuid */
+            id?: string;
+            productKey?: string;
+            productKind?: string;
+            /** Format: uuid */
+            revisionId?: string;
+            /** Format: int64 */
+            scopeId?: number;
+            scopeKind?: string;
+            status?: string;
         };
         ApiResponseSystemAdminDashboardResponse: {
             data?: components["schemas"]["SystemAdminDashboardResponse"];
@@ -85974,34 +86314,82 @@ export interface components {
             publicEventsEnabled?: boolean;
             timelinePostsPublic?: boolean;
         };
-        PagedResponseTournamentResponse: {
-            data?: components["schemas"]["TournamentResponse"][];
+        PagedResponsePublicTournamentResponse: {
+            data?: components["schemas"]["PublicTournamentResponse"][];
             meta?: components["schemas"]["PageMeta"];
         };
-        IndividualRankingContextDto: {
+        PublicTournamentResponse: {
+            description?: string;
+            /** Format: date */
+            endDate?: string;
+            format?: string;
+            /** Format: int64 */
+            id?: number;
+            /** Format: int32 */
+            knockoutLegs?: number;
+            leagueRoundType?: string;
+            name?: string;
+            /** Format: int64 */
+            organizationId?: number;
+            scoring?: components["schemas"]["PublicTournamentScoring"];
+            season?: string;
+            sport?: string;
+            /** Format: date */
+            startDate?: string;
+            statDefs?: components["schemas"]["PublicTournamentStatDef"][];
+            status?: string;
+            tiebreakers?: components["schemas"]["PublicTournamentTiebreaker"][];
+        };
+        PublicTournamentScoring: {
+            /** Format: int32 */
+            drawPoints?: number;
+            hasDraw?: boolean;
+            hasExtraTime?: boolean;
+            hasPenalties?: boolean;
+            hasSets?: boolean;
+            /** Format: int32 */
+            lossPoints?: number;
+            scoreUnitLabel?: string;
+            /** Format: int32 */
+            setsToWin?: number;
+            /** Format: int32 */
+            winPoints?: number;
+        };
+        PublicTournamentStatDef: {
+            dataType?: string;
+            isRankingTarget?: boolean;
+            name?: string;
+            rankingLabel?: string;
+            /** Format: int32 */
+            sortOrder?: number;
+            statKey?: string;
+            unit?: string;
+        };
+        PublicTournamentTiebreaker: {
+            criteria?: string;
+            direction?: string;
+            /** Format: int32 */
+            priority?: number;
+        };
+        ApiResponsePublicTournamentResponse: {
+            data?: components["schemas"]["PublicTournamentResponse"];
+        };
+        PagedResponsePublicRankingResponse: {
+            data?: components["schemas"]["PublicRankingResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
+        PublicRankingResponse: {
             anonymized?: boolean;
             avatarUrl?: string;
             displayName?: string;
+            /** Format: date-time */
+            lastCalculatedAt?: string;
             /** Format: int32 */
             matchesPlayed?: number;
             /** Format: int64 */
             participantId?: number;
-            /** Format: int64 */
-            tournamentId?: number;
-            /** Format: int64 */
-            userId?: number;
-        };
-        IndividualRankingResponse: {
-            context?: components["schemas"]["IndividualRankingContextDto"];
-            /** Format: int64 */
-            id?: number;
-            /** Format: date-time */
-            lastCalculatedAt?: string;
             /** Format: int32 */
             rank?: number;
-            stat?: components["schemas"]["IndividualRankingStatDto"];
-        };
-        IndividualRankingStatDto: {
             rankingLabel?: string;
             statKey?: string;
             totalValueDecimal?: number;
@@ -86009,44 +86397,38 @@ export interface components {
             totalValueInt?: number;
             totalValueTime?: string;
         };
-        PagedResponseIndividualRankingResponse: {
-            data?: components["schemas"]["IndividualRankingResponse"][];
-            meta?: components["schemas"]["PageMeta"];
+        ApiResponseListPublicDivisionResponse: {
+            data?: components["schemas"]["PublicDivisionResponse"][];
         };
-        ApiResponseListStandingResponse: {
-            data?: components["schemas"]["StandingResponse"][];
-        };
-        StandingMetaDto: {
+        PublicDivisionResponse: {
             /** Format: int64 */
-            divisionId?: number;
-            /** Format: int64 */
-            participantId?: number;
+            id?: number;
+            /** Format: int32 */
+            level?: number;
+            name?: string;
+            /** Format: int32 */
+            sortOrder?: number;
         };
-        StandingRecordDto: {
+        ApiResponseListPublicStandingResponse: {
+            data?: components["schemas"]["PublicStandingResponse"][];
+        };
+        PublicStandingResponse: {
+            /** Format: int32 */
+            bonusPoints?: number;
             /** Format: int32 */
             draws?: number;
+            form?: string;
+            /** Format: date-time */
+            lastCalculatedAt?: string;
             /** Format: int32 */
             losses?: number;
             /** Format: int32 */
             played?: number;
             /** Format: int32 */
-            wins?: number;
-        };
-        StandingResponse: {
-            form?: string;
-            /** Format: int64 */
-            id?: number;
-            meta?: components["schemas"]["StandingMetaDto"];
-            record?: components["schemas"]["StandingRecordDto"];
-            score?: components["schemas"]["StandingScoreDto"];
-            status?: components["schemas"]["StandingStatusDto"];
-            team?: components["schemas"]["StandingTeamDto"];
-        };
-        StandingScoreDto: {
-            /** Format: int32 */
-            bonusPoints?: number;
-            /** Format: int32 */
             points?: number;
+            promotionZone?: string;
+            /** Format: int32 */
+            rank?: number;
             /** Format: int32 */
             scoreAgainst?: number;
             /** Format: int32 */
@@ -86057,23 +86439,32 @@ export interface components {
             setsLost?: number;
             /** Format: int32 */
             setsWon?: number;
-        };
-        StandingStatusDto: {
-            /** Format: date-time */
-            lastCalculatedAt?: string;
-            promotionZone?: string;
-        };
-        StandingTeamDto: {
+            team?: components["schemas"]["PublicTeamRef"];
             /** Format: int32 */
-            rank?: number;
+            wins?: number;
+        };
+        PublicTeamRef: {
+            displayName?: string;
             /** Format: int64 */
-            teamId?: number;
-            teamName?: string;
+            participantId?: number;
+            teamSlug?: string;
         };
-        ApiResponseMatrixResponse: {
-            data?: components["schemas"]["MatrixResponse"];
+        ApiResponseListPublicParticipantResponse: {
+            data?: components["schemas"]["PublicParticipantResponse"][];
         };
-        MatrixCell: {
+        PublicParticipantResponse: {
+            displayName?: string;
+            /** Format: int64 */
+            participantId?: number;
+            /** Format: int32 */
+            seed?: number;
+            status?: string;
+            teamSlug?: string;
+        };
+        ApiResponsePublicMatrixResponse: {
+            data?: components["schemas"]["PublicMatrixResponse"];
+        };
+        PublicMatrixCell: {
             /** Format: int32 */
             awayScore?: number;
             /** Format: int32 */
@@ -86082,21 +86473,58 @@ export interface components {
             matchId?: number;
             result?: string;
         };
-        MatrixResponse: {
+        PublicMatrixResponse: {
             cells?: {
-                [key: string]: components["schemas"]["MatrixCell"];
+                [key: string]: components["schemas"]["PublicMatrixCell"];
             };
-            participants?: components["schemas"]["ParticipantSummary"][];
+            participants?: components["schemas"]["PublicTeamRef"][];
         };
-        ParticipantSummary: {
-            /** Format: int64 */
-            participantId?: number;
-            /** Format: int64 */
-            teamId?: number;
-            teamName?: string;
+        ApiResponseListPublicMatchdayResponse: {
+            data?: components["schemas"]["PublicMatchdayResponse"][];
         };
-        ApiResponseListFixtureResponse: {
-            data?: components["schemas"]["FixtureResponse"][];
+        PublicFixtureResponse: {
+            away?: components["schemas"]["PublicTeamRef"];
+            /** Format: int32 */
+            awayPenaltyScore?: number;
+            /** Format: int32 */
+            awayScore?: number;
+            home?: components["schemas"]["PublicTeamRef"];
+            /** Format: int32 */
+            homePenaltyScore?: number;
+            /** Format: int32 */
+            homeScore?: number;
+            /** Format: int64 */
+            id?: number;
+            /** Format: int32 */
+            leg?: number;
+            /** Format: int32 */
+            matchNumber?: number;
+            /** Format: int64 */
+            matchdayId?: number;
+            /** Format: int64 */
+            nextMatchId?: number;
+            nextMatchSlot?: string;
+            result?: string;
+            /** Format: date-time */
+            scheduledDatetime?: string;
+            status?: string;
+            venue?: string;
+            /** Format: int64 */
+            winnerParticipantId?: number;
+        };
+        PublicMatchdayResponse: {
+            /** Format: int64 */
+            id?: number;
+            /** Format: int32 */
+            matchdayNumber?: number;
+            matches?: components["schemas"]["PublicFixtureResponse"][];
+            name?: string;
+            /** Format: date */
+            scheduledDate?: string;
+            status?: string;
+        };
+        ApiResponseListPublicFixtureResponse: {
+            data?: components["schemas"]["PublicFixtureResponse"][];
         };
         PagePublicOrganizationSearchResultResponse: {
             content?: components["schemas"]["PublicOrganizationSearchResultResponse"][];
@@ -87001,6 +87429,10 @@ export interface components {
             /** Format: int32 */
             yellowCards?: number;
         };
+        PagedResponseTournamentResponse: {
+            data?: components["schemas"]["TournamentResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
         ApiResponseListSubmissionRequirementResponse: {
             data?: components["schemas"]["SubmissionRequirementResponse"][];
         };
@@ -87059,6 +87491,37 @@ export interface components {
         ApiResponseRankingSummaryResponse: {
             data?: components["schemas"]["RankingSummaryResponse"];
         };
+        IndividualRankingContextDto: {
+            anonymized?: boolean;
+            avatarUrl?: string;
+            displayName?: string;
+            /** Format: int32 */
+            matchesPlayed?: number;
+            /** Format: int64 */
+            participantId?: number;
+            /** Format: int64 */
+            tournamentId?: number;
+            /** Format: int64 */
+            userId?: number;
+        };
+        IndividualRankingResponse: {
+            context?: components["schemas"]["IndividualRankingContextDto"];
+            /** Format: int64 */
+            id?: number;
+            /** Format: date-time */
+            lastCalculatedAt?: string;
+            /** Format: int32 */
+            rank?: number;
+            stat?: components["schemas"]["IndividualRankingStatDto"];
+        };
+        IndividualRankingStatDto: {
+            rankingLabel?: string;
+            statKey?: string;
+            totalValueDecimal?: number;
+            /** Format: int32 */
+            totalValueInt?: number;
+            totalValueTime?: string;
+        };
         RankingCategory: {
             leader?: components["schemas"]["IndividualRankingResponse"];
             name?: string;
@@ -87069,11 +87532,97 @@ export interface components {
         RankingSummaryResponse: {
             categories?: components["schemas"]["RankingCategory"][];
         };
+        PagedResponseIndividualRankingResponse: {
+            data?: components["schemas"]["IndividualRankingResponse"][];
+            meta?: components["schemas"]["PageMeta"];
+        };
         ApiResponseListDivisionResponse: {
             data?: components["schemas"]["DivisionResponse"][];
         };
+        ApiResponseListStandingResponse: {
+            data?: components["schemas"]["StandingResponse"][];
+        };
+        StandingMetaDto: {
+            /** Format: int64 */
+            divisionId?: number;
+            /** Format: int64 */
+            participantId?: number;
+        };
+        StandingRecordDto: {
+            /** Format: int32 */
+            draws?: number;
+            /** Format: int32 */
+            losses?: number;
+            /** Format: int32 */
+            played?: number;
+            /** Format: int32 */
+            wins?: number;
+        };
+        StandingResponse: {
+            form?: string;
+            /** Format: int64 */
+            id?: number;
+            meta?: components["schemas"]["StandingMetaDto"];
+            record?: components["schemas"]["StandingRecordDto"];
+            score?: components["schemas"]["StandingScoreDto"];
+            status?: components["schemas"]["StandingStatusDto"];
+            team?: components["schemas"]["StandingTeamDto"];
+        };
+        StandingScoreDto: {
+            /** Format: int32 */
+            bonusPoints?: number;
+            /** Format: int32 */
+            points?: number;
+            /** Format: int32 */
+            scoreAgainst?: number;
+            /** Format: int32 */
+            scoreDifference?: number;
+            /** Format: int32 */
+            scoreFor?: number;
+            /** Format: int32 */
+            setsLost?: number;
+            /** Format: int32 */
+            setsWon?: number;
+        };
+        StandingStatusDto: {
+            /** Format: date-time */
+            lastCalculatedAt?: string;
+            promotionZone?: string;
+        };
+        StandingTeamDto: {
+            /** Format: int32 */
+            rank?: number;
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
+        };
         ApiResponseListParticipantResponse: {
             data?: components["schemas"]["ParticipantResponse"][];
+        };
+        ApiResponseMatrixResponse: {
+            data?: components["schemas"]["MatrixResponse"];
+        };
+        MatrixCell: {
+            /** Format: int32 */
+            awayScore?: number;
+            /** Format: int32 */
+            homeScore?: number;
+            /** Format: int64 */
+            matchId?: number;
+            result?: string;
+        };
+        MatrixResponse: {
+            cells?: {
+                [key: string]: components["schemas"]["MatrixCell"];
+            };
+            participants?: components["schemas"]["ParticipantSummary"][];
+        };
+        ParticipantSummary: {
+            /** Format: int64 */
+            participantId?: number;
+            /** Format: int64 */
+            teamId?: number;
+            teamName?: string;
         };
         ApiResponseEntryMemberSummaryResponse: {
             data?: components["schemas"]["EntryMemberSummaryResponse"];
@@ -89529,6 +90078,7 @@ export interface components {
             size?: number;
             /** Format: int64 */
             totalEstimated?: number;
+            truncated: boolean;
         };
         ApiResponseInboxSummaryResponse: {
             data?: components["schemas"]["InboxSummaryResponse"];
@@ -89543,6 +90093,7 @@ export interface components {
             byState: {
                 [key: string]: number;
             };
+            truncated: boolean;
         };
         ApiResponseListLabelDto: {
             data?: components["schemas"]["LabelDto"][];
@@ -89765,8 +90316,8 @@ export interface components {
             teamId?: number;
             teamName?: string;
         };
-        ApiResponseListIndividualRankingResponse: {
-            data?: components["schemas"]["IndividualRankingResponse"][];
+        ApiResponseListPublicRankingResponse: {
+            data?: components["schemas"]["PublicRankingResponse"][];
         };
         CursorPagedResponseEffortOwnerRecordResponse: {
             data?: components["schemas"]["EffortOwnerRecordResponse"][];
@@ -100038,6 +100589,54 @@ export interface operations {
             };
         };
     };
+    getDiscountCampaignDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiscountCampaignResponse"];
+                };
+            };
+        };
+    };
+    updateDiscountCampaignDraft: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCampaignDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiscountCampaignResponse"];
+                };
+            };
+        };
+    };
     update_25: {
         parameters: {
             query?: never;
@@ -108770,6 +109369,28 @@ export interface operations {
             };
         };
     };
+    sendTest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseWebhookTestSendResponse"];
+                };
+            };
+        };
+    };
     retryDelivery: {
         parameters: {
             query?: never;
@@ -113895,7 +114516,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 membershipId: number;
             };
             cookie?: never;
@@ -113949,7 +114570,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 membershipId: number;
             };
             cookie?: never;
@@ -114002,7 +114623,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -114033,7 +114654,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -126482,6 +127103,107 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    listDiscountCampaignDrafts: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseDiscountCampaignResponse"];
+                };
+            };
+        };
+    };
+    createDiscountCampaignDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCampaignDraftRequest"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseDiscountCampaignResponse"];
+                };
+            };
+        };
+    };
+    stopDiscountCampaign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCampaignLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseStopResponse"];
+                };
+            };
+        };
+    };
+    publishDiscountCampaign: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DiscountCampaignLifecycleRequest"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponsePublication"];
+                };
             };
         };
     };
@@ -139470,32 +140192,6 @@ export interface operations {
             };
         };
     };
-    snoozeNotification: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                notificationId: number;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["SnoozeRequest"];
-            };
-        };
-        responses: {
-            /** @description スヌーズ成功 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "*/*": components["schemas"]["ApiResponseNotificationResponse"];
-                };
-            };
-        };
-    };
     markAsRead_3: {
         parameters: {
             query?: never;
@@ -142037,6 +142733,30 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseCheckoutSessionResponse"];
+                };
+            };
+        };
+    };
+    confirmCampaignPurchase: {
+        parameters: {
+            query?: never;
+            header: {
+                "Idempotency-Key": string;
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseResult"];
                 };
             };
         };
@@ -165686,7 +166406,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -165720,7 +166440,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
             };
             cookie?: never;
         };
@@ -172014,6 +172734,7 @@ export interface operations {
                 sourceDomain?: string;
                 fromDate?: string;
                 toDate?: string;
+                toAddress?: string;
                 pageable: components["schemas"]["Pageable"];
             };
             header?: never;
@@ -172071,6 +172792,31 @@ export interface operations {
                 };
                 content: {
                     "*/*": components["schemas"]["ApiResponseEmailOutboxMetricsResponse"];
+                };
+            };
+        };
+    };
+    listDiscountCampaignUsages: {
+        parameters: {
+            query?: {
+                cursor?: string;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["CursorPagedResponseDiscountCampaignUsage"];
                 };
             };
         };
@@ -175409,7 +176155,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseTournamentResponse"];
+                    "*/*": components["schemas"]["PagedResponsePublicTournamentResponse"];
                 };
             };
         };
@@ -175432,7 +176178,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseTournamentResponse"];
+                    "*/*": components["schemas"]["ApiResponsePublicTournamentResponse"];
                 };
             };
         };
@@ -175459,7 +176205,30 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["PagedResponseIndividualRankingResponse"];
+                    "*/*": components["schemas"]["PagedResponsePublicRankingResponse"];
+                };
+            };
+        };
+    };
+    listPublicDivisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                tId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPublicDivisionResponse"];
                 };
             };
         };
@@ -175483,7 +176252,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListStandingResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicStandingResponse"];
+                };
+            };
+        };
+    };
+    listPublicParticipants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                tId: number;
+                divId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPublicParticipantResponse"];
                 };
             };
         };
@@ -175507,7 +176300,31 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseMatrixResponse"];
+                    "*/*": components["schemas"]["ApiResponsePublicMatrixResponse"];
+                };
+            };
+        };
+    };
+    listPublicMatchdays: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                orgId: number;
+                tId: number;
+                divId: number;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseListPublicMatchdayResponse"];
                 };
             };
         };
@@ -175530,7 +176347,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFixtureResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicFixtureResponse"];
                 };
             };
         };
@@ -182406,6 +183223,28 @@ export interface operations {
             };
         };
     };
+    campaignPurchase: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": components["schemas"]["ApiResponseResult"];
+                };
+            };
+        };
+    };
     getMyBetaPerks: {
         parameters: {
             query?: never;
@@ -183610,7 +184449,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListStandingResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicStandingResponse"];
                 };
             };
         };
@@ -183634,7 +184473,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListIndividualRankingResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicRankingResponse"];
                 };
             };
         };
@@ -183657,7 +184496,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "*/*": components["schemas"]["ApiResponseListFixtureResponse"];
+                    "*/*": components["schemas"]["ApiResponseListPublicFixtureResponse"];
                 };
             };
         };
@@ -187362,7 +188201,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 membershipId: number;
             };
             cookie?: never;
@@ -187404,7 +188243,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                teamSlug: number;
+                teamSlug: string;
                 restrictionId: string;
             };
             cookie?: never;

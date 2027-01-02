@@ -267,6 +267,15 @@ public class SurveyEntity extends BaseEntity {
     }
 
     /**
+     * 内容・設定を編集できるかどうかを判定する。
+     *
+     * @return DRAFT ステータスの場合 true
+     */
+    public boolean isEditable() {
+        return this.status == SurveyStatus.DRAFT;
+    }
+
+    /**
      * 締め切り可能かどうかを判定する。
      *
      * @return PUBLISHED ステータスの場合 true
@@ -299,11 +308,28 @@ public class SurveyEntity extends BaseEntity {
         if (this.status != SurveyStatus.PUBLISHED) {
             return false;
         }
-        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime now = currentTime();
         if (this.startsAt != null && now.isBefore(this.startsAt)) {
             return false;
         }
         return this.expiresAt == null || !now.isAfter(this.expiresAt);
+    }
+
+    /**
+     * 回答の受付が終わったか（CLOSED / ARCHIVED、または公開中で期限を過ぎた）。
+     * 境界は {@link #isAcceptingResponses()} と同じ {@code now > expiresAt} で、両方が true になることはない。
+     */
+    public boolean isPastClose() {
+        return switch (this.status) {
+            case CLOSED, ARCHIVED -> true;
+            case PUBLISHED -> this.expiresAt != null && currentTime().isAfter(this.expiresAt);
+            case DRAFT -> false;
+        };
+    }
+
+    /** 受付中か・受付が終わったかを、必ず同じ時計で判定するための現在時刻。 */
+    private static LocalDateTime currentTime() {
+        return LocalDateTime.now();
     }
 
     /**

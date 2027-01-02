@@ -1,0 +1,251 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261230-0000",
+  "scope": "app",
+  "implementation": {
+    "pr": 7018,
+    "sha": "3d4156e24ac371c8a85d538461fdced00e571417"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "部外者はイベントチャットに参加できず、不在と同一の 404 CHAT_001 になり、メンバー行が作られない",
+      "tests": [
+        {
+          "name": "AC-1: 部外者は組織・公開チーム・非公開チームのイベントチャットに参加できず、不在と同一の404で行も残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        },
+        {
+          "name": "R1 join の実測",
+          "evidence": "docs/evidence/CMP-261230-0000/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "所属の無い SYSTEM_ADMIN の参加も同一の 404 で、行が作られない",
+      "tests": [
+        {
+          "name": "AC-2: 所属の無いSYSTEM_ADMINも同一の404で行が残らない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "村ロビー（非村民）と非公開の大会・部門チャット（閲覧権なし）の参加も同一の 404 になる",
+      "tests": [
+        {
+          "name": "AC-3: 村ロビー（非村民）と非公開の大会・部門チャット（閲覧権なし）の参加も同一の404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "閲覧できる人の参加の動きは変わらない",
+      "tests": [
+        {
+          "name": "AC-4: 閲覧できる人の参加は従来どおり201で行ができ、2回目はALREADY_MEMBER",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        },
+        {
+          "name": "R2 会員の参加・表示・送信",
+          "evidence": "docs/evidence/CMP-261230-0000/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "非公開チームの在籍サポーターの参加も同一の 404 になる",
+      "tests": [
+        {
+          "name": "AC-5: 非公開チームの在籍サポーターの参加も同一の404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "既に作られた不正なメンバー行を持つ部外者には、名前・本文・件数が出ず、掲示板移行・メンバー管理・他人の投稿削除もできない",
+      "tests": [
+        {
+          "name": "AC-6: 不正な行を持つ部外者には、一覧・ハブ・未読合計・要約に名前・本文・件数が出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        },
+        {
+          "name": "AC-6: 不正な行を持つ部外者の掲示板移行は不在メッセージと同一",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        },
+        {
+          "name": "AC-6: 不正なOWNER行を持つ部外者のメンバー管理・他人の投稿削除は不在と同一",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        },
+        {
+          "name": "R3 不正行を持つ部外者の実測",
+          "evidence": "docs/evidence/CMP-261230-0000/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "参加後に離脱した人の残留行は出ず、再加入すれば再び出る",
+      "tests": [
+        {
+          "name": "AC-7: 参加後に離脱した人の残留行は出ず、再加入すれば再び出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        },
+        {
+          "name": "R4 離脱と再加入",
+          "evidence": "docs/evidence/CMP-261230-0000/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "閲覧できる会員には従来どおり出る。チーム・組織チャンネルと DM は変わらない",
+      "tests": [
+        {
+          "name": "AC-8: 閲覧できる会員には従来どおり出る。チーム・組織チャンネルとDMは不変",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        },
+        {
+          "name": "R7 退行確認",
+          "evidence": "docs/evidence/CMP-261230-0000/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "不正な行を持つ人は自分で退出して行を消せる",
+      "tests": [
+        {
+          "name": "AC-9: 不正な行を持つ人の自発的退出は204で行が消える。行の無い部外者の退出は404",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        },
+        {
+          "name": "R5 自発的退出",
+          "evidence": "docs/evidence/CMP-261230-0000/real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "行が無ければ空の一覧になり、欠損データは閲覧不可扱いで 500 にしない",
+      "tests": [
+        {
+          "name": "AC-10: 行が無ければ空の一覧。論理削除済みイベント・source_id無しは閲覧不可扱いで500にしない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-11",
+      "description": "参加中のイベントチャットの件数に比例して SQL 本数が増えない",
+      "tests": [
+        {
+          "name": "AC-11: 参加中のイベントチャットが1件でも複数件でも一覧・ハブ・未読合計のSQL本数は同じ",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-12",
+      "description": "一覧・未読合計の一括判定は単体の閲覧判定と一致する",
+      "tests": [
+        {
+          "name": "AC-12: 一覧・未読合計の一括判定は、区分ごとのcanViewChannelと一致する",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-13",
+      "description": "不正な行を持つ部外者は村ロビー・大会チャットを管理できず、閲覧できる人の管理操作の応答は変わらない",
+      "tests": [
+        {
+          "name": "不正な行を持つ部外者の村ロビー・大会チャットの更新・削除・アーカイブ・解除は不在と同一の404で、変化しない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        },
+        {
+          "name": "閲覧できる人のMEMBER行では、村ロビー・大会チャットの管理操作は従来どおり403 CHAT_005",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-14",
+      "description": "不正な行を持つ部外者の個人設定・既読は不在と同一で、閲覧できる人は従来どおりできる",
+      "tests": [
+        {
+          "name": "不正な行を持つ部外者の個人設定・既読は、不在IDと同一の応答で、行の値も変わらない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        },
+        {
+          "name": "閲覧できる人の個人設定・既読は従来どおり成功し、行が更新される",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-15",
+      "description": "不正な行を持つ部外者の招待発行は不在と同一の 404 になる",
+      "tests": [
+        {
+          "name": "不正な行を持つ部外者の招待発行は不在と同一の404。閲覧できる会員の応答は行の有無ごとに従来どおり",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-16",
+      "description": "メンバー行を持たない SYSTEM_ADMIN とスコープ管理者のメッセージ削除の動きは変えない",
+      "tests": [
+        {
+          "name": "メンバー行を持たないSYSTEM_ADMINとスコープ管理者は、イベントチャットの他人の投稿を従来どおり削除できる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52930753848
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7018"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0000/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261230-0000/exploratory.md"
+    }
+  },
+  "regressions": [
+    {
+      "description": "閲覧できない人の不正なメンバー行で、村ロビー・大会チャットの更新・削除・アーカイブができた（MEMBER 行は 403、OWNER 行は改名 200）",
+      "test": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java#不正な行ではチャンネル管理は不在と同一",
+      "redEvidence": "docs/evidence/CMP-261230-0000/test-results.md",
+      "greenEvidence": "docs/evidence/CMP-261230-0000/test-results.md"
+    },
+    {
+      "description": "不正な行を持つ部外者が、個人設定・既読の API の応答で未読件数を読めた",
+      "test": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java#不正な行では個人設定と既読はできない",
+      "redEvidence": "docs/evidence/CMP-261230-0000/test-results.md",
+      "greenEvidence": "docs/evidence/CMP-261230-0000/test-results.md"
+    },
+    {
+      "description": "不正な行を持つ部外者の招待発行が 422 CHAT_016 を返し、不在と応答が違った",
+      "test": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java#招待発行は不正な行があっても不在と同一",
+      "redEvidence": "docs/evidence/CMP-261230-0000/test-results.md",
+      "greenEvidence": "docs/evidence/CMP-261230-0000/test-results.md"
+    }
+  ],
+  "note": "実装 PR #7018 は 2026-12-31T11:02:58Z にマージ（merge commit e3e8402d10c6443441c1b9ee0144bc710769bbfe）。実機の最終確認は 715b20b44c（real.md の R10、主要点のみ）で行い、その後の main の取り込みと findExistingEvents の可視性の修正を含む版では実機をやり直していない。Codex の検分は未ログインのため未実施"
+}

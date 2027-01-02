@@ -184,7 +184,7 @@ describe('CMP-261014-1426 適用開始前の時給の表示', () => {
     const cell = wrapper.get('[data-testid="hourly-rate-upcoming"]')
     expect(cell.text()).toContain('Not yet in effect')
     expect(cell.text()).toContain('1,300 JPY/h')
-    expect(wrapper.get('[data-testid="hourly-rate-upcoming-from"]').text()).toBe('2027-01-15')
+    expect(wrapper.get('[data-testid="hourly-rate-upcoming-from"]').text()).toBe('01/15/2027')
     expect(wrapper.find('[data-testid="hourly-rate-unset"]').exists()).toBe(false)
     expect(wrapper.find('[data-testid="hourly-rate-missing-banner"]').exists()).toBe(false)
     expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
@@ -236,7 +236,7 @@ describe('CMP-261014-1426 適用開始前の時給の表示', () => {
       await save(1300)
       expect(mocks.setHourlyRate).toHaveBeenNthCalledWith(1, 10, { userId: 7, hourlyRate: 1300, effectiveFrom: '2027-01-15' })
       expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('1,300 JPY/h')
-      expect(wrapper.get('[data-testid="hourly-rate-upcoming-from"]').text()).toBe('2027-01-15')
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming-from"]').text()).toBe('01/15/2027')
       expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
       expect(wrapper.find('[data-testid="hourly-rate-missing-banner"]').exists()).toBe(false)
 
@@ -244,7 +244,7 @@ describe('CMP-261014-1426 適用開始前の時給の表示', () => {
       expect(mocks.setHourlyRate).toHaveBeenNthCalledWith(2, 10, { userId: 7, hourlyRate: 1400, effectiveFrom: '2027-01-15' })
       expect(mocks.setHourlyRate).toHaveBeenCalledTimes(2)
       expect(wrapper.get('[data-testid="hourly-rate-upcoming"]').text()).toContain('1,400 JPY/h')
-      expect(wrapper.get('[data-testid="hourly-rate-upcoming-from"]').text()).toBe('2027-01-15')
+      expect(wrapper.get('[data-testid="hourly-rate-upcoming-from"]').text()).toBe('01/15/2027')
       expect(wrapper.get('[data-testid="hourly-rate-upcoming-banner"]').text()).toContain('1 member(s)')
     } finally {
       wrapper.unmount()

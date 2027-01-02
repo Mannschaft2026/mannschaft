@@ -1,5 +1,10 @@
 package com.mannschaft.app.facility.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard.AuthorizedScope;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard.AuthorizedFacility;
+
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.facility.BookingStatus;
@@ -66,6 +71,9 @@ class FacilityServiceTest {
     @Mock
     private ObjectMapper objectMapper;
 
+    @Mock
+    private ScopeLifecycleLockService scopeLifecycleLockService;
+
     @InjectMocks
     private FacilityService facilityService;
 
@@ -75,8 +83,11 @@ class FacilityServiceTest {
 
     private static final String SCOPE_TYPE = "TEAM";
     private static final Long SCOPE_ID = 1L;
+    private static final AuthorizedScope AUTHORIZED_SCOPE = new AuthorizedScope(ScopeLifecycleKind.valueOf(SCOPE_TYPE), SCOPE_ID, 0L);
     private static final Long USER_ID = 100L;
     private static final Long FACILITY_ID = 5L;
+    private static final AuthorizedFacility AUTHORIZED_FACILITY =
+            new AuthorizedFacility(AUTHORIZED_SCOPE, FACILITY_ID);
 
     private SharedFacilityEntity createFacilityEntity() {
         return SharedFacilityEntity.builder()
@@ -192,7 +203,7 @@ class FacilityServiceTest {
                     .willReturn(mock(FacilityResponse.class));
 
             // When
-            FacilityResponse result = facilityService.createFacility(SCOPE_TYPE, SCOPE_ID, USER_ID, request);
+            FacilityResponse result = facilityService.createFacility(AUTHORIZED_SCOPE, USER_ID, request);
 
             // Then
             assertThat(result).isNotNull();
@@ -209,7 +220,7 @@ class FacilityServiceTest {
                     SCOPE_TYPE, SCOPE_ID, "会議室A")).willReturn(true);
 
             // When / Then
-            assertThatThrownBy(() -> facilityService.createFacility(SCOPE_TYPE, SCOPE_ID, USER_ID, request))
+            assertThatThrownBy(() -> facilityService.createFacility(AUTHORIZED_SCOPE, USER_ID, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("FACILITY_002"));
@@ -239,7 +250,7 @@ class FacilityServiceTest {
                     .willReturn(mock(FacilityResponse.class));
 
             // When
-            FacilityResponse result = facilityService.createFacility(SCOPE_TYPE, SCOPE_ID, USER_ID, request);
+            FacilityResponse result = facilityService.createFacility(AUTHORIZED_SCOPE, USER_ID, request);
 
             // Then
             assertThat(result).isNotNull();
@@ -279,7 +290,7 @@ class FacilityServiceTest {
 
             // When
             List<FacilityResponse> result = facilityService.bulkCreateFacilities(
-                    SCOPE_TYPE, SCOPE_ID, USER_ID, List.of(request1, request2));
+                    AUTHORIZED_SCOPE, USER_ID, List.of(request1, request2));
 
             // Then
             assertThat(result).hasSize(2);
@@ -311,7 +322,7 @@ class FacilityServiceTest {
 
             // When
             FacilityDetailResponse result = facilityService.updateFacility(
-                    SCOPE_TYPE, SCOPE_ID, FACILITY_ID, request);
+                    AUTHORIZED_FACILITY, request);
 
             // Then
             assertThat(result).isNotNull();
@@ -330,7 +341,7 @@ class FacilityServiceTest {
                     .willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> facilityService.updateFacility(SCOPE_TYPE, SCOPE_ID, FACILITY_ID, request))
+            assertThatThrownBy(() -> facilityService.updateFacility(AUTHORIZED_FACILITY, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("FACILITY_001"));
@@ -354,7 +365,7 @@ class FacilityServiceTest {
                     .willReturn(Optional.of(entity));
 
             // When
-            facilityService.deleteFacility(SCOPE_TYPE, SCOPE_ID, FACILITY_ID);
+            facilityService.deleteFacility(AUTHORIZED_FACILITY);
 
             // Then
             assertThat(entity.getDeletedAt()).isNotNull();
@@ -368,7 +379,7 @@ class FacilityServiceTest {
                     .willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> facilityService.deleteFacility(SCOPE_TYPE, SCOPE_ID, FACILITY_ID))
+            assertThatThrownBy(() -> facilityService.deleteFacility(AUTHORIZED_FACILITY))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("FACILITY_001"));

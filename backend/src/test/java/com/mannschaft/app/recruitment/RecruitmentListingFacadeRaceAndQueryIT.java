@@ -122,6 +122,12 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
     /** 認可の「後」に割り込み、認可のクエリを数えるための spy（実処理は必ず呼ぶ）。 */
     @MockitoSpyBean
     private AccessControlService accessControlService;
+    /**
+     * 募集管理の門（CMP-261217-1436）。募集の書込系・配信対象・参加者一覧・出席・テンプレートの編集とアーカイブの認可は
+     * この門に一本化したので、K1 の割り込みと認可クエリの計測はこの門を包む（実処理は必ず呼ぶ）。
+     */
+    @MockitoSpyBean
+    private com.mannschaft.app.recruitment.service.RecruitmentManageAccessGate manageAccessGate;
     /** W4 の競合 IT と同じ差し替え構成にしてコンテキストを共有するための spy（本クラスでは使わない）。 */
     @MockitoSpyBean
     private ConnectChargeService connectChargeService;
@@ -302,7 +308,10 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
 
     /** どの許可判定の「直後」に割り込むか。 */
     private enum Hook {
-        /** 管理者判定（{@code isAdminOrAbove} が true を返した直後）。 */
+        /**
+         * 管理者判定（募集管理の門 {@code RecruitmentManageAccessGate#canManage} が true を返した直後）。
+         * CMP-261217-1436 で管理者判定を {@code isAdminOrAbove} から門へ移したので、割り込み先も門にした。
+         */
         ADMIN,
         /** 在籍判定（{@code isMember} が true を返した直後。テンプレート詳細）。 */
         MEMBER
@@ -394,7 +403,7 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
         if (c.hook == Hook.MEMBER) {
             Mockito.doAnswer(hook).when(accessControlService).isMember(any(), any(), any());
         } else {
-            Mockito.doAnswer(hook).when(accessControlService).isAdminOrAbove(any(), any(), any());
+            Mockito.doAnswer(hook).when(manageAccessGate).canManage(any(), any(), any());
         }
 
         setAuth(c.hook == Hook.MEMBER ? memberId : adminId);
@@ -481,7 +490,7 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
 
     @ParameterizedTest(name = "P3: {0}")
     @org.junit.jupiter.params.provider.ValueSource(strings = {"detail", "estimate"})
-    @DisplayName("AC-18/P3: 下書きの GET 詳細・試算（作成者でない管理者）— 認可クエリは是正前（isAdminOrAbove 単体）と同数で、管理者判定は 1 回だけ")
+    @DisplayName("AC-18/P3: 下書きの GET 詳細・試算（作成者でない管理者）— 認可クエリは募集管理の門単体と同数で、管理者判定は 1 回だけ")
     void 下書き閲覧_作成者でない管理者の認可クエリ回数(String kind) throws Exception {
         Long otherAdmin = tx.execute(s -> {
             Long id = insertUser("w5r-admin2-" + suffix + "@example.com");
@@ -489,15 +498,18 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
             MembershipTestHelper.insertUserRole(em, id, "ADMIN", teamId, null);
             return id;
         });
-        long baseline = adminCheckBaseline(otherAdmin);
+        // CMP-261217-1435（マスター御裁可）: 下書きを見られる管理者を「募集を管理できる人」（募集管理の門。在籍中の ADMIN と
+        // MANAGE_RECRUITMENTS を持つ在籍中の DEPUTY）に改めた。管理者判定は isAdminOrAbove ではなく門 1 回になるので、基準を
+        // 門単体に取り直す。「管理者判定は 1 回だけ（二重判定しない）・在籍の判定を足さない」という本テストの意図は変えていない。
+        long baseline = manageGateBaseline(otherAdmin);
         MockHttpServletRequestBuilder request = kind.equals("detail")
                 ? get("/api/v1/recruitment-listings/{id}", draftId)
                 : get("/api/v1/recruitment-listings/{id}/cancellation-fee-estimate", draftId);
         Measured m = measure(otherAdmin, request);
         m.print("draft " + kind);
         assertThat(m.status).isEqualTo(200);
-        assertAuthzNotIncreased(m, baseline);
-        Mockito.verify(accessControlService, Mockito.times(1)).isAdminOrAbove(any(), any(), any());
+        assertManageAuthzNotIncreased(m, baseline);
+        Mockito.verify(accessControlService, never()).isAdminOrAbove(any(), any(), any());
         Mockito.verify(accessControlService, never()).isMember(any(), any(), any());
     }
 
@@ -513,7 +525,7 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
     @EnumSource(AdminWriteEp.class)
     @DisplayName("AC-18/AC-19: 募集の書込（管理者）— 認可クエリは是正前と同数、認可の前は素の読み取り 1 本、FOR UPDATE は認可の後にだけ 1 本")
     void 募集書込_許可経路のクエリ回数(AdminWriteEp ep) throws Exception {
-        long baseline = adminCheckBaseline();
+        long baseline = manageGateBaseline();
         MockHttpServletRequestBuilder request = switch (ep) {
             case UPDATE -> updateRequest(listingId);
             case PUBLISH -> post("/api/v1/recruitment-listings/{id}/publish", draftId);
@@ -523,7 +535,7 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
         Measured m = measure(adminId, request);
         m.print(ep.name());
         assertThat(m.status).isBetween(200, 204);
-        assertAuthzNotIncreased(m, baseline);
+        assertManageAuthzNotIncreased(m, baseline);
         Mockito.verify(accessControlService, never()).isMember(any(), any(), any());
         assertThat(m.count(m.beforeAuthz(), "recruitment_listings", true)).as("認可の前の FOR UPDATE").isZero();
         assertThat(m.count(m.beforeAuthz(), "recruitment_listings", false)).as("認可の前の素の読み取り（scope 解決）")
@@ -546,13 +558,13 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
             }
             return id;
         });
-        long baseline = adminCheckBaseline();
+        long baseline = manageGateBaseline();
         List<Long> participantSelects = new ArrayList<>();
         for (Long target : List.of(draftId, one, many)) {
             Measured m = measure(adminId, participantsRequest(target));
             m.print("participants listing=" + target);
             assertThat(m.status).isEqualTo(200);
-            assertAuthzNotIncreased(m, baseline);
+            assertManageAuthzNotIncreased(m, baseline);
             Mockito.verify(accessControlService, never()).isMember(any(), any(), any());
             assertSelects(m, "recruitment_listings", 1, 1);
             participantSelects.add(m.count(m.sqls, "recruitment_participants", false));
@@ -564,11 +576,11 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
     @Test
     @DisplayName("AC-18: テンプレート編集（管理者）— 認可クエリは是正前と同数、テンプレートの読み直しは認可の後にちょうど 1 巡")
     void テンプレート編集_許可経路のクエリ回数() throws Exception {
-        long baseline = adminCheckBaseline();
+        long baseline = manageGateBaseline();
         Measured m = measure(adminId, templatePatchRequest());
         m.print("template patch");
         assertThat(m.status).isEqualTo(200);
-        assertAuthzNotIncreased(m, baseline);
+        assertManageAuthzNotIncreased(m, baseline);
         Mockito.verify(accessControlService, never()).isMember(any(), any(), any());
         assertSelects(m, "recruitment_templates", 1, 0);
         assertThat(m.count(m.beforeAuthz(), "recruitment_templates", true)).isZero();
@@ -594,24 +606,31 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
         assertSelects(m, "recruitment_templates", 1, 1);
     }
 
-    /** 是正前の管理者判定（{@code isAdminOrAbove} 単体）のクエリ数。初回コストを外すため 1 度流してから測る。 */
-    private long adminCheckBaseline() {
-        return adminCheckBaseline(adminId);
+    /**
+     * 募集管理の門（{@code canManage} 単体）のクエリ数。初回コストを外すため 1 度流してから測る。
+     *
+     * <p>CMP-261217-1436（マスター御裁可 2026-12-27）で、管理の認可を「ADMIN か MANAGE_RECRUITMENTS を持つ DEPUTY で、かつ在籍中」
+     * に改めた。在籍の確認が仕様として加わったので、基準は是正前の {@code isAdminOrAbove} 単体ではなく門単体に取り直す。
+     * 「Facade が門の外で余計な認可クエリを足さない」「件数で増えない」という本テストの意図は変えていない。</p>
+     */
+    private long manageGateBaseline() {
+        return manageGateBaseline(adminId);
     }
 
-    private long adminCheckBaseline(Long who) {
-        accessControlService.isAdminOrAbove(who, teamId, "TEAM");
+    private long manageGateBaseline(Long who) {
+        manageAccessGate.canManage(who, RecruitmentScopeType.TEAM, teamId);
         SqlIntentCounter.reset();
-        accessControlService.isAdminOrAbove(who, teamId, "TEAM");
+        manageAccessGate.canManage(who, RecruitmentScopeType.TEAM, teamId);
         long baseline = SqlIntentCounter.totalCount();
         assertThat(baseline).as("SQL 記録が有効であること").isPositive();
-        Mockito.clearInvocations(accessControlService);
+        Mockito.clearInvocations(accessControlService, manageAccessGate);
         return baseline;
     }
 
-    private void assertAuthzNotIncreased(Measured m, long baseline) {
-        assertThat(m.authzSql).as("認可のクエリ数は是正前（isAdminOrAbove 単体）と同じ").isEqualTo(baseline);
-        // SYSTEM_ADMIN は是正前どおり通さない（裁可 2026-09-30）ので、許可経路で SYSTEM_ADMIN 判定を足さない。
+    /** 管理の認可は門 1 回だけで、そのクエリ数は門単体と同じ。SYSTEM_ADMIN 判定は足さない。 */
+    private void assertManageAuthzNotIncreased(Measured m, long baseline) {
+        assertThat(m.authzSql).as("認可のクエリ数は募集管理の門単体と同じ").isEqualTo(baseline);
+        Mockito.verify(manageAccessGate, Mockito.times(1)).canManage(any(), any(), any());
         Mockito.verify(accessControlService, never()).isSystemAdmin(any());
     }
 
@@ -680,7 +699,8 @@ class RecruitmentListingFacadeRaceAndQueryIT extends AbstractMySqlIntegrationTes
         Mockito.doAnswer(wrap).when(accessControlService).isSupporter(any(), any(), any());
         Mockito.doAnswer(wrap).when(accessControlService).checkAdminOrAbove(any(), any(), any());
         Mockito.doAnswer(wrap).when(accessControlService).checkMembership(any(), any(), any());
-        Mockito.clearInvocations(accessControlService);
+        Mockito.doAnswer(wrap).when(manageAccessGate).canManage(any(), any(), any());
+        Mockito.clearInvocations(accessControlService, manageAccessGate);
 
         setAuth(actor);
         SqlIntentCounter.reset();

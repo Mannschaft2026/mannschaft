@@ -54,7 +54,7 @@ const steps = [
       <section class="md-features" aria-labelledby="features-heading">
         <div class="md-features__inner">
           <h2 id="features-heading" class="md-section-heading">
-            {{ t('landing.features.heading') }}
+            {{ t('landing.features.heading_main') }}{{ t('landing.features.heading_kamo') }}
           </h2>
           <p class="md-section-subheading">{{ t('landing.features.subheading') }}</p>
           <div class="md-card-grid">

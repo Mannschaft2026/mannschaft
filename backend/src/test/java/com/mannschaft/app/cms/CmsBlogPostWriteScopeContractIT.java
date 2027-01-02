@@ -5,8 +5,10 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -18,7 +20,11 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -82,12 +88,41 @@ class CmsBlogPostWriteScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long personalOwnerId;
     private Long personalOtherId;
 
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    private void createCommittedScopes() {
+        var transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        transaction.executeWithoutResult(status -> {
+            teamAId = insertTeam("CMS認可契約チームA");
+            teamBId = insertTeam("CMS認可契約チームB");
+        });
+    }
+
+    @AfterEach
+    void deleteCommittedScopes() {
+        if (TestTransaction.isActive()) {
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            deleteParent("TEAM", "teams", teamAId);
+            deleteParent("TEAM", "teams", teamBId);
+        });
+    }
+
+    private void deleteParent(String kind, String table, Long id) {
+        if (id != null) {
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, kind, id);
+            em.createNativeQuery("DELETE FROM " + table + " WHERE id = :id").setParameter("id", id).executeUpdate();
+        }
+    }
+
     @BeforeEach
     void setUp() {
+        createCommittedScopes();
         insertRoleIfAbsent("ADMIN", "管理者", 2);
 
-        teamAId = insertTeam("CMS認可契約チームA");
-        teamBId = insertTeam("CMS認可契約チームB");
 
         adminAId = insertUser("cms-authz-admin-a@example.com");
         adminBId = insertUser("cms-authz-admin-b@example.com");

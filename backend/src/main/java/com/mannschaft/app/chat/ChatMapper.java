@@ -91,6 +91,21 @@ public interface ChatMapper {
 
     List<MemberResponse> toMemberResponseList(List<ChatChannelMemberEntity> entities);
 
+    /** 参加行の設定はそのまま、未読数だけを共通集計の結果から組み立てる。 */
+    default MemberResponse toMemberResponse(ChatChannelMemberEntity member, int unreadCount) {
+        return new MemberResponse(member.getId(), member.getChannelId(), member.getUserId(),
+                member.getRole().name(), unreadCount, member.getLastReadAt(), member.getIsMuted(),
+                member.getIsPinned(), member.getCategory(), member.getJoinedAt());
+    }
+
+    /** 呼出元でまとめて取得した未読数を使い、一覧で単票クエリを発生させない。 */
+    default List<MemberResponse> toMemberResponseList(List<ChatChannelMemberEntity> members,
+            java.util.Map<Long, Integer> unreadCounts) {
+        return members.stream().map(member -> toMemberResponse(member,
+                unreadCounts.getOrDefault(member.getId(), 0))).toList();
+    }
+
+
     ReactionResponse toReactionResponse(ChatMessageReactionEntity entity);
 
     List<ReactionResponse> toReactionResponseList(List<ChatMessageReactionEntity> entities);

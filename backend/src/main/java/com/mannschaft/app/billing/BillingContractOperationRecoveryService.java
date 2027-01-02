@@ -113,6 +113,8 @@ public class BillingContractOperationRecoveryService {
     private final BillingContractOperationSagaService sagaService;
     private final BillingPaymentGateway billingPaymentGateway;
     private final Clock clock;
+    @Autowired(required = false)
+    private com.mannschaft.app.billing.campaign.purchase.CampaignPurchaseRepository campaignPurchases;
 
     /**
      * 回収1周で読み込む上限件数（無制限に読み込まない・発注書の走査条件）。
@@ -379,6 +381,12 @@ public class BillingContractOperationRecoveryService {
                 operationRepository.findByIdAndDeletedAtIsNull(operationId).orElse(null);
         if (operation == null || !SCAN_STATUSES.contains(operation.getStatus())) {
             // 既に terminal／検疫。再入で二度触らない（AC-82）。
+            return Optional.empty();
+        }
+        if (operation.getKind() == BillingOperationKind.CANCEL && campaignPurchases != null
+                && campaignPurchases.findByContractId(operation.getContractId())
+                        .map(p -> operationId.equals(p.getCancelOperationId())).orElse(false)
+                && operation.getStripeSubscriptionRef() == null) {
             return Optional.empty();
         }
         if (operation.getKind() == BillingOperationKind.PLAN_CHANGE_VOID && cancellationService != null) {

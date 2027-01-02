@@ -280,7 +280,7 @@ class OrgAnnouncementReadBatchIT extends AbstractMySqlIntegrationTest {
             List<Long> ids = invocation.getArgument(1);
             java.util.Map<Long, com.mannschaft.app.payment.dto.GateCheckResponse> result = new java.util.HashMap<>();
             for (Long id : ids) {
-                boolean hidden = id.equals(feedT1a);
+                boolean hidden = isHiddenFeed(invocation.getArgument(0), id);
                 result.put(id, new com.mannschaft.app.payment.dto.GateCheckResponse(!hidden, hidden, List.of()));
             }
             return result;
@@ -311,7 +311,7 @@ class OrgAnnouncementReadBatchIT extends AbstractMySqlIntegrationTest {
             List<Long> ids = invocation.getArgument(1);
             java.util.Map<Long, com.mannschaft.app.payment.dto.GateCheckResponse> result = new java.util.HashMap<>();
             for (Long id : ids) {
-                boolean hidden = id.equals(feedT1a);
+                boolean hidden = isHiddenFeed(invocation.getArgument(0), id);
                 result.put(id, new com.mannschaft.app.payment.dto.GateCheckResponse(false, hidden, List.of()));
             }
             return result;
@@ -322,7 +322,8 @@ class OrgAnnouncementReadBatchIT extends AbstractMySqlIntegrationTest {
                 ArgumentMatchers.any(), ArgumentMatchers.anyList(), ArgumentMatchers.any(), ArgumentMatchers.anyMap());
         Mockito.doAnswer(invocation -> {
             Long id = invocation.getArgument(1);
-            return new com.mannschaft.app.payment.dto.GateCheckResponse(false, id.equals(feedT1a), List.of());
+            return new com.mannschaft.app.payment.dto.GateCheckResponse(false, isHiddenFeed(invocation.getArgument(0), id),
+                    List.of());
         }).when(paymentGateService).checkAccess(
                 ArgumentMatchers.any(), ArgumentMatchers.anyLong(), ArgumentMatchers.any(), ArgumentMatchers.any());
         em.flush();
@@ -539,6 +540,16 @@ class OrgAnnouncementReadBatchIT extends AbstractMySqlIntegrationTest {
                 .titleCache("宛先チーム向け告知").visibility(visibility).targetTeamIds(targetTeams).build();
         em.persist(feed);
         return feed.getId();
+    }
+
+    /**
+     * 課金の stub で HIDDEN にするのは<b>告知</b>（{@code ContentGateType.ANNOUNCEMENT}）の feedT1a だけ。
+     * 同じ stub は元ブログの課金（{@code ContentGateType.POST}。ブログ記事の ID）にも呼ばれる。種別を見ずに ID だけで比べると、
+     * 採番の進み方（同じ JVM で先に走った試験がロールバックした行の分だけ blog_posts と announcement_feeds の AUTO_INCREMENT が
+     * ずれる）次第で、他の告知の元ブログの ID が feedT1a の告知 ID と一致して HIDDEN になり、その告知が一覧・既読から落ちる。
+     */
+    private boolean isHiddenFeed(Object contentType, Long id) {
+        return com.mannschaft.app.payment.constant.ContentGateType.ANNOUNCEMENT.equals(contentType) && feedT1a.equals(id);
     }
 
     private long countRead(Long feedId, Long userId) {

@@ -49,16 +49,12 @@
  *       TEAM x 2 (FC東京U-18, FC東京U-15) / ORGANIZATION x 1 (JFA)
  *
  * 仕様メモ:
- *   - WidgetFavorites は /dashboard ページに組込み (frontend/app/pages/dashboard.vue:80)
- *     /my/ は別ページ（マイページハブ）で WidgetFavorites を持たない。
- *   - お気に入りトグルボタン (FavoriteToggleButton) は F02.9 Phase 3 で予定されている
- *     未マージ機能。main にはまだ存在しないため、FAV-008/009 ではボタンの有無に依存
- *     せず「TEAM ページが描画される」レベルの緩い検証にとどめる。
+ *   - /dashboard の「マイコンテンツ・所属」を開いて表示と再取得を確認する。
  *
  * テストユーザー: e2e-user@test.mannschaft.local / TestPass2026!
  */
 
-import { test, expect, type Page, type BrowserContext } from '@playwright/test'
+import { test, expect, type Page, type Locator, type BrowserContext } from '@playwright/test'
 import { waitForHydration, waitForSpinnerGone } from '../helpers/wait'
 import { loginViaApi } from '../fixtures/auth'
 
@@ -89,6 +85,30 @@ async function listFavorites(page: Page, token: string): Promise<FavoriteRespons
   expect(resp.status()).toBe(200)
   const body = await resp.json()
   return body.data as FavoriteResponse[]
+}
+
+async function expectFavoritesLoaded(widget: Locator) {
+  const card = widget.getByTestId(/^favorite-card-/).first()
+  const empty = widget.getByTestId('favorites-widget-empty')
+  await expect(card.or(empty)).toBeVisible({ timeout: 15_000 })
+  await expect(widget.getByTestId('widget-favorites-error')).toHaveCount(0)
+}
+
+async function openFavoritesWidget(page: Page) {
+  await page.goto('/dashboard')
+  await waitForHydration(page)
+  await waitForSpinnerGone(page)
+  await expect(page).not.toHaveURL(/\/login/)
+
+  // 開閉状態が保存されている場合も、既に開いていれば閉じない。
+  const button = page.locator('#personal-dashboard-section-button-content-affiliation')
+  await expect(button).toBeVisible({ timeout: 20_000 })
+  if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click()
+  await expect(button).toHaveAttribute('aria-expanded', 'true')
+
+  const widget = page.locator('#personal-dashboard-section-content-affiliation').getByTestId('widget-favorites')
+  await expect(widget).toBeVisible({ timeout: 20_000 })
+  return widget
 }
 
 // ===========================================================================
@@ -157,37 +177,13 @@ test.describe('FAV-001〜010: F02.9 お気に入りウィジェット', () => {
   //   タイトルは i18n key favorites.title = "お気に入り"。
   // ===========================================================================
   test('FAV-001: /dashboard に WidgetFavorites が表示される', async () => {
-    await page.goto('/dashboard')
-    await waitForHydration(page)
-    await waitForSpinnerGone(page)
-    await expect(page).not.toHaveURL(/\/login/)
-
-    // ウィジェットカードの存在を data-testid で検証
-    const widget = page.locator('[data-testid="widget-favorites"]').first()
-    await expect(widget).toBeVisible({ timeout: 20_000 })
+    await openFavoritesWidget(page)
   })
 
   // ===========================================================================
-  // FAV-002: シード済お気に入りカードまたは空状態のいずれかが描画される
-  //
-  //   seed で 3 件登録済 → FavoriteCard が描画される。
-  //   万一データ取得タイミングがズレた場合でも empty 表示でも pass する緩い検証。
-  // ===========================================================================
-  test('FAV-002: シード済カードか空状態のいずれかが描画される', async () => {
-    await page.goto('/dashboard')
-    await waitForHydration(page)
-    await waitForSpinnerGone(page)
-
-    const widget = page.locator('[data-testid="widget-favorites"]').first()
-    await expect(widget).toBeVisible({ timeout: 20_000 })
-
-    // カードリスト or 空表示 or エラー（任意の状態が描画されれば pass）
-    const list = widget.locator('[data-testid="widget-favorites-list"]')
-    const empty = widget.getByText('まだお気に入りがありません', { exact: false })
-    const errorBlock = widget.locator('[data-testid="widget-favorites-error"]')
-
-    // いずれかが見えること（seed 投入済なら list が見える）
-    await expect(list.or(empty).or(errorBlock).first()).toBeVisible({ timeout: 15_000 })
+  test('FAV-002: お気に入りのカードまたは空状態が描画される', async () => {
+    const widget = await openFavoritesWidget(page)
+    await expectFavoritesLoaded(widget)
   })
 
   // ===========================================================================
@@ -353,20 +349,10 @@ test.describe('FAV-001〜010: F02.9 お気に入りウィジェット', () => {
   })
 
   // ===========================================================================
-  // FAV-009: ダッシュボードのウィジェット内でリフレッシュアクションを叩いても
-  //          エラーオーバーレイが出ない（FavoriteToggleButton 統合前の代替検証）
-  //
-  //   将来 FavoriteToggleButton がマージされたら「クリック→アイコン変化」の
-  //   ストロング検証に書き換えること。
-  // ===========================================================================
   test('FAV-009: WidgetFavorites のリフレッシュボタンが動作する', async () => {
-    await page.goto('/dashboard')
-    await waitForHydration(page)
-    await waitForSpinnerGone(page)
+    const widget = await openFavoritesWidget(page)
 
-    const widget = page.locator('[data-testid="widget-favorites"]').first()
-    await expect(widget).toBeVisible({ timeout: 20_000 })
-
+    await expectFavoritesLoaded(widget)
     // DashboardWidgetCard は refreshable のとき .pi-refresh アイコンを出す。
     // クリック後、WidgetFavorites.refresh() は useFavoritesApi().fetchFavorites() を呼び、
     // 実際には GET /api/v1/me/favorites が叩かれる
@@ -374,23 +360,17 @@ test.describe('FAV-001〜010: F02.9 お気に入りウィジェット', () => {
     //  frontend/app/composables/useFavoritesApi.ts:85-99)。
     // 固定スリープではなく、そのレスポンスを明示的に待つ。
     const refreshBtn = widget.locator('button').filter({ has: page.locator('.pi-refresh') }).first()
-    const isRefreshable = (await refreshBtn.count()) > 0
-    if (isRefreshable) {
-      const [refreshResp] = await Promise.all([
-        page.waitForResponse(
-          (r) => r.url().includes('/api/v1/me/favorites')
-            && r.request().method() === 'GET',
-          { timeout: 15_000 },
-        ),
-        refreshBtn.click(),
-      ])
-      expect(refreshResp.status()).toBe(200)
+    const [refreshResp] = await Promise.all([
+      page.waitForResponse(
+        (r) => r.url().includes('/api/v1/me/favorites')
+          && r.request().method() === 'GET',
+        { timeout: 15_000 },
+      ),
+      refreshBtn.click(),
+    ])
+    expect(refreshResp.status()).toBe(200)
 
-      // エラー要素が出現しないこと
-      const errorBlock = widget.locator('[data-testid="widget-favorites-error"]')
-      expect(await errorBlock.count()).toBe(0)
-    }
-    // refreshable でなくとも widget が引き続き visible であれば pass
+    await expectFavoritesLoaded(widget)
     await expect(widget).toBeVisible()
   })
 })

@@ -82,6 +82,7 @@ class StompDestinationPolicyInterceptorTest {
                 "/queue/notifications-userabc",
                 "/user/990201/queue/notifications",
                 "/user/queue/notifications",
+                "/user/queue/chat-unread",
                 "/topic/channels/*",
                 "/app",
                 "app/chat.typing",
@@ -122,7 +123,8 @@ class StompDestinationPolicyInterceptorTest {
                 "/topic/signage/5/emergency",
                 "/topic/signage/5/update",
                 "/user/queue/notifications",
-                "/user/queue/errors"})
+                "/user/queue/errors",
+                "/user/queue/chat-unread"})
         @DisplayName("実在の配信先（許可リスト）は通す")
         void 許可リストは通す(String destination) {
             assertPassed(StompCommand.SUBSCRIBE, destination);
@@ -137,11 +139,12 @@ class StompDestinationPolicyInterceptorTest {
                 // /queue の直接購読（解決後のユーザー宛キューの盗聴）
                 "/queue/**", "/queue/notifications", "/queue/notifications-userabc",
                 "/queue/errors", "/queue/errors-userabc", "/user/990201/queue/errors",
+                "/queue/chat-unread", "/user/990201/queue/chat-unread",
                 // 非正規形
                 "/topic//channels/1", "/topic/channels/1/", "/topic/channels/../corkboard/1", "/topic/./channels/1",
                 "topic/channels/1", "/topic/channels/1 ", "/topic/channels/1\n",
                 // 未知・形違い
-                "/topic/unknown/1", "/topic/channels/abc", "/topic/channels", "/topic/matches/not-a-uuid/live",
+                "/topic/internal/chat-unread", "/topic/unknown/1", "/topic/channels/abc", "/topic/channels", "/topic/matches/not-a-uuid/live",
                 "/topic/signage/1/other", "/user/990201/queue/notifications", "/user/queue/other",
                 "/app/chat.typing", "/", ""})
         @DisplayName("ワイルドカード・/queue 直接・非正規形・未知の宛先は INVALID_DESTINATION")

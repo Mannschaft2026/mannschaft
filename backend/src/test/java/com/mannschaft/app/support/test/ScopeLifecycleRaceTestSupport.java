@@ -73,10 +73,13 @@ public final class ScopeLifecycleRaceTestSupport {
             }), executor);
             CompletableFuture<Void> pendingDeletion = deletion;
             Awaitility.await("削除接続がscope_lifecycle_locksの実行ロックを待つ")
-                    .atMost(Duration.ofSeconds(15)).pollInterval(Duration.ofMillis(50)).untilAsserted(() -> {
+                    .atMost(Duration.ofSeconds(15)).pollInterval(Duration.ofMillis(50)).until(() -> {
                         if (pendingDeletion.isDone()) {
-                            pendingDeletion.get(1, TimeUnit.SECONDS);
-                            throw new AssertionError("業務TX終了前に削除がcommitしました");
+                            return true;
+                        }
+                        long connection = deletionConnection.get();
+                        if (connection == 0L) {
+                            return false;
                         }
                         Long waits = new TransactionTemplate(manager).execute(status -> ((Number) em.createNativeQuery("""
                                 SELECT COUNT(*) FROM performance_schema.data_lock_waits w
@@ -85,9 +88,13 @@ public final class ScopeLifecycleRaceTestSupport {
                                 JOIN performance_schema.threads t ON t.THREAD_ID = w.REQUESTING_THREAD_ID
                                 WHERE l.OBJECT_SCHEMA = DATABASE() AND l.OBJECT_NAME = 'scope_lifecycle_locks'
                                   AND l.LOCK_TYPE = 'RECORD' AND t.PROCESSLIST_ID = :connection
-                                """).setParameter("connection", deletionConnection.get()).getSingleResult()).longValue());
-                        assertThat(waits).as("別接続の削除が共通スコープ行で待つ").isPositive();
+                                """).setParameter("connection", connection).getSingleResult()).longValue());
+                        return waits != null && waits > 0;
                     });
+            if (pendingDeletion.isDone()) {
+                pendingDeletion.get(1, TimeUnit.SECONDS);
+                throw new AssertionError("業務TX終了前に削除がcommitしました");
+            }
         } finally {
             releaseBusiness.countDown();
             try {

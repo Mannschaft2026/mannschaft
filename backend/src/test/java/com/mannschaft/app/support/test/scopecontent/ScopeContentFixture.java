@@ -54,10 +54,20 @@ public final class ScopeContentFixture {
     /** 非公開チーム（{@code MEMBERS_AND_ABOVE}）を中心にフィクスチャを作る。 */
     public static ScopeContentFixture create(EntityManager em) {
         String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
-        Long parentOrg = TeamOrgFixtureHelper.insertOrganization(em, "上限試練親組織" + suffix, "c59p-" + suffix);
-        Long otherOrg = TeamOrgFixtureHelper.insertOrganization(em, "上限試練他組織" + suffix, "c59o-" + suffix);
         String slug = "c59t-" + suffix;
         Long team = TeamOrgFixtureHelper.insertTeam(em, "上限試練チーム" + suffix, slug);
+        return createWithTeam(em, team, slug, suffix);
+    }
+
+    /** 確定済みチームを使い、残りのデータをテスト取引に作る。 */
+    public static ScopeContentFixture createWithTeam(EntityManager em, Long team, String slug) {
+        String suffix = UUID.randomUUID().toString().replace("-", "").substring(0, 10);
+        return createWithTeam(em, team, slug, suffix);
+    }
+
+    private static ScopeContentFixture createWithTeam(EntityManager em, Long team, String slug, String suffix) {
+        Long parentOrg = TeamOrgFixtureHelper.insertOrganization(em, "上限試練親組織" + suffix, "c59p-" + suffix);
+        Long otherOrg = TeamOrgFixtureHelper.insertOrganization(em, "上限試練他組織" + suffix, "c59o-" + suffix);
         Long otherTeam = TeamOrgFixtureHelper.insertTeam(em, "上限試練他チーム" + suffix, "c59x-" + suffix);
         TeamOrgFixtureHelper.insertTeamOrgMembership(em, team, parentOrg, "ACTIVE", LocalDateTime.now());
         setTeamVisibility(em, team, "MEMBERS_AND_ABOVE");

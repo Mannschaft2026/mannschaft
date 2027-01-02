@@ -110,7 +110,7 @@ class ActionRequiredCandidateQueryIT extends AbstractMySqlIntegrationTest {
     }
 
     @Test
-    void Inbox候補は全履歴を含め最終queryの期限削除可視性windowを変更しない() {
+    void 受信箱の複数scope取得はfindByScopeと同じ期限削除可視性で絞る() {
         var now = LocalDateTime.now();
         feed(AnnouncementScopeType.TEAM, SCOPE, null, null, "MEMBERS_AND_ABOVE", now.plusDays(1));
         feed(AnnouncementScopeType.TEAM, SCOPE + 1, now.minusDays(1), null, "MEMBERS_AND_ABOVE", null);
@@ -119,9 +119,10 @@ class ActionRequiredCandidateQueryIT extends AbstractMySqlIntegrationTest {
         feed(AnnouncementScopeType.ORGANIZATION, SCOPE, null, null, "MEMBERS_AND_ABOVE", null);
         em.flush();
         em.clear();
-        assertThat(feed.findScopeIdsWithHistory(AnnouncementScopeType.TEAM, scopes(5)))
-                .containsExactlyInAnyOrder(SCOPE, SCOPE + 1, SCOPE + 2, SCOPE + 3);
-        assertThat(feed.findScopeIdsWithHistory(AnnouncementScopeType.ORGANIZATION, scopes(5))).containsExactly(SCOPE);
+        for (AnnouncementScopeType type : List.of(AnnouncementScopeType.TEAM, AnnouncementScopeType.ORGANIZATION)) {
+            assertThat(feed.findInboxRows(type, scopes(5), Set.of("MEMBERS_AND_ABOVE"), 500))
+                    .extracting(row -> row.get("scopeId", Long.class)).containsExactly(SCOPE);
+        }
         assertThat(feed.findByScope(AnnouncementScopeType.TEAM, SCOPE, Set.of("MEMBERS_AND_ABOVE"), null, 500)).hasSize(1);
         for (long id = SCOPE + 1; id <= SCOPE + 3; id++) {
             assertThat(feed.findByScope(AnnouncementScopeType.TEAM, id, Set.of("MEMBERS_AND_ABOVE"), null, 500)).isEmpty();

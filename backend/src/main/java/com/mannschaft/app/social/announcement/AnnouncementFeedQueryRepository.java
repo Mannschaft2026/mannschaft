@@ -2,10 +2,12 @@ package com.mannschaft.app.social.announcement;
 
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.Query;
+import jakarta.persistence.Tuple;
 import jakarta.persistence.TypedQuery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Repository;
 
+import java.util.Collection;
 import java.util.List;
 import java.util.Set;
 import java.util.ArrayList;
@@ -62,9 +64,10 @@ public class AnnouncementFeedQueryRepository {
      * 「非公開の元が存在しない」で判定すると論理削除済みの元が見えずに素通りするため、存在を正として判定する
      * （{@code deletedAt IS NULL} も明示する）。元コンテンツの削除は {@code ContentDeletedEvent}（現状どこからも発行されない）
      * に頼らない。アンケートは PUBLISHED / CLOSED、回覧板は ACTIVE / COMPLETED の未削除の元が存在する行だけ出す（CMP-261122-1300）。状態が復帰（再公開）すれば条件を満たして一覧に戻る。
-     * 掲示板スレッドは、アンケートの専用スレッド（{@code sourceType = 'SURVEY'}）に限り親アンケートが同じ基準
-     * （PUBLISHED / CLOSED の未削除）で存在する行だけ出す（ALIC-1。下書きアンケートの題名を漏らさない）。
-     * それ以外のスレッドは従来どおり判定しない。</p>
+     * 掲示板スレッドは、<b>論理削除されていないスレッドが存在する</b>行だけ出す（CMP-261231-1138。正式な削除は
+     * {@code softDelete} のみで告知に印が立たないため、読む側で判定する。スレッド行の無い孤児も出さない）。
+     * アンケートの専用スレッド（{@code sourceType = 'SURVEY'}）はさらに、親アンケートが同じ基準
+     * （PUBLISHED / CLOSED の未削除）で存在する行だけ出す（ALIC-1。下書きアンケートの題名を漏らさない）。</p>
      *
      * <p>元コンテンツのドメインへは FK を張らず、ID 参照の相関サブクエリで読む
      * （{@code FriendFeedQueryRepository} がタイムライン投稿を読むのと同じ作法）。ID 指定の経路は同じ定義を
@@ -99,15 +102,27 @@ public class AnnouncementFeedQueryRepository {
                                                        com.mannschaft.app.circulation.CirculationStatus.COMPLETED)
                                      AND sc.deletedAt IS NULL))
                    OR (a.sourceType = com.mannschaft.app.social.announcement.AnnouncementSourceType.BULLETIN_THREAD
-                       AND NOT EXISTS (SELECT 1 FROM BulletinThreadEntity sbt
-                                       WHERE sbt.id = a.sourceId
-                                         AND sbt.sourceType = 'SURVEY'
-                                         AND NOT EXISTS (SELECT 1 FROM SurveyEntity sbs
-                                                         WHERE sbs.id = sbt.sourceId
-                                                           AND sbs.status IN (com.mannschaft.app.survey.SurveyStatus.PUBLISHED,
-                                                                              com.mannschaft.app.survey.SurveyStatus.CLOSED)
-                                                           AND sbs.deletedAt IS NULL))))
+                       AND EXISTS (SELECT 1 FROM BulletinThreadEntity sbt
+                                   WHERE sbt.id = a.sourceId
+                                     AND sbt.deletedAt IS NULL
+                                     AND (sbt.sourceType IS NULL
+                                          OR sbt.sourceType <> 'SURVEY'
+                                          OR EXISTS (SELECT 1 FROM SurveyEntity sbs
+                                                     WHERE sbs.id = sbt.sourceId
+                                                       AND sbs.status IN (com.mannschaft.app.survey.SurveyStatus.PUBLISHED,
+                                                                          com.mannschaft.app.survey.SurveyStatus.CLOSED)
+                                                       AND sbs.deletedAt IS NULL)))))
             """;
+
+    /**
+     * スコープ帰属を除いた可視性の条件（期限切れ・元の削除・visibility・元の公開状態）。{@link #VISIBLE_IN_SCOPE_WHERE} の
+     * 説明のとおり、条件を変えるときは必ずここ（と {@link #SOURCE_PUBLISHED_CONDITION}）を変える。
+     */
+    private static final String VISIBLE_CONDITION = """
+              AND (a.expiresAt IS NULL OR a.expiresAt > CURRENT_TIMESTAMP)
+              AND a.sourceDeletedAt IS NULL
+              AND a.visibility IN :allowedVisibilities
+            """ + SOURCE_PUBLISHED_CONDITION;
 
     /**
      * 「そのスコープでその閲覧者に<b>可視な</b>お知らせ」を表す正準 WHERE 句（#2494）。
@@ -126,29 +141,83 @@ public class AnnouncementFeedQueryRepository {
      *   <li>{@code expiresAt IS NULL OR expiresAt > CURRENT_TIMESTAMP} — 期限切れ除外（<b>厳密な {@code >}</b>）</li>
      *   <li>{@code sourceDeletedAt IS NULL} — 元コンテンツ削除済み除外</li>
      *   <li>{@code visibility IN :allowedVisibilities} — 可視性</li>
-     *   <li>{@link #SOURCE_PUBLISHED_CONDITION} — ブログ・タイムライン投稿は公開済みの元が存在する行だけ（N9。孤児・論理削除も除外）</li>
+     *   <li>{@link #SOURCE_PUBLISHED_CONDITION} — 元が公開済みで存在する行だけ（N9。掲示板は生きているスレッド。孤児・論理削除も除外）</li>
      * </ul>
      */
     private static final String VISIBLE_IN_SCOPE_WHERE = """
             WHERE a.scopeType = :scopeType
               AND a.scopeId = :scopeId
-              AND (a.expiresAt IS NULL OR a.expiresAt > CURRENT_TIMESTAMP)
-              AND a.sourceDeletedAt IS NULL
-              AND a.visibility IN :allowedVisibilities
-            """ + SOURCE_PUBLISHED_CONDITION;
+            """ + VISIBLE_CONDITION;
+
+    /**
+     * {@link #VISIBLE_IN_SCOPE_WHERE} の、同じ種別・同じ可視性集合のスコープをまとめて読む版（受信箱用。CMP-270101-0901）。
+     * 可視性の条件は同じ定数 {@link #VISIBLE_CONDITION} を使う。
+     */
+    private static final String VISIBLE_IN_SCOPES_WHERE = """
+            WHERE a.scopeType = :scopeType
+              AND a.scopeId IN :scopeIds
+            """ + VISIBLE_CONDITION;
 
     private final EntityManager em;
 
-    /** 履歴が一つでもあるscopeの投影。可視性・期限は後段の正準findByScopeで判定する。 */
-    public List<Long> findScopeIdsWithHistory(AnnouncementScopeType scopeType, List<Long> scopeIds) {
-        if (scopeIds.isEmpty()) {
-            return List.of();
-        }
+    /**
+     * 受信箱の 1 段目: 同じ種別・同じ可視性集合のスコープ群で可視なお知らせの判定用の列（題名・抜粋は読まない）を、
+     * 優先度の高い順 → 新しい順に最大 {@code limit} 件返す（CMP-270101-0901）。
+     *
+     * @return 列は id, scopeType, scopeId, sourceType, sourceId, priority, createdAt
+     */
+    public List<Tuple> findInboxRows(AnnouncementScopeType scopeType, Collection<Long> scopeIds,
+            Set<String> allowedVisibilities, int limit) {
+        return inScopes("""
+                SELECT a.id AS id, a.scopeType AS scopeType, a.scopeId AS scopeId, a.sourceType AS sourceType,
+                       a.sourceId AS sourceId, a.priority AS priority, a.createdAt AS createdAt
+                FROM AnnouncementFeedEntity a
+                """ + VISIBLE_IN_SCOPES_WHERE + """
+                ORDER BY CASE a.priority WHEN 'URGENT' THEN 0 WHEN 'IMPORTANT' THEN 1 ELSE 2 END,
+                         a.createdAt DESC, a.id DESC
+                """, scopeType, scopeIds, allowedVisibilities).setMaxResults(limit).getResultList();
+    }
+
+    /**
+     * 受信箱の 2 段目: 指定したお知らせのうち、いまも可視なものの題名・抜粋（CMP-270101-0901）。
+     *
+     * @return 列は id, scopeType, scopeId, title, excerpt
+     */
+    public List<Tuple> findInboxContents(AnnouncementScopeType scopeType, Collection<Long> scopeIds,
+            Set<String> allowedVisibilities, Collection<Long> ids) {
+        return inScopes("""
+                SELECT a.id AS id, a.scopeType AS scopeType, a.scopeId AS scopeId, a.titleCache AS title,
+                       a.excerptCache AS excerpt
+                FROM AnnouncementFeedEntity a
+                """ + VISIBLE_IN_SCOPES_WHERE + " AND a.id IN :ids", scopeType, scopeIds, allowedVisibilities)
+                .setParameter("ids", ids).getResultList();
+    }
+
+    private TypedQuery<Tuple> inScopes(String jpql, AnnouncementScopeType scopeType, Collection<Long> scopeIds,
+            Set<String> allowedVisibilities) {
+        return em.createQuery(jpql, Tuple.class).setParameter("scopeType", scopeType)
+                .setParameter("scopeIds", scopeIds).setParameter("allowedVisibilities", allowedVisibilities);
+    }
+
+    /**
+     * スコープ内の<b>有効なピン</b>の件数（ピン留めの上限の判定に使う。F02.6 §3 {@code is_pinned}）。
+     *
+     * <p>有効なピン = ピン留め中で、{@code source_deleted_at} が立っておらず、{@link #SOURCE_PUBLISHED_CONDITION} を
+     * 満たす告知。元が削除・非公開の告知は画面から外せないため、枠を占めさせない（CMP-261231-1138）。期限切れのピンは
+     * 数える（期限切れバッチが行を消すまで）ので、{@link #VISIBLE_IN_SCOPE_WHERE} 全体ではなく公開条件だけを使う。
+     * 相関サブクエリだけで読むので、書き込み取引の内側からも呼べる。</p>
+     */
+    public long countEffectivePinned(AnnouncementScopeType scopeType, Long scopeId) {
         return em.createQuery("""
-                SELECT DISTINCT a.scopeId FROM AnnouncementFeedEntity a
-                WHERE a.scopeType = :scopeType AND a.scopeId IN :scopeIds
-                """, Long.class).setParameter("scopeType", scopeType).setParameter("scopeIds", scopeIds)
-                .getResultList();
+                        SELECT COUNT(a) FROM AnnouncementFeedEntity a
+                        WHERE a.scopeType = :scopeType
+                          AND a.scopeId = :scopeId
+                          AND a.isPinned = true
+                          AND a.sourceDeletedAt IS NULL
+                        """ + SOURCE_PUBLISHED_CONDITION, Long.class)
+                .setParameter("scopeType", scopeType)
+                .setParameter("scopeId", scopeId)
+                .getSingleResult();
     }
 
     /**

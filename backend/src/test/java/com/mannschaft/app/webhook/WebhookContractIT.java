@@ -6,6 +6,7 @@ import com.mannschaft.app.admin.repository.FeatureFlagRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
+import com.mannschaft.app.support.test.ExtendedScopeClosed;
 import com.mannschaft.app.support.test.FeatureFlagTestSupport;
 import com.mannschaft.app.support.test.MembershipTestHelper;
 import com.mannschaft.app.support.test.RoleSeedSupport;
@@ -29,6 +30,7 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.cache.CacheManager;
+import org.springframework.data.redis.core.script.RedisScript;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -39,6 +41,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.net.URI;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -51,6 +54,10 @@ import static org.hamcrest.Matchers.containsInAnyOrder;
 import static org.hamcrest.Matchers.hasKey;
 import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -800,6 +807,159 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
     }
 
     // ═════════════════════════════════════════════════════════════════════
+    // 本文の形式
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("deliveryFormat は省略すると GENERIC、更新で省略・null にすると変わらず、作成・取得・一覧・更新の応答に載る")
+    void 本文の形式の既定と変更() throws Exception {
+        postJson("/api/webhooks/endpoints", endpointBody("省略", List.of())).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.deliveryFormat").value("GENERIC"));
+        Map<String, Object> slack = endpointBody("Slack", List.of());
+        slack.put("deliveryFormat", "SLACK");
+        long id = data(postJson("/api/webhooks/endpoints", slack).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.data.deliveryFormat").value("SLACK"))).path("id").asLong();
+        flushAndClear();
+
+        updateEndpoint(id, Map.of("name", "改名")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deliveryFormat").value("SLACK"));
+        Map<String, Object> explicitNull = new LinkedHashMap<>();
+        explicitNull.put("deliveryFormat", null);
+        updateEndpoint(id, explicitNull).andExpect(status().isOk());
+        flushAndClear();
+        listEndpoints().andExpect(jsonPath("$.data[*].deliveryFormat", contains("GENERIC", "SLACK")));
+
+        updateEndpoint(id, Map.of("deliveryFormat", "GENERIC")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.deliveryFormat").value("GENERIC"));
+        flushAndClear();
+        mockMvc.perform(get("/api/webhooks/endpoints/{id}", id)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.name").value("改名"))
+                .andExpect(jsonPath("$.data.deliveryFormat").value("GENERIC"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"\"TEAMS\"", "\"slack\"", "\"\"", "1", "\"1\"", "{}"})
+    @DisplayName("deliveryFormat の不正値は作成も更新も400で、何も変わらない")
+    void 本文の形式の不正値は400(String json) throws Exception {
+        long id = createEndpoint("元", List.of());
+        JsonNode invalid = objectMapper.readTree(json);
+        Map<String, Object> body = endpointBody("不正", List.of());
+        body.put("deliveryFormat", invalid);
+
+        postJson("/api/webhooks/endpoints", body).andExpect(status().isBadRequest());
+        updateEndpoint(id, Map.of("name", "不正", "deliveryFormat", invalid)).andExpect(status().isBadRequest());
+        flushAndClear();
+
+        assertThat(count("SELECT COUNT(*) FROM webhook_endpoints WHERE scope_id = :id AND name = '元' "
+                + "AND delivery_format = 'GENERIC'", teamId)).isEqualTo(1);
+        assertThat(count("SELECT COUNT(*) FROM webhook_endpoints WHERE scope_id = :id", teamId)).isEqualTo(1);
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // 一時停止
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("一時停止すると待ち行は送らずに終わり、すぐ再開しても戻らない。自動停止とは区別し、ほかの宛先は変えない")
+    void 一時停止で待ち行を捨てる() throws Exception {
+        long id = createEndpoint("止める", List.of());
+        long other = createEndpoint("止めない", List.of());
+        long pending = insertWaitingLog(id, "PENDING");
+        long retrying = insertWaitingLog(id, "RETRYING");
+        long succeeded = insertWaitingLog(id, "SUCCESS");
+        long otherPending = insertWaitingLog(other, "PENDING");
+
+        updateEndpoint(id, Map.of("name", "改名だけ")).andExpect(status().isOk());
+        flushAndClear();
+        assertThat(logStatus(pending)).as("止めない更新では捨てない").isEqualTo("PENDING/null");
+
+        updateEndpoint(id, Map.of("isActive", false)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isActive").value(false))
+                .andExpect(jsonPath("$.data.autoDisabledAt").value(nullValue()));
+        flushAndClear();
+        // 停止と入れ違いに記録された行（記録の側は、停止の前に宛先を読んでいることがある）
+        long late = insertWaitingLog(id, "PENDING");
+        updateEndpoint(id, Map.of("isActive", true)).andExpect(status().isOk())
+                .andExpect(jsonPath("$.data.isActive").value(true));
+        flushAndClear();
+
+        for (long log : List.of(pending, retrying, late)) {
+            assertThat(logStatus(log)).isEqualTo("FAILED/ENDPOINT_STOPPED");
+        }
+        assertThat(count("SELECT COUNT(*) FROM webhook_delivery_logs WHERE endpoint_id = :id "
+                + "AND next_attempt_at IS NOT NULL AND delivery_status = 'FAILED'", id)).isZero();
+        assertThat(logStatus(succeeded)).isEqualTo("SUCCESS/null");
+        assertThat(logStatus(otherPending)).isEqualTo("PENDING/null");
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
+    // テスト送信（送信の成功と本文は WebhookDeliveryFlowIT）
+    // ═════════════════════════════════════════════════════════════════════
+
+    @Test
+    @DisplayName("内部のアドレスは送信時に拒否し、届かなくても200。応答は4項目だけで、URL も鍵も含まず、記録も残さない")
+    void テスト送信は内部アドレスを拒否する() throws Exception {
+        long id = createEndpoint("内部", List.of());
+        em.createNativeQuery("UPDATE webhook_endpoints SET url = 'https://127.0.0.1:1/url-secret', is_active = 0, "
+                + "signing_secret = 'key-secret', delivery_format = 'SLACK' WHERE id = :id")
+                .setParameter("id", id).executeUpdate();
+        em.clear();
+
+        String response = testSend(id).andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
+
+        assertThat(objectMapper.readTree(response).path("data")).isEqualTo(objectMapper.readTree("""
+                {"success": false, "statusCode": null, "failureReason": "BLOCKED_ADDRESS", "deliveryFormat": "SLACK"}
+                """));
+        assertThat(response).doesNotContain("url-secret", "127.0.0.1", "key-secret");
+        assertThat(count("SELECT COUNT(*) FROM webhook_delivery_logs WHERE endpoint_id = :id", id)).isZero();
+        assertThat(count("SELECT consecutive_failure_count FROM webhook_endpoints WHERE id = :id", id)).isZero();
+    }
+
+    @Test
+    @DisplayName("削除済み・存在しない宛先のテスト送信は404")
+    void 削除済みの宛先へのテスト送信は404() throws Exception {
+        long id = createEndpoint("削除", List.of());
+        mockMvc.perform(delete("/api/webhooks/endpoints/{id}", id)).andExpect(status().isNoContent());
+        flushAndClear();
+        for (long missing : List.of(id, Long.MAX_VALUE)) {
+            testSend(missing).andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("WEBHOOK_001"));
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"FEATURE_WEBHOOK_SYNC_ENABLED", ExtendedScopeClosed.CLOSURE_KEY})
+    @DisplayName("2つの閉鎖キーのどちらか一方でも閉じていれば、テスト送信は403")
+    void 閉鎖中はテスト送信できない(String closedKey) throws Exception {
+        long id = createEndpoint("閉鎖", List.of());
+        assertThat(em.createNativeQuery("UPDATE feature_flags SET is_enabled = 0 WHERE flag_key = :key")
+                .setParameter("key", closedKey).executeUpdate()).isEqualTo(1);
+        em.clear();
+        FeatureFlagTestSupport.clearFlagCaches(cacheManager);
+
+        testSend(id).andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("FEATURE_GATE_001"));
+    }
+
+    @Test
+    @DisplayName("テスト送信は宛先ごとに1分5回まで。6回目は429 WEBHOOK_012 で、別の宛先は巻き込まない")
+    void テスト送信の回数制限() throws Exception {
+        long id = createEndpoint("連打", List.of());
+        long other = createEndpoint("別の宛先", List.of());
+        Map<String, Long> counts = new HashMap<>();
+        // テスト用の Redis はモックなので、数える処理だけを真似る
+        when(redisTemplate.execute(any(RedisScript.class), anyList(), anyString())).thenAnswer(call ->
+                counts.merge(call.<List<String>>getArgument(1).getFirst().replaceAll(":\\d+$", ""), 1L, Long::sum));
+
+        for (int i = 0; i < 5; i++) {
+            testSend(id).andExpect(status().isOk());
+        }
+        testSend(id).andExpect(status().isTooManyRequests())
+                .andExpect(jsonPath("$.error.code").value("WEBHOOK_012"));
+        testSend(other).andExpect(status().isOk());
+    }
+
+    // ═════════════════════════════════════════════════════════════════════
     // 受信 Webhook の URL（CMP-261225-1346 ①）
     // ═════════════════════════════════════════════════════════════════════
 
@@ -987,6 +1147,23 @@ class WebhookContractIT extends AbstractMySqlIntegrationTest {
                         .param("page", page).param("size", size))
                 .andExpect(status().isOk())
                 .andReturn().getResponse().getContentAsString());
+    }
+
+    private ResultActions testSend(long endpointId) throws Exception {
+        return mockMvc.perform(post("/api/webhooks/endpoints/{id}/test", endpointId));
+    }
+
+    private long insertWaitingLog(long endpointId, String deliveryStatus) {
+        em.createNativeQuery("INSERT INTO webhook_delivery_logs (endpoint_id, event_type, event_id, request_payload, "
+                        + "delivery_status, retry_count, next_attempt_at, created_at, updated_at) VALUES (:id, "
+                        + "'team.member.joined', UUID(), '{}', :status, 0, NOW(6), NOW(), NOW())")
+                .setParameter("id", endpointId).setParameter("status", deliveryStatus).executeUpdate();
+        return deliveryLogIds(endpointId).getLast();
+    }
+
+    private String logStatus(long deliveryLogId) {
+        return (String) em.createNativeQuery("SELECT CONCAT(delivery_status, '/', COALESCE(error_message, 'null')) "
+                + "FROM webhook_delivery_logs WHERE id = :id").setParameter("id", deliveryLogId).getSingleResult();
     }
 
     private ResultActions retry(long deliveryLogId) throws Exception {

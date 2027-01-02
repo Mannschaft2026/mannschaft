@@ -15,6 +15,7 @@ import java.nio.ByteBuffer;
 import java.util.Comparator;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Supplier;
 
 /**
  * スコープの論理削除と保存を、業務トランザクションと同じ InnoDB 行ロックで直列化する。
@@ -34,6 +35,13 @@ public class ScopeLifecycleLockService {
     public long readGeneration(ScopeLifecycleKind scopeKind, Long scopeId) {
         List<?> rows = generationQuery(scopeKind, scopeId, false).getResultList();
         return rows.isEmpty() ? 0L : ((Number) rows.getFirst()).longValue();
+    }
+
+    /** 認可済みの書込全体を共通ロックで包む。既存の各書込サービスはこの TX に参加する。 */
+    @Transactional
+    public <T> T withLockedGeneration(ExpectedGeneration expected, Supplier<T> operation) {
+        lockAndCheckGeneration(expected.kind(), expected.id(), expected.generation(), expected.rejectionCode());
+        return operation.get();
     }
 
     /** 業務 TX の先頭で共通行をロックし、認可前から論理削除が割り込んでいないことを確かめる。 */

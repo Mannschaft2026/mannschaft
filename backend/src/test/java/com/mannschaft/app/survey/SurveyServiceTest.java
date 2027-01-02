@@ -199,6 +199,32 @@ class SurveyServiceTest {
     }
 
     @Nested
+    @DisplayName("updateSurvey")
+    class UpdateSurvey {
+
+        @org.junit.jupiter.params.ParameterizedTest
+        @org.junit.jupiter.params.provider.EnumSource(value = SurveyStatus.class, mode =
+                org.junit.jupiter.params.provider.EnumSource.Mode.EXCLUDE, names = "DRAFT")
+        @DisplayName("AC-1/AC-3/AC-5: DRAFT 以外の更新は INVALID_SURVEY_STATUS で何も変えず保存しない")
+        void DRAFT以外は更新できない(SurveyStatus status) {
+            SurveyEntity entity = createDraftSurvey().toBuilder().status(status).isAnonymous(true).build();
+            given(surveyRepository.findByIdAndScopeTypeAndScopeId(SURVEY_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(entity));
+            com.mannschaft.app.survey.dto.UpdateSurveyRequest request =
+                    new com.mannschaft.app.survey.dto.UpdateSurveyRequest(
+                            "改題", null, false, null, null, null, null, null, null, null, null);
+
+            assertThatThrownBy(() -> surveyService.updateSurvey(SCOPE_TYPE, SCOPE_ID, SURVEY_ID, request))
+                    .isInstanceOfSatisfying(BusinessException.class, e -> assertThat(e.getErrorCode())
+                            .isEqualTo(SurveyErrorCode.INVALID_SURVEY_STATUS));
+
+            assertThat(entity.getTitle()).isEqualTo("テストアンケート");
+            assertThat(entity.getIsAnonymous()).isTrue();
+            verify(surveyRepository, never()).save(any());
+        }
+    }
+
+    @Nested
     @DisplayName("publishSurvey")
     class PublishSurvey {
 
@@ -462,6 +488,27 @@ class SurveyServiceTest {
             assertThat(event.scopeId()).isEqualTo(SCOPE_ID);
             assertThat(event.actorId()).isEqualTo(USER_ID);
             assertThat(event.newDeadline()).isEqualTo(newDeadline.atZone(com.mannschaft.app.common.timezone.UserZoneLocalDateTimeParser.SERVER_ZONE).toInstant());
+        }
+
+        @Test
+        @DisplayName("CMP-261231-0026 AC-5: 匿名は期限を過ぎたら延長できず、締切を変えず通知も出さない")
+        void 締切延長_匿名_期限後は拒否() {
+            SurveyEntity entity = createPublishedSurvey().toBuilder().isAnonymous(true).build();
+            LocalDateTime expired = LocalDateTime.now().minusMinutes(1);
+            entity.updatePeriod(null, expired);
+            given(surveyRepository.findByIdAndScopeTypeAndScopeId(SURVEY_ID, SCOPE_TYPE, SCOPE_ID))
+                    .willReturn(Optional.of(entity));
+            given(accessControlService.hasAdminOrPermissionInScope(USER_ID, SCOPE_ID, SCOPE_TYPE, "MANAGE_SURVEYS"))
+                    .willReturn(true);
+
+            assertThatThrownBy(() -> surveyService.extendDeadline(
+                    SCOPE_TYPE, SCOPE_ID, SURVEY_ID, LocalDateTime.now().plusDays(7), USER_ID))
+                    .isInstanceOf(BusinessException.class)
+                    .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode())
+                            .isEqualTo(SurveyErrorCode.INVALID_SURVEY_STATUS));
+            assertThat(entity.getExpiresAt()).isEqualTo(expired);
+            verify(surveyRepository, org.mockito.Mockito.never()).save(org.mockito.ArgumentMatchers.any());
+            org.mockito.Mockito.verifyNoInteractions(eventPublisher);
         }
 
         @Test

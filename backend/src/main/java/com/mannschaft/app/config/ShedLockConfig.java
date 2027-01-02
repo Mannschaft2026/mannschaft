@@ -41,6 +41,7 @@ import javax.sql.DataSource;
  *   <li>{@code blogScheduledPublishBatch} — F06.1 ブログ予約公開（DRAFT＋公開時刻到達を PUBLISHED へ・1分間隔）</li>
  *   <li>{@code automaticScheduleCompletionBatch} — TEAM/ORG具体予定の終了後完了とauto予定表示解除（1分間隔、100候補）</li>
  *   <li>{@code maintenanceModeTransitionBatch} — F10.1 メンテナンス予定の自動開始・自動終了（1分間隔・専用スケジューラ・lockAtMostFor=PT2M）</li>
+ *   <li>{@code maintenanceNoticeBatch} — F10.1 メンテナンス予定の事前通知の登録（1分間隔・lockAtMostFor=PT2M）</li>
  *   <li>{@code moduleEventResumeAuditRetentionBatch} — UTC暦年2年より古い再開監査を日次整理（毎日 03:00 UTC・lockAtMostFor=PT30M）</li>
  * </ul>
  *

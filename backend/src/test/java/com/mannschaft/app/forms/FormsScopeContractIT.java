@@ -11,9 +11,11 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -29,7 +31,11 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -84,6 +90,9 @@ class FormsScopeContractIT extends AbstractMySqlIntegrationTest {
     @Autowired
     private FormSubmissionRepository submissionRepository;
 
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+
     @PersistenceContext
     private EntityManager em;
 
@@ -97,11 +106,18 @@ class FormsScopeContractIT extends AbstractMySqlIntegrationTest {
     private Long templateAId;      // TEAM A の PUBLISHED テンプレート
     private Long submissionAId;    // TEAM A の SUBMITTED 提出（memberA が提出）
 
+    private void createCommittedTeams() {
+        var transaction = new TransactionTemplate(transactionManager);
+        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        transaction.executeWithoutResult(status -> {
+            teamAId = insertTeam("FMAUTHZ チームA");
+            teamBId = insertTeam("FMAUTHZ チームB");
+        });
+    }
+
     @BeforeEach
     void setUp() {
-        teamAId = insertTeam("FMAUTHZ チームA");
-        teamBId = insertTeam("FMAUTHZ チームB");
-
+        createCommittedTeams();
         adminAId = insertUser("fmauthz-admin-a@example.com");
         adminBId = insertUser("fmauthz-admin-b@example.com");
         memberAId = insertUser("fmauthz-member-a@example.com");
@@ -934,6 +950,24 @@ class FormsScopeContractIT extends AbstractMySqlIntegrationTest {
                 .setParameter("emailLookup", emailColumns.lookup())
                 .executeUpdate();
         return MembershipTestHelper.findUserIdByEmail(em, email);
+    }
+
+    @AfterEach
+    void deleteCommittedTeams() {
+        if (TestTransaction.isActive()) {
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+        }
+        if (teamAId == null || teamBId == null) {
+            return;
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            for (Long teamId : List.of(teamAId, teamBId)) {
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "TEAM", teamId);
+                em.createNativeQuery("DELETE FROM teams WHERE id = :id")
+                        .setParameter("id", teamId).executeUpdate();
+            }
+        });
     }
 
     private Long insertTeam(String name) {

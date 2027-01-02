@@ -108,6 +108,10 @@ public class DigestConfigService {
                     request.getCustomPromptSuffix(),
                     request.getAutoTagIds() != null ? request.getAutoTagIds().toString() : null
             );
+            // 省略・null は現状維持（CMP-261230-2247）
+            if (request.getIsEnabled() != null) {
+                config.changeEnabled(request.getIsEnabled());
+            }
         } else {
             // 新規作成
             config = TimelineDigestConfigEntity.builder()
@@ -129,7 +133,7 @@ public class DigestConfigService {
                     .language(request.getLanguage() != null ? request.getLanguage() : "ja")
                     .customPromptSuffix(request.getCustomPromptSuffix())
                     .autoTagIds(request.getAutoTagIds() != null ? request.getAutoTagIds().toString() : null)
-                    .isEnabled(true)
+                    .isEnabled(request.getIsEnabled() != null ? request.getIsEnabled() : true)
                     .createdBy(userId)
                     .build();
         }

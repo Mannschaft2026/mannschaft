@@ -65,6 +65,7 @@ import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import com.mannschaft.app.role.service.PlatformAccountAffiliationPolicy;
 
 /**
@@ -598,6 +599,26 @@ public class OrganizationService {
     }
 
     /**
+     * 組織の告知の本文を読ませない組織の ID を一括で返す（{@link #isProvisioned} または {@link #isActiveOrganization} が false の
+     * いずれか。CMP-261231-1620。ダッシュボードの告知を本文プレビューと同じ所有スコープの判定で絞るため、組織の数によらず SQL 1 本）。
+     *
+     * @return 準備中・不在・論理削除の組織の ID
+     */
+    public java.util.Set<Long> findProvisionedOrInactiveIds(java.util.Collection<Long> orgIds) {
+        if (orgIds == null || orgIds.isEmpty()) {
+            return java.util.Set.of();
+        }
+        List<Long> ids = orgIds.stream().filter(java.util.Objects::nonNull).distinct().toList();
+        java.util.Set<Long> denied = new java.util.HashSet<>(ids);
+        for (OrganizationEntity org : organizationRepository.findAllById(ids)) {
+            if (!org.isProvisioned()) {
+                denied.remove(org.getId());
+            }
+        }
+        return denied;
+    }
+
+    /**
      * 柱②-2 販促プロビジョニング専用: 指定組織の {@code lifecycle_status} を
      * {@code PROVISIONED} から {@code ACTIVE} へ遷移させ、組織名を返す。
      * 存在しなければ empty。
@@ -1042,6 +1063,19 @@ public class OrganizationService {
             return Collections.emptyMap();
         }
         return organizationRepository.findSlugMapByIdIn(ids);
+    }
+
+    /**
+     * 指定 ID のうち、個別の入口（{@link #resolveOrgId}）から開ける組織だけを 1 SQL で返す（CMP-261230-1946）。
+     *
+     * <p>在籍の行は組織の削除後・承認前にも残るため、在籍から集めた ID を検索条件にする前に絞る。アーカイブ済みは
+     * 個別の入口と同じく含める。空の入力では SQL を発行しない。</p>
+     */
+    public Set<Long> filterOpenIds(Collection<Long> ids) {
+        if (ids == null || ids.isEmpty()) {
+            return Set.of();
+        }
+        return Set.copyOf(organizationRepository.findOpenIdsByIdIn(ids));
     }
 
     /**

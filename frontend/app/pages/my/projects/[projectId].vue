@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { parseApiError } from '~/utils/apiError'
 import { normalizeProjectDetail, toProgressPercent } from '~/utils/projectDetail'
 import type {
@@ -18,7 +19,7 @@ const projectId = Number(route.params.projectId)
 const projectApi = useProjectApi()
 const { showError, showSuccess } = useNotification()
 const authStore = useAuthStore()
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const confirmDialog = useConfirm()
 
 const project = ref<ProjectResponse | null>(null)
@@ -35,6 +36,7 @@ const editingMilestone = ref<MilestoneResponse | null>(null)
 const showForceUnlockDialog = ref(false)
 const forceUnlockTarget = ref<MilestoneResponse | null>(null)
 const forceUnlockSubmitting = ref(false)
+const initializeGateLoading = ref(false)
 
 const editForm = reactive<UpdateProjectRequest>({
   title: '',
@@ -154,14 +156,10 @@ async function saveMilestone(form: CreateMilestoneRequest) {
   }
 }
 
-async function toggleMilestoneComplete(ms: MilestoneResponse) {
-  try {
-    await projectApi.completeMilestone(null, projectId, ms.id)
-    await load()
-  } catch {
-    showError(t('project.error.update_failed'))
-  }
-}
+const { completing, completeMilestone } = useMilestoneCompletion(
+  (milestoneId) => projectApi.completeMilestone(null, projectId, milestoneId),
+  load,
+)
 
 function removeMilestone(ms: MilestoneResponse) {
   confirmDialog.require({
@@ -216,17 +214,21 @@ async function handleChangeCompletionMode(milestoneId: number, mode: MilestoneCo
 }
 
 async function handleInitializeGate() {
-  if (milestones.value.length === 0) return
+  if (milestones.value.length === 0 || initializeGateLoading.value) return
+  initializeGateLoading.value = true
   try {
-    // 全マイルストーンに対して初期化 API を発行（バックエンドは冪等）
-    await Promise.all(
-      milestones.value.map((ms) => projectApi.initializeGate(null, projectId, ms.id)),
-    )
+    // sort_order 昇順で1件ずつ初期化する（同時に送ると、同じ節目の更新がぶつかって 409 になる）
+    const ordered = [...milestones.value].sort((a, b) => a.sortOrder - b.sortOrder)
+    for (const ms of ordered) {
+      await projectApi.initializeGate(null, projectId, ms.id)
+    }
     showSuccess(t('project.initialize_gate_success'))
-    await load()
   } catch {
     showError(t('project.error.gate_init_failed'))
   }
+  // 途中で失敗しても、それまでの分のロックは変わっている
+  await load()
+  initializeGateLoading.value = false
 }
 
 onMounted(async () => {
@@ -260,6 +262,7 @@ onMounted(async () => {
             />
             <InitializeGateButton
               v-if="milestones.length > 0"
+              :loading="initializeGateLoading"
               @confirm="handleInitializeGate"
             />
           </div>
@@ -290,7 +293,7 @@ onMounted(async () => {
               class="text-2xl font-bold"
               :class="(project.daysRemaining ?? 0) < 0 ? 'text-red-500' : ''"
             >
-              {{ project.dueDate ?? $t('project.stats.no_due_date') }}
+              {{ formatNumericLocalDate(project.dueDate, locale) || $t('project.stats.no_due_date') }}
             </p>
           </div>
         </div>
@@ -310,9 +313,10 @@ onMounted(async () => {
         :milestones="milestones"
         :can-edit="isCreator"
         :can-force-unlock="isCreator"
+        :completing="completing"
         @create="openCreateMilestone"
         @edit="openEditMilestone"
-        @toggle-complete="toggleMilestoneComplete"
+        @toggle-complete="completeMilestone"
         @remove="removeMilestone"
         @force-unlock="openForceUnlock"
         @change-completion-mode="handleChangeCompletionMode"

@@ -18,8 +18,8 @@ import org.springframework.web.bind.annotation.RestController;
 /**
  * マイページ 組織プロジェクト集約コントローラー。
  *
- * <p>{@code GET /api/v1/me/org-projects} を提供する。ログインユーザーが所属する全組織の
- * プロジェクトを、組織名 / slug 付きで 1 リクエストで返す（{@link OrgProjectSummaryResponse}）。</p>
+ * <p>{@code GET /api/v1/me/org-projects} を提供する。ログインユーザーが所属する組織の
+ * プロジェクトのうち見られるもの（正式メンバー以上の所は全件、サポーターの所は公開だけ）を、組織名 / slug 付きで 1 リクエストで返す（{@link OrgProjectSummaryResponse}）。</p>
  *
  * <p>{@link MyTeamProjectController} の組織版（対称設計）。</p>
  *
@@ -37,7 +37,7 @@ public class MyOrgProjectController {
     private final ProjectService projectService;
 
     /**
-     * 自分が所属する全組織のプロジェクトを集約取得する。
+     * 自分が所属する組織の、見られるプロジェクトを集約取得する。
      */
     @SelfScopedEndpoint("集約対象の組織は SecurityUtils.getCurrentUserId() の所属から解決し、"
             + "リクエストに他ユーザーの識別子を指定する項目が無い（listMyOrgProjects メソッド本体）")

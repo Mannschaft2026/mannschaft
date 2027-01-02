@@ -1,6 +1,7 @@
 package com.mannschaft.app.incident.event;
 
 import com.mannschaft.app.auth.service.UserStatusLookupService;
+import com.mannschaft.app.common.NameResolverService;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeatureMode;
 import com.mannschaft.app.common.backgroundgate.BackgroundFeaturePolicy;
 import com.mannschaft.app.incident.AssigneeType;
@@ -28,6 +29,8 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.function.Function;
@@ -44,6 +47,9 @@ import java.util.stream.Stream;
  * ここが唯一の門になる。管理者は ADMIN と DEPUTY_ADMIN の全員。</p>
  *
  * <p>文面は受け取る人の言語（{@code notification.incident.*}）。件名は 200 字まであるため、題ではなく本文に入れる。</p>
+ *
+ * <p>本文の先頭には種別とチーム名・組織名を入れる（{@code notification.incident.scoped.*}。CMP-261230-1619）。
+ * 名前は 1 件の配送につき 1 回だけ引く。引けないときは接頭辞なしで届ける（名前のために通知を止めない）。</p>
  */
 @Slf4j
 @Component
@@ -61,6 +67,7 @@ public class IncidentNotificationListener {
     private final OrganizationService organizationService;
     private final NotificationHelper notificationHelper;
     private final MessageSource messageSource;
+    private final NameResolverService nameResolverService;
 
     /** 報告（定期メンテナンスの手動生成を含む）を管理者へ通知する。 */
     @BackgroundFeaturePolicy(mode = BackgroundFeatureMode.DROP_WHEN_DISABLED,
@@ -181,15 +188,50 @@ public class IncidentNotificationListener {
             }
             Object[] args = {incident.getTitle(), Objects.requireNonNullElse(notice.reason(), "")};
             String messageKey = "notification.incident." + notice.messageKey();
+            String scopeName = resolveScopeName(incident);
             notificationHelper.notifyAllLocalized(recipients, notice.type().name(), notice.priority(),
                     SOURCE_TYPE, incidentId, NotificationScopeType.valueOf(incident.getScopeType()),
                     incident.getScopeId(), actionUrl, notice.actorId(),
                     (userId, locale) -> new NotificationHelper.LocalizedMessage(
                             messageSource.getMessage(messageKey + ".title", null, locale),
-                            messageSource.getMessage(messageKey + ".body", args, locale)));
+                            body(incident, scopeName, messageKey, args, locale)));
         } catch (Exception e) {
             log.error("インシデントの通知の配送に失敗しました: incidentId={}", incidentId, e);
         }
+    }
+
+    /** 本文。名前を引けていれば、種別と名前の接頭辞で包む。差し込んだ値の中の記号は二重に展開されない。 */
+    private String body(IncidentEntity incident, String scopeName, String messageKey, Object[] args, Locale locale) {
+        String body = messageSource.getMessage(messageKey + ".body", args, locale);
+        if (scopeName == null) {
+            return body;
+        }
+        String scopedKey = "notification.incident.scoped." + (isTeam(incident) ? "team" : "organization");
+        return messageSource.getMessage(scopedKey, new Object[]{scopeName, body}, locale);
+    }
+
+    /**
+     * 本文に入れるチーム名・組織名（正式名）。引けないときは null。
+     * {@code NameResolverService#resolveScopeName} は見つからないとき日本語の代替名を返し、他の言語の文面に混ざるので使わない。
+     */
+    private String resolveScopeName(IncidentEntity incident) {
+        Map<Long, String> names;
+        try {
+            List<Long> ids = List.of(incident.getScopeId());
+            names = isTeam(incident) ? nameResolverService.resolveTeamNames(ids)
+                    : nameResolverService.resolveOrganizationNames(ids);
+        } catch (Exception e) {
+            log.error("インシデントの通知に入れる名前を引けないため名前なしで送ります: incidentId={}, scopeType={}, scopeId={}",
+                    incident.getId(), incident.getScopeType(), incident.getScopeId(), e);
+            return null;
+        }
+        String name = names.get(incident.getScopeId());
+        if (name == null || name.isBlank()) {
+            log.warn("インシデントの通知に入れる名前が無いため名前なしで送ります: incidentId={}, scopeType={}, scopeId={}",
+                    incident.getId(), incident.getScopeType(), incident.getScopeId());
+            return null;
+        }
+        return name;
     }
 
     /** その件の詳細を直接開く画面の URL。チーム・組織が既に無ければ null。 */

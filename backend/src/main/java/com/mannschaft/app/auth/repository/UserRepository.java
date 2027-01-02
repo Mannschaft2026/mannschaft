@@ -163,6 +163,23 @@ public interface UserRepository extends JpaRepository<UserEntity, Long>, UserEma
             + "AND u.deletedAt IS NULL")
     Page<Long> findActiveUserIdsForBeta(Pageable pageable);
 
+    /**
+     * 全利用者宛て fan-out の受信者を、id のカーソルで {@code [id, locale]} として返す。
+     * 対象は ACTIVE かつ論理削除なし。件数は {@code pageable} で絞る（ページ番号は 0 固定。OFFSET は使わない）。
+     */
+    @Query("SELECT u.id, u.locale FROM UserEntity u "
+            + "WHERE u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE "
+            + "AND u.deletedAt IS NULL AND u.id > :cursor AND MOD(u.id, :shardCount) = :shardIndex "
+            + "ORDER BY u.id")
+    List<Object[]> findActiveFanoutRecipientsAfter(@Param("cursor") long cursor,
+            @Param("shardCount") int shardCount, @Param("shardIndex") int shardIndex, Pageable pageable);
+
+    /** {@link #findActiveFanoutRecipientsAfter} の母集団の件数。 */
+    @Query("SELECT COUNT(u) FROM UserEntity u "
+            + "WHERE u.status = com.mannschaft.app.auth.entity.UserEntity.UserStatus.ACTIVE "
+            + "AND u.deletedAt IS NULL")
+    long countActiveFanoutRecipients();
+
     long countByStatus(UserEntity.UserStatus status);
 
     /**

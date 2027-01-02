@@ -1,6 +1,13 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { mountSuspended } from '@nuxt/test-utils/runtime'
+import { flushPromises } from '@vue/test-utils'
 import { defineComponent, nextTick } from 'vue'
+
+const loadMocks = vi.hoisted(() => ({
+  getScopedCirculation: vi.fn().mockResolvedValue({ data: { id: 100, title: '回覧テスト', body: '本文', status: 'ACTIVE' } }),
+  getAttachments: vi.fn().mockResolvedValue({ data: [] }),
+  getRecipients: vi.fn().mockResolvedValue({ data: [{ id: 1, userId: 42, status: 'PENDING' }] }),
+}))
 
 const mockGetSeals = vi.fn()
 vi.mock('~/composables/useSealApi', () => ({
@@ -9,7 +16,7 @@ vi.mock('~/composables/useSealApi', () => ({
 
 const mockSkipStamp = vi.fn()
 vi.mock('~/composables/useCirculationApi', () => ({
-  useCirculationApi: () => ({ skipStamp: mockSkipStamp, stampDocument: vi.fn() }),
+  useCirculationApi: () => ({ ...loadMocks, skipStamp: mockSkipStamp, stampDocument: vi.fn() }),
 }))
 
 vi.mock('~/composables/useNotification', () => ({
@@ -31,10 +38,12 @@ const Button = defineComponent({
 })
 
 async function mountModal() {
-  return mountSuspended(CirculationConfirmModal, {
+  const wrapper = await mountSuspended(CirculationConfirmModal, {
     props: { visible: true, item, scopeType: 'TEAM' as const, scopeId: '1' },
     global: { stubs: { Dialog, Button, NuxtLink: true } },
   })
+  await flushPromises()
+  return wrapper
 }
 
 describe('CirculationConfirmModal の本人スキップ', () => {
@@ -64,10 +73,12 @@ describe('CirculationConfirmModal の本人スキップ', () => {
 
     await wrapper.setProps({ visible: false })
     await wrapper.setProps({ visible: true })
+    await flushPromises()
     expect(wrapper.find('[data-testid="circulation-skip-confirm"]').exists()).toBe(false)
 
     await wrapper.get('[data-testid="circulation-skip-self"]').trigger('click')
     await wrapper.setProps({ item: { ...item, id: '101' } })
+    await flushPromises()
     expect(wrapper.find('[data-testid="circulation-skip-confirm"]').exists()).toBe(false)
   })
 

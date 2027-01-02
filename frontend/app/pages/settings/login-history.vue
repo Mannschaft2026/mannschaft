@@ -9,6 +9,7 @@ const notification = useNotification()
 const { t } = useI18n()
 const { getLoginHistory } = useUserSettingsApi()
 const { formatDateTime, buildOffsetDateTimeStr } = useDatetime()
+const { eventLabel, eventSeverity } = useLoginHistoryEvent()
 
 const loading = ref(true)
 const history = ref<LoginHistoryResponse[]>([])
@@ -73,29 +74,6 @@ function clearFilter() {
   toDate.value = null
   nextCursor.value = null
   loadHistory()
-}
-
-function eventLabel(eventType: string) {
-  const labels: Record<string, string> = {
-    LOGIN_SUCCESS: t('settings.login_history.event_login_success'),
-    LOGIN_FAILED: t('settings.login_history.event_login_failure'),
-    WEBAUTHN_LOGIN: t('settings_pages.login_history.webauthn_login'),
-    WEBAUTHN_LOGIN_FAILED: t('settings_pages.login_history.webauthn_login_failed'),
-    LOGOUT: t('settings.login_history.event_logout'),
-    LOGOUT_SESSION: t('settings_pages.login_history.logout_session'),
-    LOGOUT_ALL_SESSIONS: t('settings_pages.login_history.logout_all_sessions'),
-    TOKEN_REUSE_DETECTED: t('settings_pages.login_history.token_reuse'),
-    DEVICE_FINGERPRINT_MISMATCH: t('settings_pages.login_history.device_changed'),
-    NEW_DEVICE_LOGIN: t('settings_pages.login_history.new_device'),
-  }
-  return labels[eventType] || eventType
-}
-
-function eventSeverity(eventType: string) {
-  if (eventType === 'LOGIN_FAILED' || eventType === 'WEBAUTHN_LOGIN_FAILED') return 'danger'
-  if (eventType === 'TOKEN_REUSE_DETECTED' || eventType === 'DEVICE_FINGERPRINT_MISMATCH') return 'warn'
-  if (eventType.includes('LOGOUT')) return 'warn'
-  return 'success'
 }
 </script>
 

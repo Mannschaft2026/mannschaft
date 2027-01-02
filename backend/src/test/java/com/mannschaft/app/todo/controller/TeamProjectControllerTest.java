@@ -9,12 +9,16 @@ import com.mannschaft.app.common.GlobalExceptionHandler;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.todo.ProjectStatus;
+import com.mannschaft.app.todo.ProjectVisibility;
 import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.dto.CreateProjectRequest;
 import com.mannschaft.app.todo.dto.ProjectResponse;
+import com.mannschaft.app.todo.policy.ProjectAction;
 import com.mannschaft.app.todo.security.ProjectAccessGuard;
 import com.mannschaft.app.todo.service.ProjectService;
+import com.mannschaft.app.todo.service.ProjectWriteTransaction;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import com.mannschaft.app.todo.service.TodoService;
 import com.mannschaft.app.team.service.TeamService;
 import org.junit.jupiter.api.BeforeEach;
@@ -37,11 +41,14 @@ import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Set;
+import java.util.function.Supplier;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -56,8 +63,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  *
  * <p>現状 TeamProjectController は {@code /{id}} 系 EP でスコープ整合性・メンバーシップを
  * <b>検証していない</b>（IDOR 脆弱）。本テストは出陣で
- * {@link ProjectAccessGuard#validateTeamProjectAccess(Long, Long, Long)} /
- * {@link ProjectAccessGuard#validateTeamMembership(Long, Long)} を各 EP に配線する前提で記述する。
+ * {@link ProjectAccessGuard#authorize} /
+ * {@link ProjectAccessGuard#authorizeScope} を各 EP に配線する前提で記述する。
  * 試練フェーズでは guard が呼ばれないため AC-10〜AC-12 は red になり、
  * 既存挙動（200/201）の AC-13 のみ green を保つ。</p>
  *
@@ -71,6 +78,12 @@ class TeamProjectControllerTest {
 
     @Mock
     private ProjectService projectService;
+
+    @Mock
+    private ProjectWriteTransaction projectWriteTransaction;
+
+    @Mock
+    private TodoWriteLifecycleService lifecycle;
 
     @Mock
     private TodoService todoService;
@@ -97,14 +110,24 @@ class TeamProjectControllerTest {
     private static final Long TEAM_ID = 10L;
     private static final Long USER_ID = 1L;
     private static final Long PROJECT_ID = 100L;
+    /** 窓口が返す「見られる公開範囲」。一覧はこれをそのまま検索条件へ渡す。 */
+    private static final Set<ProjectVisibility> VISIBILITIES = Set.of(ProjectVisibility.PUBLIC);
 
     @BeforeEach
     void setUp() {
+        given(projectWriteTransaction.write(any(), any())).willAnswer(invocation ->
+                invocation.<Supplier<?>>getArgument(1).get());
+        doAnswer(invocation -> {
+            invocation.<Runnable>getArgument(1).run();
+            return null;
+        }).when(projectWriteTransaction).run(any(), any());
         objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setControllerAdvice(new GlobalExceptionHandler(messageSource))
                 .build();
         given(teamService.resolveTeamId(TEAM_SLUG)).willReturn(TEAM_ID);
+        given(projectAccessGuard.authorizeScope(ProjectAction.VIEW, TodoScopeType.TEAM, TEAM_ID, USER_ID))
+                .willReturn(VISIBILITIES);
     }
 
     private ProjectResponse sampleProject() {
@@ -120,19 +143,21 @@ class TeamProjectControllerTest {
     /** /{id} 系 IDOR 用: guard が TODO_001（404）を投げるようスタブ。 */
     private void stubProjectGuardThrowsNotFound() {
         doThrow(new BusinessException(TodoErrorCode.PROJECT_NOT_FOUND))
-                .when(projectAccessGuard).validateTeamProjectAccess(eq(USER_ID), eq(TEAM_ID), eq(PROJECT_ID));
+                .when(projectAccessGuard).authorize(
+                        any(ProjectAction.class), eq(PROJECT_ID), eq(TodoScopeType.TEAM), eq(TEAM_ID), eq(USER_ID));
     }
 
     /** 非メンバー用: guard が COMMON_002（403）を投げるようスタブ。 */
     private void stubProjectGuardThrowsForbidden() {
         doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .when(projectAccessGuard).validateTeamProjectAccess(eq(USER_ID), eq(TEAM_ID), eq(PROJECT_ID));
+                .when(projectAccessGuard).authorize(
+                        any(ProjectAction.class), eq(PROJECT_ID), eq(TodoScopeType.TEAM), eq(TEAM_ID), eq(USER_ID));
     }
 
     /** 非メンバー（一覧/作成）用: membership guard が COMMON_002（403）を投げるようスタブ。 */
     private void stubMembershipGuardThrowsForbidden() {
         doThrow(new BusinessException(CommonErrorCode.COMMON_002))
-                .when(projectAccessGuard).validateTeamMembership(eq(USER_ID), eq(TEAM_ID));
+                .when(projectAccessGuard).authorizeScope(any(ProjectAction.class), eq(TodoScopeType.TEAM), eq(TEAM_ID), eq(USER_ID));
     }
 
     // ============================================================
@@ -297,7 +322,7 @@ class TeamProjectControllerTest {
                         List.of(sampleProject()),
                         new PagedResponse.PageMeta(1L, 0, 20, 1));
                 given(projectService.listProjects(
-                        eq(TodoScopeType.TEAM), eq(TEAM_ID), eq(ProjectStatus.ACTIVE), anyInt(), anyInt()))
+                        eq(TodoScopeType.TEAM), eq(TEAM_ID), eq(ProjectStatus.ACTIVE), eq(VISIBILITIES), anyInt(), anyInt()))
                         .willReturn(paged);
 
                 mockMvc.perform(get("/api/v1/teams/{teamId}/projects", TEAM_SLUG))

@@ -38,6 +38,11 @@ export const useSeoPublicPage = (options: {
   jsonLd?:
     | Record<string, unknown>
     | ((ctx?: SeoJsonLdContext) => Record<string, unknown> | undefined)
+  /**
+   * canonical・hreflang・JSON-LD を出すか（省略時は常に出す）。中身が取れていない状態（取得失敗の 503 など）で
+   * 出さず、取れたら出すために getter で渡す（CMP-261216-1827 の公開大会ページ）。
+   */
+  enabled?: () => boolean
 }) => {
   const config = useRuntimeConfig()
   // useRequestURL() は SSR/CSR 両対応の Nuxt 標準 composable。
@@ -84,8 +89,10 @@ export const useSeoPublicPage = (options: {
     return options.jsonLd
   })
 
+  const isEnabled = (): boolean => options.enabled?.() ?? true
+
   useHead({
-    link: computed(() => [
+    link: computed(() => !isEnabled() ? [] : [
       // canonical
       { rel: 'canonical', href: canonicalUrl.value },
       // hreflang 6言語 + x-default
@@ -98,16 +105,14 @@ export const useSeoPublicPage = (options: {
       { rel: 'alternate', hreflang: 'x-default', href: canonicalUrl.value },
     ]),
     script: computed(() => {
+      if (!isEnabled()) return []
       const ld = resolvedJsonLd.value
       if (!ld) return []
       return [
         {
           type: 'application/ld+json',
-          // F21.1 セキュリティ（XSS 対策）: JSON 文字列中の小なり記号を `<` に
-          // 置換してから注入する。unhead は children を自動エスケープしないため、
-          // philosophy / name / city 等の自由入力に閉じスクリプトタグ文字列が混入すると
-          // スクリプトブレイクアウト（XSS）が起きる。公開ページは未認証アクセス可で影響大。
-          children: escapeJsonLdForHtml(JSON.stringify(ld)),
+          // unhead に渡す前に、小なり記号を JSON の Unicode エスケープに変換する。
+          innerHTML: escapeJsonLdForHtml(JSON.stringify(ld)),
           key: 'json-ld',
         },
       ]

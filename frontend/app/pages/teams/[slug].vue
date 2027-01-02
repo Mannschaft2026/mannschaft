@@ -5,7 +5,7 @@
  * # 役割（永続シェル方式 / SPA・村 pages/villages/[id].vue を範とする）
  *  Nuxt 3 では `pages/teams/[slug].vue` を置くと `pages/teams/[slug]/*.vue` の親になる。
  *  本ファイルはチーム詳細の「常駐シェル」として以下を 1 度だけ解決し、子タブへ provide する:
- *    - チームデータ（onMounted 取得・slug redirect フォールバック）
+ *    - チームデータ（TODO一覧の初回はclient setup、他はonMounted取得・slug redirectフォールバック）
  *    - 権限（useRoleAccess）・ウィジェット可視性（useDashboardWidgetVisibility）
  *    - 予約モジュール有効フラグ・サポーターフォロー状態
  *    - TeamPageHeader の常駐描画 + follow/leave アクションの親集約
@@ -35,6 +35,7 @@ import { resolveSlugRedirectPath } from '~/utils/slugRedirect'
 import { isScopeNotFound } from '~/utils/loadError'
 import { useDetailReloadLock } from '~/utils/detailReloadLock'
 import { isFocusLost } from '~/utils/focusHandover'
+import { isClientRuntime } from '~/utils/isClientRuntime'
 
 definePageMeta({
   // 親シェルには middleware を付けない。付けると子ルート全体に継承され、
@@ -86,6 +87,7 @@ const {
   canGrantAdminOnlyPermissions,
   isAdminOrDeputy,
   canManageScope,
+  canManageRecruitments,
   can,
 } = useRoleAccess('team', teamSlug)
 
@@ -95,8 +97,11 @@ const {
  */
 const canPostBlog = computed(() => canManageScope.value && (isScopeAdmin.value || can('MANAGE_CONTENT')))
 
-/** 募集（札）の作成入口を出すか（MANAGE_RECRUITMENTS 保有。取得中・取得失敗は出さない。CMP-261005-2105）。 */
-const canCreateListing = computed(() => roleResolved.value && !roleLoadFailed.value && can('MANAGE_RECRUITMENTS'))
+/**
+ * 募集（札）の作成入口を出すか（BE の募集管理の門と同じ値 canManageRecruitments。在籍中の ADMIN か MANAGE_RECRUITMENTS を持つ
+ * 在籍中の DEPUTY_ADMIN。取得中・取得失敗は出さない。CMP-261005-2105 → CMP-261217-1436）。
+ */
+const canCreateListing = canManageRecruitments
 
 const {
   settings: widgetVisibilitySettings,
@@ -445,6 +450,16 @@ const teamLoaded = ref(false)
 const shellSlowLoading = ref(false)
 const SHELL_WATCHDOG_MS = 15_000
 let shellWatchdogTimer: ReturnType<typeof setTimeout> | null = null
+let shellLoadSeq = 0
+let shellDisposed = false
+
+onScopeDispose(() => {
+  shellDisposed = true
+  ++shellLoadSeq
+  ++fetchTeamSeq
+  ++revalidateSeq
+  clearShellWatchdog()
+})
 
 function clearShellWatchdog() {
   if (shellWatchdogTimer !== null) {
@@ -454,20 +469,25 @@ function clearShellWatchdog() {
 }
 
 async function loadShellData() {
-  if (teamLoaded.value) return
+  if (shellDisposed || teamLoaded.value) return
+  const seq = ++shellLoadSeq
+  const requestedSlug = teamSlug.value
+  const isCurrent = () => !shellDisposed && seq === shellLoadSeq && requestedSlug === teamSlug.value
   teamLoaded.value = true
   shellSlowLoading.value = false
   clearShellWatchdog()
   shellWatchdogTimer = setTimeout(() => {
-    if (loading.value || roleLoading.value) shellSlowLoading.value = true
+    if (isCurrent() && (loading.value || roleLoading.value)) shellSlowLoading.value = true
   }, SHELL_WATCHDOG_MS)
   try {
     await Promise.all([fetchTeam(), loadPermissions()])
     // 詳細が 403/404（非所属・権限なし・不存在）なら本文は ScopeNotFound で、補助取得の結果は使わない
     // （組織シェルと同じ。拒否された相手の補助 API を叩いてトースト・エラー報告を出さない）
-    if (shellDenied.value) return
+    if (!isCurrent() || shellDenied.value) return
     await fetchFollowStatus()
+    if (!isCurrent()) return
     await fetchJoinRequestStatus()
+    if (!isCurrent()) return
     // ウィジェット可視性設定とモジュール有効フラグを並列取得。
     // 非メンバー・サポーターは 403/401 が想定内（装飾的な visible:false のみ失われ、ロールゲートは
     // defaultMinRole で生存）なので静かにフォールバック。それ以外の実エラーはログで表面化する。
@@ -482,8 +502,11 @@ async function loadShellData() {
     fetchModuleAvailability()
   }
   finally {
-    shellSlowLoading.value = false
-    clearShellWatchdog()
+    // 古い初回の終了で、後発の再試行が設置したwatchdogを消さない。
+    if (seq === shellLoadSeq) {
+      shellSlowLoading.value = false
+      clearShellWatchdog()
+    }
   }
 }
 
@@ -512,13 +535,9 @@ async function reloadShellAfterApproval() {
 }
 
 onBeforeUnmount(() => {
-  // 破棄されたインスタンスの解決待ち応答を失効させる。
-  ++fetchTeamSeq
-  ++revalidateSeq
   // 無条件の reset にしない。スコープ切替・ブラウザバックでは新しいシェルと子ページの setup が
   // 本インスタンスの破棄より先に走るため、reset すると新しい子ページの 403 を捨ててしまう（AC-8）
   releaseChildNotFound()
-  clearShellWatchdog()
 })
 
 // シェル対象ルート（8 タブ）に居るときだけデータをロードする。
@@ -845,6 +864,15 @@ provideTeamShellContext({
   reloadLock,
   mutators: teamMutators,
 })
+
+// 認証済みTODO一覧の初回だけ、親の描画・mounted補助取得より先に閲覧ゲートを開始する。
+// 認証/同意待ち/ルート拒否の判定は省かず、SSRと他ページは従来のmountedを維持する。
+if (isClientRuntime() && pathSegments.value.length === 3 && pathSegments.value[2] === 'todos') {
+  const auth = useAuthStore()
+  if (auth.isAuthenticated && !auth.isPendingParentalConsent && !isRouteDenied(route.path)) {
+    void loadShellData()
+  }
+}
 </script>
 
 <template>

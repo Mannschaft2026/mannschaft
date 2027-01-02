@@ -98,6 +98,12 @@ async function operate(page: Page, info: TestInfo, lang: Lang, scope: string) {
   await dialog().getByText(outgoing.event_member_joined!, { exact: true }).click()
   await named(dialog(), b.create!).click()
   await toast(page, outgoing.created!)
+  // 入力ダイアログが閉じきる前に重なるので、見出しで絞る
+  const secret = dialog().filter({ hasText: outgoing.secret_warning! })
+  await expect(secret).toBeVisible()
+  await expectTranslated(page, secret, lang)
+  await named(secret, b.close!).click()
+  await expect(dialog()).toHaveCount(0)
   await expect(row()).toContainText(outgoing.event_count_value!.replace('{count}', '1'))
   await expect(row()).toContainText(common.active!)
   await expectTranslated(page, panel(page), lang)
@@ -277,6 +283,7 @@ test('チームの ADMIN: メニューから入り、作成の連打・受信・
   posts.length = 0
   await named(dialog(), b.create!).dblclick()
   await toast(page, outgoing.created!)
+  await named(dialog().filter({ hasText: outgoing.secret_warning! }), b.close!).click()
   await expect(dialog()).toHaveCount(0)
   await expect(panel(page).getByRole('row').filter({ hasText: name })).toHaveCount(1)
   expect(posts).toEqual(['/api/webhooks/endpoints'])
@@ -361,11 +368,9 @@ test('スマホ幅: 見出し・ボタン・状態が縦に折れず、ダイア
     }
     await shot(page, info, `phone-${tab}-dialog`)
     await named(form, tab === common.tab_api_keys ? apiKey.issue! : b.create!).click()
-    if (tab !== common.tab_outgoing) {
-      await expect(page.getByRole('dialog').locator('code')).toBeVisible()
-      await shot(page, info, `phone-${tab}-issued`)
-      await named(page.getByRole('dialog').filter({ has: page.locator('code') }), b.close!).click()
-    }
+    await expect(page.getByRole('dialog').locator('code')).toBeVisible()
+    await shot(page, info, `phone-${tab}-issued`)
+    await named(page.getByRole('dialog').filter({ has: page.locator('code') }), b.close!).click()
     await expect(page.getByRole('dialog')).toHaveCount(0)
     const row = panel(page).getByRole('row').filter({ hasText: name })
     await expect(row).toBeVisible()

@@ -24,11 +24,14 @@ import com.mannschaft.app.service.service.MyServiceRecordQueryService;
 import com.mannschaft.app.service.service.ServiceRecordExportService;
 import com.mannschaft.app.service.service.ServiceRecordMemberNameResolver;
 import com.mannschaft.app.service.service.ServiceRecordService;
+import com.mannschaft.app.service.service.ServiceRecordWriteAccessGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.Max;
+import jakarta.validation.constraints.Min;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -63,6 +66,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class ServiceRecordController {
 
     private final ServiceRecordService recordService;
+    private final ServiceRecordWriteAccessGuard recordWrites;
     private final ServiceRecordExportService exportService;
     private final ServiceRecordMemberNameResolver memberNameResolver;
     private final MyServiceRecordQueryService myRecordQueryService;
@@ -126,7 +130,7 @@ public class ServiceRecordController {
             @PathVariable Long teamId,
             @Valid @RequestBody CreateServiceRecordRequest request) {
         ServiceRecordResponse response = memberNameResolver.withMemberName(
-                recordService.createRecord(teamId, SecurityUtils.getCurrentUserId(), request));
+                recordWrites.createRecord(teamId, SecurityUtils.getCurrentUserId(), request));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -141,7 +145,7 @@ public class ServiceRecordController {
     public ResponseEntity<ApiResponse<BulkCreateResponse>> bulkCreate(
             @PathVariable Long teamId,
             @Valid @RequestBody BulkCreateServiceRecordRequest request) {
-        BulkCreateResponse response = recordService.bulkCreate(teamId, SecurityUtils.getCurrentUserId(), request);
+        BulkCreateResponse response = recordWrites.bulkCreate(teamId, SecurityUtils.getCurrentUserId(), request);
         HttpStatus httpStatus = response.getFailedCount() != null && response.getFailedCount() > 0
                 ? HttpStatus.MULTI_STATUS : HttpStatus.CREATED;
         return ResponseEntity.status(httpStatus).body(ApiResponse.of(response));
@@ -175,7 +179,7 @@ public class ServiceRecordController {
             @PathVariable Long teamId,
             @PathVariable Long id,
             @Valid @RequestBody UpdateServiceRecordRequest request) {
-        ServiceRecordResponse response = memberNameResolver.withMemberName(recordService.updateRecord(
+        ServiceRecordResponse response = memberNameResolver.withMemberName(recordWrites.updateRecord(
                 teamId, id, SecurityUtils.getCurrentUserId(), request));
         return ResponseEntity.ok(ApiResponse.of(response));
     }
@@ -191,7 +195,7 @@ public class ServiceRecordController {
     public ResponseEntity<ApiResponse<ConfirmResponse>> confirmRecord(
             @PathVariable Long teamId,
             @PathVariable Long id) {
-        ConfirmResponse response = recordService.confirmRecord(teamId, id, SecurityUtils.getCurrentUserId());
+        ConfirmResponse response = recordWrites.confirmRecord(teamId, id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -206,7 +210,7 @@ public class ServiceRecordController {
     public ResponseEntity<Void> deleteRecord(
             @PathVariable Long teamId,
             @PathVariable Long id) {
-        recordService.deleteRecord(teamId, id, SecurityUtils.getCurrentUserId());
+        recordWrites.deleteRecord(teamId, id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 
@@ -223,7 +227,7 @@ public class ServiceRecordController {
             @PathVariable Long id,
             @RequestBody(required = false) DuplicateServiceRecordRequest request) {
         ServiceRecordResponse response = memberNameResolver.withMemberName(
-                recordService.duplicateRecord(teamId, id, SecurityUtils.getCurrentUserId(), request));
+                recordWrites.duplicateRecord(teamId, id, SecurityUtils.getCurrentUserId(), request));
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -251,6 +255,9 @@ public class ServiceRecordController {
 
     /**
      * 特定メンバーの履歴サマリー統計を取得する。
+     *
+     * <p>{@code months} は 1〜24。Service は月数の分だけ月別の入れ物を作るため、上限が無いと
+     * 巨大な値でメモリを使い切れる。範囲外は 400。</p>
      */
     @GetMapping("/teams/{teamId}/members/{userId}/service-history/summary")
     @Operation(summary = "メンバー履歴サマリー")
@@ -258,7 +265,7 @@ public class ServiceRecordController {
     public ResponseEntity<ApiResponse<ServiceHistorySummaryResponse>> getMemberSummary(
             @PathVariable Long teamId,
             @PathVariable Long userId,
-            @RequestParam(defaultValue = "6") int months) {
+            @RequestParam(defaultValue = "6") @Min(1) @Max(24) int months) {
         ServiceHistorySummaryResponse response = recordService.getMemberSummary(
                 teamId, userId, SecurityUtils.getCurrentUserId(), months);
         return ResponseEntity.ok(ApiResponse.of(response));

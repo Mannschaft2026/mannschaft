@@ -1,0 +1,194 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261229-2358",
+  "scope": "app",
+  "implementation": {
+    "pr": 7126,
+    "sha": "2179afa13c222351568418ff8fd9bd55a58acbec"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "所属の無い SYSTEM_ADMIN のチャンネル更新・削除・アーカイブ・解除・グループ DM 化は、部外者・不在の ID と HTTP・error.code・error.message が一致する 404 CHAT_001。chat_channels の name・is_archived・deleted_at・channel_type は不変",
+      "tests": [
+        {
+          "name": "ChatExistenceConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatExistenceConcealmentContractIT.java"
+        },
+        {
+          "name": "ChatChannelAccessGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatChannelAccessGuardTest.java"
+        },
+        {
+          "name": "実機 群 0・1・2・画面 U-直打ち",
+          "evidence": "docs/evidence/CMP-261229-2358-real.md"
+        },
+        {
+          "name": "アリシゼーション 所属なし SYSTEM_ADMIN・佐藤さん",
+          "evidence": "docs/evidence/CMP-261229-2358-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "問い合わせ設定の変更（PATCH inquiry）も同じ 404 CHAT_001 で、is_inquiry_channel は不変",
+      "tests": [
+        {
+          "name": "ChatExistenceConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatExistenceConcealmentContractIT.java"
+        },
+        {
+          "name": "ChatChannelAccessGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatChannelAccessGuardTest.java"
+        },
+        {
+          "name": "実機 群 0・1・2・画面 U-直打ち",
+          "evidence": "docs/evidence/CMP-261229-2358-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "所属の無い SYSTEM_ADMIN の他人のメッセージ削除は、部外者・不在と一致する 404 CHAT_002。deleted_at は NULL のまま、CHAT_MESSAGE_DELETED_BY_ADMIN ログは 0 件",
+      "tests": [
+        {
+          "name": "ChatExistenceConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatExistenceConcealmentContractIT.java"
+        },
+        {
+          "name": "ChatChannelAccessGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatChannelAccessGuardTest.java"
+        },
+        {
+          "name": "実機 群 3・4・5",
+          "evidence": "docs/evidence/CMP-261229-2358-real.md"
+        },
+        {
+          "name": "アリシゼーション 所属なし SYSTEM_ADMIN",
+          "evidence": "docs/evidence/CMP-261229-2358-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "組織イベントチャットの他人の投稿の削除も部外者と同じ 404 CHAT_002 で削除されない（主催組織の管理者の 204 は残る）",
+      "tests": [
+        {
+          "name": "ChatNonGatedChannelConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatNonGatedChannelConcealmentContractIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "拒否時は副作用が無い（DB 不変、管理者削除ログなし。Facade は書き込みの Service・招待カード更新へ入らない）",
+      "tests": [
+        {
+          "name": "ChatExistenceConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatExistenceConcealmentContractIT.java"
+        },
+        {
+          "name": "ChatChannelFacadeTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatChannelFacadeTest.java"
+        },
+        {
+          "name": "ChatMessageFacadeTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatMessageFacadeTest.java"
+        },
+        {
+          "name": "実機 群 5",
+          "evidence": "docs/evidence/CMP-261229-2358-real.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "部長（チャンネル未参加）の非公開チャンネルの更新・アーカイブ・解除・問い合わせ設定は 200、他人のメッセージ削除は 204、DM の OWNER の更新は 200、本人の削除は 204 のまま",
+      "tests": [
+        {
+          "name": "ChatExistenceConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatExistenceConcealmentContractIT.java"
+        },
+        {
+          "name": "実機 群 6・画面 U1",
+          "evidence": "docs/evidence/CMP-261229-2358-real.md"
+        },
+        {
+          "name": "アリシゼーション 部長・山田さん・組織の代表",
+          "evidence": "docs/evidence/CMP-261229-2358-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "同じチームの一般メンバーは更新・問い合わせ設定が 403 COMMON_002、他人のメッセージ削除が 403 CHAT_007、DM の非 OWNER の更新が 403 CHAT_005 のまま",
+      "tests": [
+        {
+          "name": "ChatExistenceConcealmentContractIT",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/ChatExistenceConcealmentContractIT.java"
+        },
+        {
+          "name": "実機 群 7・画面 U2",
+          "evidence": "docs/evidence/CMP-261229-2358-real.md"
+        },
+        {
+          "name": "アリシゼーション 田中さん",
+          "evidence": "docs/evidence/CMP-261229-2358-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "番人が緑で、基準線の差分はチャット3行の削除だけ。ChatChannelAccessGuard に isSystemAdmin の呼び出しが無い",
+      "tests": [
+        {
+          "name": "SysAdminBypassGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/common/architecture/SysAdminBypassGuardTest.java"
+        },
+        {
+          "name": "sysadmin_bypass/baseline.txt（チャットの3行の削除のみ）",
+          "evidence": "backend/src/test/resources/sysadmin_bypass/baseline.txt"
+        },
+        {
+          "name": "ChatChannelAccessGuardTest",
+          "evidence": "backend/src/test/java/com/mannschaft/app/chat/service/ChatChannelAccessGuardTest.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53081207996
+    },
+    {
+      "runId": 53081208144
+    },
+    {
+      "runId": 53081207952
+    },
+    {
+      "runId": 53081207992
+    },
+    {
+      "runId": 53081207935
+    },
+    {
+      "runId": 53081207967
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7126"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-2358-real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261229-2358-exploratory.md"
+    }
+  },
+  "regressions": []
+}

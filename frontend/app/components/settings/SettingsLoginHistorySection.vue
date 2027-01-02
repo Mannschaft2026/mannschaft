@@ -13,29 +13,11 @@ defineEmits<{
 }>()
 
 const { formatDateTime } = useDatetime()
-const { t } = useI18n()
+const { eventLabel, eventSeverity } = useLoginHistoryEvent()
 
 function formatDate(dateStr: string | null): string {
   if (!dateStr) return '-'
   return formatDateTime(dateStr)
-}
-
-function eventLabel(eventType: string) {
-  const map: Record<string, string> = {
-    LOGIN_SUCCESS: t('settings.login_history.event_login_success'),
-    LOGIN_FAILURE: t('settings.login_history.event_login_failure'),
-    LOGOUT: t('settings.login_history.event_logout'),
-    TOKEN_REFRESH: t('settings.login_history.event_token_refresh'),
-    PASSWORD_CHANGE: t('settings.login_history.event_password_change'),
-    MFA_VERIFY: t('settings.login_history.event_mfa_verify'),
-  }
-  return map[eventType] || eventType
-}
-
-function eventSeverity(eventType: string) {
-  if (eventType === 'LOGIN_FAILURE') return 'danger'
-  if (eventType === 'LOGOUT') return 'warn'
-  return 'success'
 }
 </script>
 

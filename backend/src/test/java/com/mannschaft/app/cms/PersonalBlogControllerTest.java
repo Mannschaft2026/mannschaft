@@ -11,6 +11,7 @@ import com.mannschaft.app.cms.dto.SelfReviewRequest;
 import com.mannschaft.app.cms.dto.UpdateBlogPostRequest;
 import com.mannschaft.app.cms.dto.UpdateBlogSettingsRequest;
 import com.mannschaft.app.cms.service.BlogPostScopeSlugResolver;
+import com.mannschaft.app.cms.service.BlogPostDirectWriteFacade;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogReactionService;
 import com.mannschaft.app.cms.service.UserBlogSettingsService;
@@ -52,6 +53,9 @@ class PersonalBlogControllerTest {
 
     @Mock
     private BlogPostService postService;
+
+    @Mock
+    private BlogPostDirectWriteFacade postWrites;
 
     @Mock
     private com.mannschaft.app.cms.service.BlogRanchNativeOperationFacade ranchNative;
@@ -160,7 +164,7 @@ class PersonalBlogControllerTest {
             CreateBlogPostRequest request = new CreateBlogPostRequest(
                     null, null, null, "新記事", null, "本文",
                     null, null, null, null, null, null, null, null, null, null, null);
-            given(postService.createPost(eq(USER_ID), any())).willReturn(mockResponse());
+            given(postWrites.createPost(eq(USER_ID), any())).willReturn(mockResponse());
 
             ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.createPost(request);
 
@@ -181,7 +185,7 @@ class PersonalBlogControllerTest {
         void 記事更新_正常() {
             UpdateBlogPostRequest request = new UpdateBlogPostRequest(
                     "更新タイトル", null, "更新本文", null, null, null, null, null, null, null, null, null, 1);
-            given(postService.updatePost(eq(POST_ID), eq(USER_ID), any())).willReturn(mockResponse());
+            given(postWrites.updatePost(eq(POST_ID), eq(USER_ID), any())).willReturn(mockResponse());
 
             ResponseEntity<ApiResponse<BlogPostResponse>> result = controller.updatePost(POST_ID, request);
 
@@ -203,7 +207,7 @@ class PersonalBlogControllerTest {
             ResponseEntity<Void> result = controller.deletePost(POST_ID);
 
             assertThat(result.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
-            verify(postService).deletePost(POST_ID, USER_ID);
+            verify(postWrites).deletePost(POST_ID, USER_ID);
         }
     }
 

@@ -12,6 +12,7 @@ import com.mannschaft.app.survey.repository.SurveyQuestionRepository;
 import com.mannschaft.app.survey.repository.SurveyRepository;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -25,6 +26,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
@@ -99,8 +101,19 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
     private Long publishedOrg;
     private Long draftOnlyTeam;
 
+    @Autowired private PlatformTransactionManager transactionManager;
+    private SurveyCommittedScopes scopes;
+
+    @AfterEach
+    void removeCommittedScopes() {
+        if (scopes != null) {
+            scopes.removeAllAfterTest();
+        }
+    }
+
     @BeforeEach
     void setUp() {
+        scopes = new SurveyCommittedScopes(transactionManager, em);
         teamAId = insertTeam("SVDRAFT チームA", TEAM_A_SLUG);
         teamBId = insertTeam("SVDRAFT チームB", TEAM_B_SLUG);
         teamEmptyId = insertTeam("SVDRAFT 下書きだけのチーム", TEAM_EMPTY_SLUG);
@@ -563,22 +576,10 @@ class SurveyDraftVisibilityIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertTeam(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name).setParameter("slug", slug).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE slug = :slug")
-                .setParameter("slug", slug).getSingleResult()).longValue();
+        return scopes.insertTeam(name, slug);
     }
 
     private Long insertOrganization(String name, String slug) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, :slug, NOW(), NOW())")
-                .setParameter("name", name).setParameter("slug", slug).executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE slug = :slug")
-                .setParameter("slug", slug).getSingleResult()).longValue();
+        return scopes.insertOrganization(name, slug);
     }
 }

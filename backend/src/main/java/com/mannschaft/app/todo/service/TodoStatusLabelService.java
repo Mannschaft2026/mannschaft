@@ -6,6 +6,8 @@ import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoScopeType;
 import com.mannschaft.app.todo.TodoStatusBucket;
@@ -26,6 +28,7 @@ import com.mannschaft.app.todo.dto.TodoStatusLabelView;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 
 /**
@@ -35,16 +38,14 @@ import java.util.Optional;
  * SYSTEM ラベルは不変、個人スコープは本人のみ、チーム・組織スコープは ADMIN のみ
  * 編集可能。1スコープあたり最大 20 件。</p>
  *
- * <p><b>認可の所在</b>: 参照・作成・更新・削除の全経路が {@code validateScopeAccess} を通る。
- * チーム・組織スコープの<b>参照はメンバーに限定</b>し、<b>CRUD は ADMIN に限定</b>する。
- * 更新・削除ではさらに、path から渡されたスコープと<b>ラベル本体（entity）のスコープが一致すること</b>を
- * 先に照合し、不一致は 404（{@link TodoErrorCode#STATUS_LABEL_NOT_FOUND}）で存在を秘匿する。
- * 認可判定は必ず entity 由来のスコープで行い、リクエスト値をそのまま信頼しない（BOLA/IDOR 対策）。</p>
+ * <p>チーム・組織の参照はメンバー、書込は ADMIN に限定する。更新・削除の認可は保護対象の
+ * ラベルと入口のスコープを照合してから行う。不一致時は {@link TodoErrorCode#STATUS_LABEL_NOT_FOUND}。</p>
+ *
+ * <p>書込前に認可を親の削除世代に結び付け、書込トランザクションで親の共通ロックを取得する。</p>
  */
 @Slf4j
 @Service
 @RequiredArgsConstructor
-@Transactional(readOnly = true)
 public class TodoStatusLabelService {
 
     /** スコープあたりのラベル数上限（SYSTEM は除外）。 */
@@ -54,8 +55,11 @@ public class TodoStatusLabelService {
     private final AccessControlService accessControlService;
     private final ScopeContentAccessGate scopeContentAccessGate;
     private final AuditLogService auditLogService;
+    private final TodoWriteLifecycleService writeLifecycleService;
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
 
     /**
+     * 認可・親の確認・監査から書込トランザクションを分け、キャッシュもプロキシ経由で適用する。
      * 自己プロキシ参照（issue #2544）。{@code @Cacheable} は Spring AOP プロキシ経由でのみ作用するため、
      * {@link #findSystemDefaultByBucket} から {@link #getSystemDefaultsByBucket} を {@code this.} で
      * 呼ぶとプロキシをバイパスし、{@code systemDefaultLabels} キャッシュが一度も発火しない
@@ -74,8 +78,9 @@ public class TodoStatusLabelService {
      * @param actorId   操作ユーザー ID（権限判定用）
      * @return ラベル一覧
      */
+    @Transactional(readOnly = true)
     public List<TodoStatusLabelResponse> list(TodoStatusLabelScope scopeType, Long scopeId, Long actorId) {
-        validateScopeAccess(scopeType, scopeId, actorId, false);
+        validateReadAccess(scopeType, scopeId, actorId);
 
         List<TodoStatusLabelEntity> result = new ArrayList<>(labelRepository.findAllSystemDefaults());
         if (scopeType != TodoStatusLabelScope.SYSTEM) {
@@ -93,14 +98,21 @@ public class TodoStatusLabelService {
      * @param actorId   操作ユーザー ID
      * @return 作成されたラベル
      */
-    @Transactional
     public TodoStatusLabelResponse create(TodoStatusLabelScope scopeType, Long scopeId,
                                           CreateTodoStatusLabelRequest request, Long actorId) {
         if (scopeType == TodoStatusLabelScope.SYSTEM) {
             throw new BusinessException(TodoErrorCode.SYSTEM_LABEL_IMMUTABLE);
         }
-        validateScopeAccess(scopeType, scopeId, actorId, true);
+        TodoMutationScope mutationScope = authorizeWrite(scopeType, scopeId, actorId);
+        TodoStatusLabelResponse response = self.createInTransaction(scopeType, scopeId, request, actorId, mutationScope);
+        recordAuditLog(AuditEventType.TODO_STATUS_LABEL_CREATED, actorId, response);
+        return response;
+    }
 
+    @Transactional
+    TodoStatusLabelResponse createInTransaction(TodoStatusLabelScope scopeType, Long scopeId,
+            CreateTodoStatusLabelRequest request, Long actorId, TodoMutationScope mutationScope) {
+        lockMutationScope(mutationScope);
         // 同名重複チェック
         if (labelRepository.existsActiveByScopeAndName(scopeType, scopeId, request.getName())) {
             throw new BusinessException(TodoErrorCode.LABEL_NAME_DUPLICATED);
@@ -129,8 +141,6 @@ public class TodoStatusLabelService {
 
         log.info("TODOステータスラベル作成: id={}, scope={}:{}, name={}",
                 entity.getId(), scopeType, scopeId, entity.getName());
-        recordAuditLog(AuditEventType.TODO_STATUS_LABEL_CREATED.name(), scopeType, scopeId, actorId, entity);
-
         return toResponse(entity);
     }
 
@@ -148,24 +158,22 @@ public class TodoStatusLabelService {
      * @param actorId          操作ユーザー ID
      * @return 更新後のラベル
      */
-    @Transactional
     public TodoStatusLabelResponse update(Long labelId, TodoStatusLabelScope expectedScope,
                                           Long expectedScopeId,
                                           UpdateTodoStatusLabelRequest request, Long actorId) {
-        TodoStatusLabelEntity entity = labelRepository.findActiveById(labelId)
-                .orElseThrow(() -> new BusinessException(TodoErrorCode.STATUS_LABEL_NOT_FOUND));
+        TodoStatusLabelEntity target = requireEditableLabel(labelId, expectedScope, expectedScopeId);
+        TodoMutationScope mutationScope = authorizeWrite(target.getScopeType(), target.getScopeId(), actorId);
+        TodoStatusLabelResponse response = self.updateInTransaction(labelId, expectedScope, expectedScopeId,
+                request, mutationScope);
+        recordAuditLog(AuditEventType.TODO_STATUS_LABEL_UPDATED, actorId, response);
+        return response;
+    }
 
-        // IDOR 対策: path scope と entity scope の整合チェック（不一致は 404 で漏らさない）
-        if (entity.getScopeType() != expectedScope
-                || !java.util.Objects.equals(entity.getScopeId(), expectedScopeId)) {
-            throw new BusinessException(TodoErrorCode.STATUS_LABEL_NOT_FOUND);
-        }
-
-        if (entity.isSystemDefault()) {
-            throw new BusinessException(TodoErrorCode.SYSTEM_LABEL_IMMUTABLE);
-        }
-
-        validateScopeAccess(entity.getScopeType(), entity.getScopeId(), actorId, true);
+    @Transactional
+    TodoStatusLabelResponse updateInTransaction(Long labelId, TodoStatusLabelScope scopeType, Long scopeId,
+            UpdateTodoStatusLabelRequest request, TodoMutationScope mutationScope) {
+        lockMutationScope(mutationScope);
+        TodoStatusLabelEntity entity = requireEditableLabel(labelId, scopeType, scopeId);
 
         // 名前変更時は重複チェック
         if (request.getName() != null && !request.getName().equals(entity.getName())) {
@@ -192,8 +200,6 @@ public class TodoStatusLabelService {
 
         log.info("TODOステータスラベル更新: id={}, scope={}:{}",
                 entity.getId(), entity.getScopeType(), entity.getScopeId());
-        recordAuditLog(AuditEventType.TODO_STATUS_LABEL_UPDATED.name(), entity.getScopeType(), entity.getScopeId(), actorId, entity);
-
         return toResponse(entity);
     }
 
@@ -208,23 +214,18 @@ public class TodoStatusLabelService {
      * @param expectedScopeId  path から渡されるスコープ ID
      * @param actorId          操作ユーザー ID
      */
+    public void delete(Long labelId, TodoStatusLabelScope expectedScope, Long expectedScopeId, Long actorId) {
+        TodoStatusLabelEntity target = requireEditableLabel(labelId, expectedScope, expectedScopeId);
+        TodoMutationScope mutationScope = authorizeWrite(target.getScopeType(), target.getScopeId(), actorId);
+        TodoStatusLabelResponse response = self.deleteInTransaction(labelId, expectedScope, expectedScopeId, mutationScope);
+        recordAuditLog(AuditEventType.TODO_STATUS_LABEL_DELETED, actorId, response);
+    }
+
     @Transactional
-    public void delete(Long labelId, TodoStatusLabelScope expectedScope,
-                       Long expectedScopeId, Long actorId) {
-        TodoStatusLabelEntity entity = labelRepository.findActiveById(labelId)
-                .orElseThrow(() -> new BusinessException(TodoErrorCode.STATUS_LABEL_NOT_FOUND));
-
-        // IDOR 対策: path scope と entity scope の整合チェック
-        if (entity.getScopeType() != expectedScope
-                || !java.util.Objects.equals(entity.getScopeId(), expectedScopeId)) {
-            throw new BusinessException(TodoErrorCode.STATUS_LABEL_NOT_FOUND);
-        }
-
-        if (entity.isSystemDefault()) {
-            throw new BusinessException(TodoErrorCode.SYSTEM_LABEL_IMMUTABLE);
-        }
-
-        validateScopeAccess(entity.getScopeType(), entity.getScopeId(), actorId, true);
+    TodoStatusLabelResponse deleteInTransaction(Long labelId, TodoStatusLabelScope scopeType, Long scopeId,
+            TodoMutationScope mutationScope) {
+        lockMutationScope(mutationScope);
+        TodoStatusLabelEntity entity = requireEditableLabel(labelId, scopeType, scopeId);
 
         long inUse = labelRepository.countTodosUsing(labelId);
         if (inUse > 0) {
@@ -236,7 +237,19 @@ public class TodoStatusLabelService {
 
         log.info("TODOステータスラベル削除: id={}, scope={}:{}",
                 entity.getId(), entity.getScopeType(), entity.getScopeId());
-        recordAuditLog(AuditEventType.TODO_STATUS_LABEL_DELETED.name(), entity.getScopeType(), entity.getScopeId(), actorId, entity);
+        return toResponse(entity);
+    }
+
+    private TodoStatusLabelEntity requireEditableLabel(Long labelId, TodoStatusLabelScope scopeType, Long scopeId) {
+        TodoStatusLabelEntity entity = labelRepository.findActiveById(labelId)
+                .orElseThrow(() -> new BusinessException(TodoErrorCode.STATUS_LABEL_NOT_FOUND));
+        if (entity.getScopeType() != scopeType || !Objects.equals(entity.getScopeId(), scopeId)) {
+            throw new BusinessException(TodoErrorCode.STATUS_LABEL_NOT_FOUND);
+        }
+        if (entity.isSystemDefault() || scopeType == TodoStatusLabelScope.SYSTEM) {
+            throw new BusinessException(TodoErrorCode.SYSTEM_LABEL_IMMUTABLE);
+        }
+        return entity;
     }
 
     /**
@@ -248,6 +261,7 @@ public class TodoStatusLabelService {
      * @param scopeId   TODO のスコープ ID
      * @throws BusinessException スコープ不一致のとき LABEL_SCOPE_MISMATCH
      */
+    @Transactional(readOnly = true)
     public void validateLabelForScope(TodoStatusLabelEntity label, TodoScopeType scopeType, Long scopeId) {
         if (label.getScopeType() == TodoStatusLabelScope.SYSTEM) {
             return;
@@ -261,6 +275,7 @@ public class TodoStatusLabelService {
     /**
      * ID でアクティブラベルを取得する（TodoService から呼び出される公開メソッド）。
      */
+    @Transactional(readOnly = true)
     public TodoStatusLabelEntity findActiveById(Long id) {
         return labelRepository.findActiveById(id)
                 .orElseThrow(() -> new BusinessException(TodoErrorCode.STATUS_LABEL_NOT_FOUND));
@@ -270,6 +285,7 @@ public class TodoStatusLabelService {
      * 複数 ID のラベルを一括取得する（一覧 API の N+1 対策で TodoService から使用）。
      * 削除済みラベルは含まれない。
      */
+    @Transactional(readOnly = true)
     public List<TodoStatusLabelEntity> findActiveByIds(java.util.Collection<Long> ids) {
         if (ids == null || ids.isEmpty()) {
             return List.of();
@@ -307,6 +323,7 @@ public class TodoStatusLabelService {
      *         （空はあり得ないが、欠落時は空の Map を返す）
      */
     @Cacheable("systemDefaultLabels")
+    @Transactional(readOnly = true)
     public Map<String, TodoStatusLabelView> getSystemDefaultsByBucket() {
         Map<String, TodoStatusLabelView> result = new java.util.LinkedHashMap<>();
         for (TodoStatusLabelEntity entity : labelRepository.findAllSystemDefaults()) {
@@ -331,6 +348,7 @@ public class TodoStatusLabelService {
      * @param bucket 取得したいバケット
      * @return SYSTEM 既定ラベルの View（マイグレーション欠落時は empty）
      */
+    @Transactional(readOnly = true)
     public Optional<TodoStatusLabelView> findSystemDefaultByBucket(TodoStatusBucket bucket) {
         if (bucket == null) {
             return Optional.empty();
@@ -343,68 +361,46 @@ public class TodoStatusLabelService {
     // 内部ヘルパー
     // ─────────────────────────────────────────────
 
-    /**
-     * スコープへのアクセス権を検証する。
-     *
-     * <p>保証する内容（F02.3.1 設計書 §2 の権限マトリクス）:</p>
-     * <ul>
-     *   <li><b>個人スコープ</b>: 参照・CRUD とも本人のみ（{@code actorId == scopeId}）。違反時は 403。</li>
-     *   <li><b>チーム・組織スコープの参照</b>: 当該スコープの<b>メンバーに限定</b>する
-     *       （{@link AccessControlService#checkMembership}）。非メンバーは 403。</li>
-     *   <li><b>チーム・組織スコープの CRUD</b>: <b>ADMIN のみ</b>（DEPUTY_ADMIN は不可）。
-     *       設計書を正として {@link AccessControlService#isAdmin} で厳格判定する。違反時は 403。</li>
-     * </ul>
-     *
-     * <p>参照とCRUDのいずれの経路でも認可判定を必ず通す（無条件に素通しする分岐を持たない）。
-     * ラベルは所属スコープの運用語彙であり、スコープ外の利用者には参照させない方針である。</p>
-     *
-     * @param scopeType   スコープ種別
-     * @param scopeId     スコープ ID
-     * @param actorId     操作ユーザー ID
-     * @param adminOnly   true の場合は CRUD 権限（個人=本人 / チーム・組織=ADMIN のみ）、
-     *                    false の場合は参照権限（個人=本人 / チーム・組織=メンバー）
-     */
-    private void validateScopeAccess(TodoStatusLabelScope scopeType, Long scopeId, Long actorId, boolean adminOnly) {
-        if (actorId == null) {
-            throw new BusinessException(CommonErrorCode.COMMON_000);
-        }
+    private void validateReadAccess(TodoStatusLabelScope scopeType, Long scopeId, Long actorId) {
+        requireActor(actorId);
         switch (scopeType) {
-            case SYSTEM:
-                // SYSTEM は閲覧自由、書き込みはこのメソッドに到達する前に弾く
-                return;
-            case PERSONAL:
-                if (!actorId.equals(scopeId)) {
-                    throw new BusinessException(CommonErrorCode.COMMON_002);
-                }
-                return;
-            case TEAM:
-                if (adminOnly) {
-                    requireAdminStrict(actorId, scopeId, "TEAM");
-                } else {
-                    // 参照は当該チームのメンバーに限定する（非メンバーは 403）。
-                    scopeContentAccessGate.checkScopeContentAccess(actorId, scopeId, "TEAM");
-                }
-                return;
-            case ORGANIZATION:
-                if (adminOnly) {
-                    requireAdminStrict(actorId, scopeId, "ORGANIZATION");
-                } else {
-                    // 参照は当該組織のメンバーに限定する（非メンバーは 403）。
-                    scopeContentAccessGate.checkScopeContentAccess(actorId, scopeId, "ORGANIZATION");
-                }
-                return;
-            default:
-                throw new BusinessException(CommonErrorCode.COMMON_002);
+            case SYSTEM -> { }
+            case PERSONAL -> requireOwner(scopeId, actorId);
+            case TEAM, ORGANIZATION -> scopeContentAccessGate.checkScopeContentAccess(actorId, scopeId, scopeType.name());
         }
     }
 
-    /**
-     * ADMIN のみを許容する厳格判定（DEPUTY_ADMIN は弾く）。違反時は 403。
-     * 設計書 §2 の権限マトリクスを正とする。
-     */
-    private void requireAdminStrict(Long actorId, Long scopeId, String scopeType) {
-        if (!accessControlService.isAdmin(actorId, scopeId, scopeType)) {
+    private TodoMutationScope authorizeWrite(TodoStatusLabelScope scopeType, Long scopeId, Long actorId) {
+        requireActor(actorId);
+        if (scopeType == TodoStatusLabelScope.PERSONAL) {
+            requireOwner(scopeId, actorId);
+            return new TodoMutationScope(TodoScopeType.PERSONAL, scopeId, 0L);
+        }
+        TodoMutationScope scope = writeLifecycleService.readGeneration(TodoScopeType.valueOf(scopeType.name()), scopeId);
+        // 代理管理者への拡張は行わず、ラベル管理の既存ADMIN判定を維持する。
+        if (!accessControlService.isAdmin(actorId, scopeId, scopeType.name())) {
             throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+        writeLifecycleService.requireLiveScope(scope, CommonErrorCode.COMMON_002);
+        return scope;
+    }
+
+    private void requireActor(Long actorId) {
+        if (actorId == null) {
+            throw new BusinessException(CommonErrorCode.COMMON_000);
+        }
+    }
+
+    private void requireOwner(Long scopeId, Long actorId) {
+        if (!actorId.equals(scopeId)) {
+            throw new BusinessException(CommonErrorCode.COMMON_002);
+        }
+    }
+
+    private void lockMutationScope(TodoMutationScope scope) {
+        if (scope.scopeType() != TodoScopeType.PERSONAL) {
+            scopeLifecycleLockService.lockAndCheckGeneration(ScopeLifecycleKind.valueOf(scope.scopeType().name()),
+                    scope.scopeId(), scope.generation(), scope.rejectionCode());
         }
     }
 
@@ -444,17 +440,13 @@ public class TodoStatusLabelService {
         );
     }
 
-    private void recordAuditLog(String eventType, TodoStatusLabelScope scopeType, Long scopeId,
-                                Long actorId, TodoStatusLabelEntity entity) {
-        Long teamId = scopeType == TodoStatusLabelScope.TEAM ? scopeId : null;
-        Long orgId = scopeType == TodoStatusLabelScope.ORGANIZATION ? scopeId : null;
+    private void recordAuditLog(AuditEventType eventType, Long actorId, TodoStatusLabelResponse label) {
+        Long teamId = TodoStatusLabelScope.TEAM.name().equals(label.getScopeType()) ? label.getScopeId() : null;
+        Long orgId = TodoStatusLabelScope.ORGANIZATION.name().equals(label.getScopeType()) ? label.getScopeId() : null;
         String metadata = String.format(
                 "{\"labelId\":%d,\"scopeType\":\"%s\",\"scopeId\":%s,\"name\":\"%s\",\"bucket\":\"%s\"}",
-                entity.getId(), entity.getScopeType().name(),
-                entity.getScopeId() == null ? "null" : entity.getScopeId().toString(),
-                escapeJson(entity.getName()), entity.getBucket().name()
-        );
-        auditLogService.record(eventType, actorId, null, teamId, orgId, null, null, null, metadata);
+                label.getId(), label.getScopeType(), label.getScopeId(), escapeJson(label.getName()), label.getBucket());
+        auditLogService.record(eventType.name(), actorId, null, teamId, orgId, null, null, null, metadata);
     }
 
     private String escapeJson(String s) {

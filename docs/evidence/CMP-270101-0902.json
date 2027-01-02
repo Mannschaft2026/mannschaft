@@ -1,0 +1,120 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-270101-0902",
+  "scope": "app",
+  "implementation": {
+    "pr": 7184,
+    "sha": "8c5da9e7a4961f4aee9fd0ecfcb9056992b17f0b"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "未読があるとき、受信箱タブ・ヘッダー・サイドバーに未読の件数が出る。0件なら出ず、既読は数えない",
+      "tests": [
+        {
+          "name": "inbox-unread-badge: 未読の件数と99+",
+          "evidence": "frontend/tests/unit/components/inbox/inbox-unread-badge.spec.ts"
+        },
+        {
+          "name": "useAppNavGroups: 未読数が inbox 項目の badgeCount に反映される",
+          "evidence": "frontend/tests/unit/composables/useAppNavGroups.spec.ts"
+        },
+        {
+          "name": "実機: 受信箱のバッジ",
+          "evidence": "docs/evidence/CMP-270101-0902-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "スヌーズ・保管とその解除、一括保管で件数が増減する",
+      "tests": [
+        {
+          "name": "useInboxStore: 操作のあと件数を取り直す",
+          "evidence": "frontend/tests/unit/stores/useInboxStore.spec.ts"
+        },
+        {
+          "name": "実機: 受信箱のバッジの増減",
+          "evidence": "docs/evidence/CMP-270101-0902-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "通知一覧や確認通知で未読が変わると、受信箱とベルの件数が合う。古い応答が後から届いても戻らない",
+      "tests": [
+        {
+          "name": "NotificationList: 未読が変わる操作のあと、受信箱とベルのバッジの件数を取り直す",
+          "evidence": "frontend/app/components/notification/NotificationList.spec.ts"
+        },
+        {
+          "name": "confirmation-detail: 確認に成功したらベルを合わせる",
+          "evidence": "frontend/tests/unit/pages/confirmations/confirmation-detail.spec.ts"
+        },
+        {
+          "name": "実機: すべて既読のあとに古い件数が届く順序",
+          "evidence": "docs/evidence/CMP-270101-0902-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "ログアウトしたら件数を捨て、次の利用者に前の人の件数を出さない",
+      "tests": [
+        {
+          "name": "inbox-logout: ログアウトと受信箱ストア",
+          "evidence": "frontend/tests/unit/stores/inbox-logout.spec.ts"
+        },
+        {
+          "name": "bell-badge-logout: ログアウトとベルの件数",
+          "evidence": "frontend/tests/unit/components/notification/bell-badge-logout.spec.ts"
+        },
+        {
+          "name": "実機: 利用者の交代",
+          "evidence": "docs/evidence/CMP-270101-0902-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "テストの応答が BE の実物の形（UNREAD・READ・SNOOZED・ARCHIVED）と一致する",
+      "tests": [
+        {
+          "name": "f0411-inbox: サマリのモック",
+          "evidence": "frontend/tests/e2e/f0411-inbox.spec.ts"
+        },
+        {
+          "name": "useInboxStore: サマリの応答",
+          "evidence": "frontend/tests/unit/stores/useInboxStore.spec.ts"
+        },
+        {
+          "name": "実機: 受信箱のバッジを実際の応答の未読件数と比較",
+          "evidence": "docs/evidence/CMP-270101-0902-real-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53243441015
+    },
+    {
+      "runId": 53243441044
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7184"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-270101-0902-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-270101-0902-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

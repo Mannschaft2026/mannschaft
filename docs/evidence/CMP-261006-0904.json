@@ -1,0 +1,67 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261006-0904",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 6856,
+    "sha": "91e272b0961f331baca1bf5472e21f6dd11a3415"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "担任・副担任の画面からの時限登録を HTTP 201 と照合する。",
+      "tests": [{
+        "name": "担任と副担任の時限点呼提出",
+        "evidence": "frontend/tests/e2e/real/cmp-261001-0630-school-attendance-authz.real.spec.ts"
+      }]
+    },
+    {
+      "id": "AC-2",
+      "description": "拒否された日次・時限の書き込みの前後で、管理者が取得した対象レコードに変化がないことを検証する。",
+      "tests": [{
+        "name": "認可拒否ロールの POST および PATCH 前後の保存値比較",
+        "evidence": "frontend/tests/e2e/real/cmp-261001-0630-school-attendance-authz.real.spec.ts"
+      }]
+    },
+    {
+      "id": "AC-3",
+      "description": "画面から取得した CSV のヘッダーと期待する全行・列数を検証する。",
+      "tests": [{
+        "name": "閲覧可能な各ロールの CSV ダウンロード",
+        "evidence": "frontend/tests/e2e/real/cmp-261001-0630-school-attendance-authz.real.spec.ts"
+      }]
+    },
+    {
+      "id": "AC-4",
+      "description": "既知の出欠データで対象年月と月次の集計値・生徒内訳を確認する。",
+      "tests": [{
+        "name": "閲覧可能な各ロールの月次統計",
+        "evidence": "frontend/tests/e2e/real/cmp-261001-0630-school-attendance-authz.real.spec.ts"
+      }]
+    },
+    {
+      "id": "AC-5",
+      "description": "作成したチームの後始末を試行し、削除の失敗をテストエラーとして報告する。",
+      "tests": [{
+        "name": "afterAll のチーム削除と失敗の集約",
+        "evidence": "frontend/tests/e2e/real/cmp-261001-0630-school-attendance-authz.real.spec.ts"
+      }]
+    }
+  ],
+  "ci": [{ "runId": 52640468779 }, { "runId": 52640468896 }],
+  "stages": {
+    "review": { "status": "passed", "evidence": "docs/evidence/CMP-261006-0904-verification.md" },
+    "real": { "status": "passed", "evidence": "docs/evidence/CMP-261006-0904-verification.md" },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "既存実機テストの検証を強化する変更で、利用者向けの画面・導線に変更がない。"
+    }
+  },
+  "regressions": [{
+    "description": "日次画面の閲覧委任者と非所属ロールについて、実機で判明した既存の期待値の誤りを修正した。",
+    "test": "閲覧委任者の日次提出ボタン非表示と非所属ロールのチームゲート",
+    "redEvidence": "docs/evidence/CMP-261006-0904-verification.md",
+    "greenEvidence": "docs/evidence/CMP-261006-0904-verification.md"
+  }]
+}

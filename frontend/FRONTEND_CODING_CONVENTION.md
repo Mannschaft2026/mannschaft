@@ -139,6 +139,7 @@ BE の門と同じ判定値を `/me/permissions` が返す資格（`scopeAdminOr
 - `nuxt.config.ts` は SSR を有効にし、`/activities/**` など一部の経路に `ssr: false` を指定する。チームの請求設定は Nitro で閉鎖状態と旧 slug のリダイレクトを判定し、ブラウザ側で描画する（CMP-261221-0954）。ページ種別ごとの全体方針は `docs/refactoring/proposals/` の提案 P6 で扱う（台帳 CMP-261117-1026）
 - 先行リリースの範囲外ルート（閉鎖表 `app/constants/extendedScopeRoutes.generated.ts`）は、`feature-gate.global.ts` が **SSR でも**閉鎖キーを公開フラグ API（`GET /api/v1/public/feature-flags`。匿名可）から取って判定し、閉鎖中は HTTP 404 の全画面表示（`error.vue` の `data.reason === 'FEATURE_DISABLED'`）を返す（先行リリース A4-1。`docs/features/early_release/README.md` の「A4-1」節）。`ssr: false` の経路でも 404 にするため、閉鎖表に当たるページ要求は Nitro のサーバー middleware（`server/middleware/extended-scope-closure.ts`）が先に判定する。SSR で取得できたら pinia の state でクライアントへ引き継ぎ、取り直さない。ルートの照合は大文字小文字を区別しない（vue-router に合わせる）。ほかの未公開機能（`GATE_ROUTE_MAP`）の判定は従来どおりクライアントだけで行う
 - どのページを「公開ページ」として SSR の対象にするかの一覧は未整備である（`docs/testing/public-pages.md` として作る予定。台帳 CMP-261117-1026）。未ログインで開けるのは、`middleware: 'auth'` を付けていないページである。新しい公開ページを足すときは、SSR が要るか（検索エンジンに載せるか、共有時に見出しを出すか）を仕様書に書く
+- **SSR とクライアントで同じ文字列を出す（hydration mismatch を出さない）。** 日時・乱数・クライアントだけの状態に加え、`Intl` の出力も実行環境の ICU の版で変わることがある（例: `formatRange` の区切り「–」の前後が Node の ICU 78 では細いスペース U+2009、ブラウザでは通常の空白）。公開ページで使う整形は `utils/localDate.ts` を通し、ICU の版で変わる空白はそこでそろえる（CMP-261216-1827。番人 `tests/unit/utils/localDate.spec.ts`）
 
 ### チーム配下画面の 403 / 404 表示（CMP-261124-0159）
 
@@ -457,6 +458,7 @@ watch(isDragging, (dragging, wasDragging) => {
 - **LCP 目標**: SSR ページ（ブログ、チーム紹介等）は **LCP < 2.5s** を目標とする（README.md 記載の基準）。
 - **NuxtImg**: 画像には `NuxtImg` モジュールを活用し、フォーマット最適化を行う。
 - **Lazy Loading**: ページ下部の重いコンポーネントは `Lazy` プレフィックスコンポーネント（例: `<LazyHeavyChart />`）として読み込む。
+- **チームTODOの初回取得**: 親の初回ゲートは認証済みTODO一覧に限りclient setup末尾で開始する。認証・同意待ち・ルート拒否・SSRの条件は省かない。親シェルの承認後に生成される `TodoListTable` のclient setupで開始し、表の初期描画を待たせない。組織は従来のmounted、SSRは取得なし。要求の世代・失敗回復・権限再確認は維持する。詳細: [`todo-initial-load.md`](../docs/development/todo-initial-load.md)。
 - **`<ClientOnly>`**: SSR 不要なコンポーネント（チャート、地図、WebSocket 接続 UI 等）は `<ClientOnly>` でラップし、サーバー側レンダリングをスキップする。
 - **SEO メタタグ**: SSR ページでは `useHead` / `useSeoMeta` を使用して `title`, `description`, OGP タグを設定する。SPA ページでも `useHead` で基本的な `title` を設定すること。
 - **STOMP（WebSocket）接続の認証**: CONNECT ヘッダは `~/composables/stomp/stompAuth` の `buildStompConnectHeaders(accessToken)` で組み立てる。`Authorization: Bearer ${token ?? ''}` のような**空 Bearer の直書きは禁止**（トークンが無いときはヘッダを付けず Cookie 認証に任せる）。ERROR フレームは `x-error-code` を `handleStompErrorFrame` / `readStompErrorCode` で読み分け、`FORBIDDEN` / `INVALID_DESTINATION` は再接続を止めて「閲覧権限なし」、`UNAUTHENTICATED` は既存の `performTokenRefresh` で 1 回だけ更新して再接続（失敗時は `handleAuthFailureLogout`）、未知のコードは従来どおり自動再接続とする。匿名で成り立つ接続ではログアウトさせない。詳細: `docs/architecture/websocket_external_broker_valkey.md` §2.3.3。
@@ -656,6 +658,8 @@ onUnmounted(() => {
 UI に表示する文字列は **直書き禁止**。必ずロケールファイル（`app/locales/{ja,en,zh,ko,es,de}/*.json`）に追加してから `$t('key')` / `t('key')` で参照する。デフォルトロケールは `ja`。対応言語は日本語・英語・中国語（簡体）・韓国語・スペイン語・ドイツ語の 6 言語。
 
 **PrimeVue 既定文言**（aria-label・日付・ページ送り等）は `app/utils/primevueLocales.ts` で 6 言語の完全辞書として管理し、`plugins/primevue-locale.ts` が `i18n.locale` に追従させる（SSR 対応）。`app/error.vue` の文言は `common.json` の `error_page.*`。
+
+**初回の辞書登録**（CMP-261231-1932）は `plugins/i18nInitialMessages.client.ts` の宣言 hook で扱う。最初の `i18n:beforeLocaleSwitch` の対象言語だけ、実際の merge 時点でも辞書が空なら、vue-i18n と同じ `@intlify/shared.deepCopy` で plain object にコピーしてから公開 `setLocaleMessage` で登録する。既存訳があれば元の merge を使う。依存更新時は、直接依存の `@intlify/shared` と vue-i18n が同じ版のコピー処理を使うことを確認する。対象を呼んだ直後、未到達なら `app:created` / `app:error` で元の関数へ戻し、他 plugin による上書きは戻さない。`no_prefix` では後続も `initialSetup=true` になり得るため、app 単位で一度だけ適用する。SSR・言語切替・HMR・フォールバックの処理と辞書登録リストは維持する。空辞書の参照は初回登録で置き換わるため、初期化前に `getLocaleMessage` の返却値を保持せず、翻訳 API または辞書を取得する Vue watch を使う。Nuxt i18n / vue-i18n の公式実装が空辞書への Proxy 経由のコピーを不要にし、初期化・既存訳・切替・SSR の回帰と実測を通ったら、この限定処理を撤去する。
 
 ### ロケール別フォーマット関数を呼ぶ際の注意
 

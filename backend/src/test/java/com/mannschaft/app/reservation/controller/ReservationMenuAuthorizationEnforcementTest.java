@@ -7,9 +7,13 @@ import com.mannschaft.app.supportaccess.service.SupportAccessGrantValidator;
 import com.mannschaft.app.supportaccess.service.SupportAccessLogRecorder;
 import com.mannschaft.app.advertising.campaign.filter.AdPublicEndpointRateLimitFilter;
 import com.mannschaft.app.auth.service.AuthTokenService;
+import com.mannschaft.app.auth.service.AuditLogService;
 import com.mannschaft.app.common.AccessControlService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.GlobalExceptionHandler;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
 import com.mannschaft.app.common.security.AccessGuard;
 import com.mannschaft.app.config.JwtAuthenticationFilter;
 import com.mannschaft.app.config.SecurityConfig;
@@ -20,9 +24,11 @@ import com.mannschaft.app.proxy.ProxyInputContextFilter;
 import com.mannschaft.app.proxy.repository.ProxyInputConsentRepository;
 import com.mannschaft.app.publicview.filter.PublicApiRateLimitFilter;
 import com.mannschaft.app.reservation.ReservationErrorCode;
+import com.mannschaft.app.reservation.dto.ReservationMenuDeleteResponse;
 import com.mannschaft.app.reservation.dto.ReservationMenuResponse;
 import com.mannschaft.app.reservation.service.ReservationMenuService;
 import com.mannschaft.app.schedule.ScheduleDelegationRateLimitFilter;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -47,12 +53,14 @@ import org.springframework.test.web.servlet.MockMvc;
 
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.verify;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.csrf;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -235,6 +243,15 @@ class ReservationMenuAuthorizationEnforcementTest {
     @MockitoBean
     private ReservationMenuService menuService;
 
+    @MockitoBean
+    private ScopeLifecycleLockService scopeLifecycleLockService;
+
+    @MockitoBean
+    private TeamWaiverScopeLifecycleQuery teamLifecycleQuery;
+
+    @MockitoBean
+    private AuditLogService auditLogService;
+
     /** ProxyInputContextFilter 依存の JPA ロード防止（既存テストと同様）。 */
     @MockitoBean
     @SuppressWarnings("unused")
@@ -247,6 +264,8 @@ class ReservationMenuAuthorizationEnforcementTest {
     }
 
     private void stubAdmin(Long userId) {
+        given(scopeLifecycleLockService.readGeneration(ScopeLifecycleKind.TEAM, TEAM_ID)).willReturn(7L);
+        given(teamLifecycleQuery.readCommittedState(TEAM_ID)).willReturn(Optional.of(new ScopeClosureState(false, 7L)));
         given(accessControlService.isSystemAdmin(userId)).willReturn(false);
         given(accessControlService.isAdminOrAbove(userId, TEAM_ID, "TEAM")).willReturn(true);
         given(accessControlService.hasAdminOrPermissionInScope(userId, TEAM_ID, "TEAM", "MANAGE_RESERVATIONS")).willReturn(true);
@@ -320,7 +339,8 @@ class ReservationMenuAuthorizationEnforcementTest {
     @DisplayName("E-1/E-7: ADMIN（isScopeAdmin=true）が POST → 201・requiredSlotCount/lineIds を含む契約形")
     void admin_createMenu_created() throws Exception {
         stubAdmin(ADMIN_USER_ID);
-        given(menuService.createMenu(eq(TEAM_ID), any(), anyLong())).willReturn(sampleMenuResponse());
+        ReservationMenuResponse created = sampleMenuResponse();
+        given(menuService.createMenu(eq(TEAM_ID), any(), eq(ADMIN_USER_ID), eq(7L))).willReturn(created);
 
         mockMvc.perform(post(MENUS_PATH)
                         .with(csrf())
@@ -329,6 +349,8 @@ class ReservationMenuAuthorizationEnforcementTest {
                 .andExpect(status().isCreated())
                 .andExpect(jsonPath("$.data.requiredSlotCount").value(2))
                 .andExpect(jsonPath("$.data.lineIds").isArray());
+        verify(auditLogService).record("RESERVATION_MENU_CREATED", ADMIN_USER_ID, null, TEAM_ID,
+                null, null, null, null, "{\"menuId\":\"" + created.getId() + "\"}");
     }
 
     @Test
@@ -343,6 +365,21 @@ class ReservationMenuAuthorizationEnforcementTest {
                 .andExpect(jsonPath("$.data[0].name").value("カット"));
     }
 
+    @Test
+    @WithMockUser(username = "100", roles = "MEMBER")
+    @DisplayName("E-7: 予約メニューの論理削除成功後に監査ログを記録する")
+    void admin_deleteMenu_recordsAudit() throws Exception {
+        stubAdmin(ADMIN_USER_ID);
+        UUID menuId = UUID.randomUUID();
+        given(menuService.deleteMenu(TEAM_ID, menuId, 7L))
+                .willReturn(ReservationMenuDeleteResponse.builder().id(menuId).deletedAt(LocalDateTime.now()).build());
+
+        mockMvc.perform(delete(MENUS_PATH + "/" + menuId).with(csrf()))
+                .andExpect(status().isOk());
+        verify(auditLogService).record("RESERVATION_MENU_DELETED", ADMIN_USER_ID, null, TEAM_ID,
+                null, null, null, null, "{\"menuId\":\"" + menuId + "\"}");
+    }
+
     // ── E-9: RESERVATION_032 は HTTP 404 に個別マッピングされる ──
 
     @Test
@@ -350,7 +387,7 @@ class ReservationMenuAuthorizationEnforcementTest {
     @DisplayName("E-9: 不存在メニューへの PATCH → 404（RESERVATION_032 個別マッピング・存在秘匿）")
     void admin_updateMissingMenu_notFound() throws Exception {
         stubAdmin(ADMIN_USER_ID);
-        given(menuService.updateMenu(eq(TEAM_ID), any(UUID.class), any(), anyLong()))
+        given(menuService.updateMenu(eq(TEAM_ID), any(UUID.class), any(), eq(7L)))
                 .willThrow(new BusinessException(ReservationErrorCode.MENU_NOT_FOUND));
 
         mockMvc.perform(patch(MENUS_PATH + "/" + UUID.randomUUID())
@@ -365,7 +402,7 @@ class ReservationMenuAuthorizationEnforcementTest {
     @DisplayName("E-9: 不存在メニューへの DELETE → 404（RESERVATION_032 個別マッピング）")
     void admin_deleteMissingMenu_notFound() throws Exception {
         stubAdmin(ADMIN_USER_ID);
-        given(menuService.deleteMenu(eq(TEAM_ID), any(UUID.class), anyLong()))
+        given(menuService.deleteMenu(eq(TEAM_ID), any(UUID.class), eq(7L)))
                 .willThrow(new BusinessException(ReservationErrorCode.MENU_NOT_FOUND));
 
         mockMvc.perform(delete(MENUS_PATH + "/" + UUID.randomUUID())

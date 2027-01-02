@@ -10,6 +10,7 @@ package com.mannschaft.app.mail.outbox;
  *   <li>EMAIL_OUTBOX_003 — ペイロードサイズが上限 (8000 バイト) を超過</li>
  *   <li>EMAIL_OUTBOX_004 — 冪等キーの重複</li>
  *   <li>EMAIL_OUTBOX_005 — 状態遷移が不正</li>
+ *   <li>EMAIL_OUTBOX_PAYLOAD_PURGED — payload 消去済みのため送信・再送できない</li>
  * </ul>
  */
 public class EmailOutboxValidationException extends RuntimeException {

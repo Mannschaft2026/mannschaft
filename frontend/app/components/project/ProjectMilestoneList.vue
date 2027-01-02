@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import type { MilestoneCompletionMode, MilestoneResponse } from '~/types/project'
 import type { TodoResponse } from '~/types/todo'
 import { normalizeProjectRelatedTodo } from '~/utils/projectRelatedTodo'
@@ -8,12 +9,15 @@ const props = withDefaults(
     milestones: MilestoneResponse[]
     canEdit: boolean
     canForceUnlock?: boolean
+    /** 完了の送信中か。終わるまで、どのチェックも押せなくする。 */
+    completing?: boolean
     todos?: TodoResponse[]
     teamId?: string | null
     projectId?: number
   }>(),
   {
     canForceUnlock: false,
+    completing: false,
     todos: () => [],
     teamId: null,
     projectId: undefined,
@@ -34,7 +38,8 @@ const emit = defineEmits<{
 const projectApi = useProjectApi()
 const notification = useNotification()
 const { success: showSuccess, error: showError, warn: showWarn } = notification
-const { t } = useI18n()
+const { t, locale } = useI18n()
+const completeNoticeId = useId()
 
 // マイルストーンID毎のローカル TODO 配列（Optimistic UI 管理）
 // props.todos は親から渡される全体。ここではマイルストーン単位でグルーピングしてローカル保持する。
@@ -212,6 +217,14 @@ async function onDrop(ms: MilestoneResponse, toIndex: number) {
         @click="emit('create')"
       />
     </div>
+    <p
+      v-if="!canEdit && milestones.length > 0"
+      :id="completeNoticeId"
+      class="mb-2 text-sm text-surface-500"
+      data-testid="milestone-complete-notice"
+    >
+      {{ $t('project.milestone_complete_notice') }}
+    </p>
     <div class="flex flex-col gap-2">
       <div
         v-for="ms in milestones"
@@ -224,7 +237,9 @@ async function onDrop(ms: MilestoneResponse, toIndex: number) {
             <Checkbox
               :model-value="ms.completed"
               :binary="true"
-              :disabled="ms.locked"
+              :disabled="!canEdit || ms.locked || ms.completed || completing"
+              :aria-label="$t('project.milestone_complete_aria', { title: ms.title })"
+              :pt="canEdit ? undefined : { input: { 'aria-describedby': completeNoticeId } }"
               @update:model-value="emit('toggleComplete', ms)"
             />
             <div class="flex-1">
@@ -256,7 +271,7 @@ async function onDrop(ms: MilestoneResponse, toIndex: number) {
                 />
               </div>
               <p v-if="ms.dueDate" class="mt-1 text-xs text-surface-500">
-                {{ $t('project.due_date') }}: {{ ms.dueDate }}
+                {{ $t('project.due_date') }}: {{ formatNumericLocalDate(ms.dueDate, locale) }}
               </p>
               <p
                 v-if="ms.lockedTodoCount > 0"
@@ -368,7 +383,7 @@ async function onDrop(ms: MilestoneResponse, toIndex: number) {
               {{ todo.content?.title }}
             </span>
             <span v-if="todo.schedule?.dueDate" class="text-xs text-surface-500">
-              {{ todo.schedule?.dueDate }}
+              {{ formatNumericLocalDate(todo.schedule?.dueDate, locale) }}
             </span>
           </div>
         </div>

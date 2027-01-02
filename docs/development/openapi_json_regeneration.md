@@ -11,10 +11,12 @@ queue では event base の `docs/openapi.json` と checkout 済み head を HTT
 対象は現行生成物の `paths` 直下にある HTTP 操作。枝番が重なる変更も検査し、旧ルートの削除と
 新ルートの追加で同じ識別子を引き継ぐ場合は許容する。
 
-試合記録・試合統計・エントリーテンプレートの正準スコープ型パス変数は、数値IDとslugの
-両方を受け付けるため `string`（`format` なし）として生成する（CMP-260826-1921）。
-3 Controllerの21メソッド中38変数が対象で、試合記録のURL別名を含む生成物では48変数になる。
-テンプレート適用の `Long orgId` など数値専用の変数は従来の `integer/int64` を維持する。
+正準スコープ型（`OrgScopeId` / `TeamScopeId`）のパス変数は、数値IDとslugの両方を受け付けるため、
+`OpenApiConfig` で型を上書きせず、すべて `string`（`format` なし）として生成する（CMP-261020-1559）。
+現行は入口106・正準型を持つ入口105・引数123・URL展開後の変数133（試合記録のURL別名を含む）。
+テンプレート適用の `Long orgId`・`membershipId` など正準型でない数値専用の変数は `integer/int64` を維持する。
+番人は `config/ScopeIdGeneratedOpenApiContractIT`（起動中のアプリが生成する `/v3/api-docs` を
+Controller の反射と突き合わせる。コミット済みの `docs/openapi.json` は読まない）。
 
 ## OpenAPI 3.1 生成の注意（springdoc 2.8.17 / swagger-core 2.2.47）
 

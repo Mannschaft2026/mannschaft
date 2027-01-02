@@ -136,9 +136,10 @@ class PhotoAlbumVisibilityMatrixIT extends AbstractMySqlIntegrationTest {
     /** 期待: 閲覧者ごとに見えるアルバム段階。 */
     private static List<Level> expectedLevels(Viewer v) {
         return switch (v) {
-            case ADMIN -> List.of(Level.ALL, Level.SUP, Level.ADM);
-            // DEPUTY_ADMIN・MEMBER・SUPPORTER・GUEST は管理者のみの ADM を見ない。GUEST はサポーター以上も見ない
-            case DEPUTY_ADMIN, MEMBER, SUPPORTER -> List.of(Level.ALL, Level.SUP);
+            // 「管理者のみ」は管理者と副管理者（F06.2・CMP-261230-0622）
+            case ADMIN, DEPUTY_ADMIN -> List.of(Level.ALL, Level.SUP, Level.ADM);
+            // MEMBER・SUPPORTER・GUEST は管理者のみの ADM を見ない。GUEST はサポーター以上も見ない
+            case MEMBER, SUPPORTER -> List.of(Level.ALL, Level.SUP);
             case GUEST -> List.of(Level.ALL);
             case OUTSIDER, OTHER_TEAM_MEMBER, OTHER_ORG_MEMBER -> List.of();
         };

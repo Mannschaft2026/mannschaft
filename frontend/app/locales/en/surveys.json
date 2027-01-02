@@ -210,8 +210,8 @@
     },
     "results": {
       "withheldForPrivacy": {
-        "title": "Results are hidden while there are only a few responses",
-        "description": "In anonymous surveys, a change in the tally right after someone responds can reveal that person's answer. Results will be shown once there are at least {threshold} responses. (Currently {count})"
+        "BEFORE_CLOSE": "To protect anonymity, results will be shown after the survey closes, and only if at least 5 people responded",
+        "FEW_RESPONDENTS": "Results are not shown, to protect anonymity, because fewer than 5 people responded"
       },
       "respondCta": "Respond to this survey",
       "editResponseCta": "Edit your response",

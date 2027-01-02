@@ -20,6 +20,11 @@
       "token_reuse": "Reutilización de token detectada",
       "device_changed": "Cambio de dispositivo detectado",
       "new_device": "Inicio de sesión desde un dispositivo nuevo",
+      "webauthn_registered": "Credencial WebAuthn registrada",
+      "webauthn_removed": "Credencial WebAuthn eliminada",
+      "reauth_succeeded": "Verificación de identidad correcta",
+      "reauth_failed": "Error al verificar la identidad",
+      "same_device_reconnected": "Reconexión desde el mismo dispositivo",
       "from": "Desde",
       "to": "Hasta",
       "clear": "Borrar"

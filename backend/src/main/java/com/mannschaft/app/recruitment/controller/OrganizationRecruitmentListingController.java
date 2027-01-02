@@ -2,14 +2,13 @@ package com.mannschaft.app.recruitment.controller;
 
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.PagedResponse;
-import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.common.featuregate.RequireFeature;
 import com.mannschaft.app.recruitment.RecruitmentScopeType;
 import com.mannschaft.app.recruitment.dto.CreateRecruitmentListingRequest;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingResponse;
 import com.mannschaft.app.recruitment.dto.RecruitmentListingSummaryResponse;
-import com.mannschaft.app.recruitment.service.RecruitmentListingService;
+import com.mannschaft.app.recruitment.service.RecruitmentListingFacade;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -36,9 +35,11 @@ import org.springframework.web.bind.annotation.RestController;
 @RequiredArgsConstructor
 public class OrganizationRecruitmentListingController {
 
-    private final RecruitmentListingService listingService;
-    /** 一覧の閲覧に親チーム上限を課す共通の門（CMP-261124-0159 PR-W9）。 */
-    private final ScopeContentAccessGate scopeContentAccessGate;
+    /**
+     * 一覧・作成の認可を tx の外で行う Facade。作成は募集管理の門（CMP-261217-1436）、一覧は共通の門（親チーム上限。
+     * CMP-261124-0159 PR-W9）と下書きの閲覧範囲（CMP-261217-1435）。
+     */
+    private final RecruitmentListingFacade listingFacade;
 
     @GetMapping
     @Operation(summary = "組織募集枠一覧")
@@ -47,20 +48,20 @@ public class OrganizationRecruitmentListingController {
             @RequestParam(required = false) String status,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        scopeContentAccessGate.checkScopeContentAccess(SecurityUtils.getCurrentUserId(), orgId, "ORGANIZATION");
-        Page<RecruitmentListingSummaryResponse> result = listingService.listByScope(
-                RecruitmentScopeType.ORGANIZATION, orgId, status, PageRequest.of(page, size));
+        Page<RecruitmentListingSummaryResponse> result = listingFacade.listByScope(
+                RecruitmentScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId(), status, PageRequest.of(page, size));
         PagedResponse.PageMeta meta = new PagedResponse.PageMeta(
                 result.getTotalElements(), result.getNumber(), result.getSize(), result.getTotalPages());
         return ResponseEntity.ok(PagedResponse.of(result.getContent(), meta));
     }
 
     @PostMapping
-    @Operation(summary = "組織募集枠作成 (DRAFT で作成)")
+    @Operation(summary = "組織募集枠作成 (DRAFT で作成)",
+            description = "ADMIN、または MANAGE_RECRUITMENTS を持つ DEPUTY_ADMIN（いずれも在籍中）が利用可能")
     public ResponseEntity<ApiResponse<RecruitmentListingResponse>> create(
             @PathVariable Long orgId,
             @Valid @RequestBody CreateRecruitmentListingRequest request) {
-        RecruitmentListingResponse response = listingService.create(
+        RecruitmentListingResponse response = listingFacade.create(
                 RecruitmentScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }

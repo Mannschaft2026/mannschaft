@@ -1,13 +1,5 @@
 {
   "components/export/ExportDialog.vue": { "template": 8, "script": 11 },
   "components/friends/FriendForwardExportList.vue": { "template": 0, "script": 1 },
-  "components/landing/themes/LandingTheme2005.vue": { "template": 1, "script": 0 },
-  "components/landing/themes/LandingThemeSfc.vue": { "template": 3, "script": 0 },
-  "components/landing/themes/landing-theme-2000/LandingTheme2000BrowserChrome.vue": { "template": 1, "script": 0 },
-  "components/landing/themes/landing-theme-2000/LandingTheme2000Cta.vue": { "template": 1, "script": 0 },
-  "components/landing/themes/landing-theme-2000/LandingTheme2000Hero.vue": { "template": 1, "script": 0 },
-  "components/landing/themes/landing-theme-2000/LandingTheme2000Sidebar.vue": { "template": 3, "script": 0 },
-  "error.vue": { "template": 0, "script": 7 },
-  "pages/committees/[id]/index.vue": { "template": 1, "script": 1 },
-  "pages/corkboard/index.vue": { "template": 3, "script": 1 }
+  "error.vue": { "template": 0, "script": 7 }
 }

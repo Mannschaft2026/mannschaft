@@ -210,8 +210,8 @@
     },
     "results": {
       "withheldForPrivacy": {
-        "title": "Los resultados están ocultos mientras haya pocas respuestas",
-        "description": "En las encuestas anónimas, un cambio en el recuento justo después de que alguien responde puede revelar su respuesta. Los resultados se mostrarán cuando haya al menos {threshold} respuestas. (Actualmente {count})"
+        "BEFORE_CLOSE": "Para proteger el anonimato, los resultados se mostrarán cuando se cierre la encuesta y solo si respondieron al menos 5 personas",
+        "FEW_RESPONDENTS": "Para proteger el anonimato, no se muestran los resultados porque respondieron menos de 5 personas"
       },
       "respondCta": "Responder a esta encuesta",
       "editResponseCta": "Editar tu respuesta",

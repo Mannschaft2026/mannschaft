@@ -54,7 +54,6 @@ async function flush() {
 }
 
 async function mountTable(scopeType: 'team' | 'organization') {
-  await useNuxtApp().$i18n.setLocale('ja')
   const wrapper = await mountSuspended(TodoListTable, {
     props: { scopeType, scopeId: 'scope-a', isAdminOrDeputy: true, canDelete: true },
     global: { stubs: { TodoStatusLabelBadge: true, TodoPriorityBadge: true } },
@@ -104,7 +103,9 @@ const confirmOptions = () =>
     onHide?: () => unknown
   }
 
-beforeEach(() => {
+beforeEach(async () => {
+  // 初回の辞書準備は操作試験の前提。各操作の制限時間内でロードを始めない。
+  await useNuxtApp().$i18n.setLocale('ja')
   for (const f of Object.values(api)) f.mockReset()
   for (const f of Object.values(notification)) f.mockReset()
   confirmRequire.mockReset()

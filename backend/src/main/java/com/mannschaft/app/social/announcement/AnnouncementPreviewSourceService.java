@@ -5,6 +5,7 @@ import com.mannschaft.app.bulletin.service.BulletinReadFacade;
 import com.mannschaft.app.cms.service.BlogPostPreviewService;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.NameResolverService;
+import com.mannschaft.app.common.visibility.ScopeKey;
 import com.mannschaft.app.payment.dto.GateCheckResponse;
 import com.mannschaft.app.payment.service.ContentGateAccessService;
 import com.mannschaft.app.payment.spi.ContentGateTarget;
@@ -16,8 +17,13 @@ import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
+import java.util.Collection;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import org.springframework.web.util.UriUtils;
 
 /** 元ドメインの読取境界を使う。本文取得前の metadata には署名処理・業務更新を含めない。 */
@@ -128,6 +134,142 @@ public class AnnouncementPreviewSourceService {
         return feed.getScopeType() == AnnouncementScopeType.ORGANIZATION
                 && !organizationService.isActiveOrganization(feed.getScopeId());
     }
+
+    /**
+     * {@link #isScopeDenied} の一括版（CMP-261231-1620）。告知の所有スコープの集合のうち、本文を読ませないもの（準備中のチーム・組織、
+     * 論理削除された組織）を返す。組織・チームの数によらず、組織 1 本・チーム 1 本で判定する。
+     */
+    Set<ScopeKey> deniedScopes(Collection<ScopeKey> scopes) {
+        if (scopes == null || scopes.isEmpty()) return Set.of();
+        Set<Long> orgIds = new LinkedHashSet<>();
+        Set<Long> teamIds = new LinkedHashSet<>();
+        for (ScopeKey scope : scopes) {
+            if (ORGANIZATION.equals(scope.scopeType())) orgIds.add(scope.scopeId());
+            else if (TEAM.equals(scope.scopeType())) teamIds.add(scope.scopeId());
+        }
+        Set<ScopeKey> denied = new LinkedHashSet<>();
+        if (!orgIds.isEmpty()) {
+            organizationService.findProvisionedOrInactiveIds(orgIds).forEach(id -> denied.add(new ScopeKey(ORGANIZATION, id)));
+        }
+        if (!teamIds.isEmpty()) {
+            teamService.findProvisionedIds(teamIds).forEach(id -> denied.add(new ScopeKey(TEAM, id)));
+        }
+        return denied;
+    }
+
+    /**
+     * 告知ごとの元コンテンツ（ブログ・掲示板）の<b>元の判定</b>を一括で求める（CMP-261231-1620。単票の {@link #metadata}・
+     * {@link #metadataDelegated} と同じ判定を、件数に比例しない SQL で行う）。告知自身の課金・所有スコープの準備中の判定は含めない
+     * （呼び出し側 {@link AnnouncementSourceReadability} が行う）。
+     *
+     * <p>判定の順は単票と同じ: 直属の資格がある告知は閲覧者本人の役割で元の F00 を評価し、だめなら（または直属の資格が無ければ）
+     * 委任の資格がある告知だけを委任役割で評価し直す。記事・スレッドの取得と元ブログの課金は ID の重複を除いて 1 回ずつ、
+     * F00 は直属 1 組と委任役割（MEMBER・SUPPORTER）ごとに 1 組。所有スコープの照合は告知ごと（元の所有スコープが告知の
+     * 所有スコープと違う・個人ブログは DENIED）。元ブログの課金が未充足の記事は、記事の所有スコープが {@code adminScopes} に
+     * 含まれる（閲覧者がそのスコープの ADMIN）ときだけ素通しする（SYSTEM_ADMIN・DEPUTY_ADMIN・宛先チームの ADMIN は素通ししない）。</p>
+     *
+     * @param requests    元がブログ・掲示板の告知（他の種別は渡さない）
+     * @param adminScopes 閲覧者が ADMIN である所有スコープ（呼び出し側が既に解いた役割から作る。ここでは役割を照会しない）
+     * @return 告知 ID → FULL／LOCKED／DENIED
+     */
+    Map<Long, AnnouncementSourceReadability.SourceState> classifySources(
+            List<AnnouncementSourceReadability.SourceRequest> requests, Long viewer, Set<ScopeKey> adminScopes) {
+        Map<Long, AnnouncementSourceReadability.SourceState> result = new LinkedHashMap<>();
+        if (requests == null || requests.isEmpty()) return result;
+        List<AnnouncementSourceReadability.SourceRequest> blogs = requests.stream()
+                .filter(r -> r.sourceType() == AnnouncementSourceType.BLOG_POST).toList();
+        List<AnnouncementSourceReadability.SourceRequest> threads = requests.stream()
+                .filter(r -> r.sourceType() == AnnouncementSourceType.BULLETIN_THREAD).toList();
+        if (!blogs.isEmpty()) classifyBlogs(blogs, viewer, adminScopes, result);
+        if (!threads.isEmpty()) classifyThreads(threads, viewer, result);
+        return result;
+    }
+
+    private void classifyBlogs(List<AnnouncementSourceReadability.SourceRequest> requests, Long viewer,
+                               Set<ScopeKey> adminScopes, Map<Long, AnnouncementSourceReadability.SourceState> result) {
+        var batch = blogPostService.loadPreviewBatch(sourceIds(requests), viewer);
+        if (batch.gateUnavailable()) {
+            // 元ブログの課金の一括判定が失敗した: 元がブログの告知だけを出さない（fail-closed。掲示板の告知は巻き込まない）
+            requests.forEach(r -> result.put(r.feedId(), AnnouncementSourceReadability.SourceState.DENIED));
+            return;
+        }
+        Map<Long, ScopeKey> owners = new LinkedHashMap<>();
+        batch.scopes().forEach((id, scope) -> owners.put(id, new ScopeKey(scope.scopeType(), scope.scopeId())));
+        Set<Long> directReadable = blogPostService.filterPreviewReadable(batch, directIds(requests, owners));
+        Map<String, Set<Long>> delegatedReadable = new LinkedHashMap<>();
+        delegatedIds(requests, owners, directReadable).forEach((role, ids) ->
+                delegatedReadable.put(role, blogPostService.filterPreviewReadableDelegated(batch, ids, role)));
+        for (var r : requests) {
+            if (!readable(r, owners, directReadable, delegatedReadable)) {
+                result.put(r.feedId(), AnnouncementSourceReadability.SourceState.DENIED);
+            } else if (batch.paywallSatisfied(r.sourceId()) || adminScopes.contains(owners.get(r.sourceId()))) {
+                result.put(r.feedId(), AnnouncementSourceReadability.SourceState.FULL);
+            } else {
+                result.put(r.feedId(), AnnouncementSourceReadability.SourceState.LOCKED);
+            }
+        }
+    }
+
+    private void classifyThreads(List<AnnouncementSourceReadability.SourceRequest> requests, Long viewer,
+                                 Map<Long, AnnouncementSourceReadability.SourceState> result) {
+        Map<Long, ScopeKey> owners = new LinkedHashMap<>();
+        bulletinReadFacade.findPreviewScopes(sourceIds(requests))
+                .forEach((id, m) -> owners.put(id, new ScopeKey(m.scopeType(), m.scopeId())));
+        Set<Long> direct = directIds(requests, owners);
+        Set<Long> directReadable = direct.isEmpty() ? Set.of() : bulletinReadFacade.filterPreviewReadable(direct, viewer);
+        Map<String, Set<Long>> delegatedReadable = new LinkedHashMap<>();
+        delegatedIds(requests, owners, directReadable).forEach((role, ids) ->
+                delegatedReadable.put(role, bulletinReadFacade.filterPreviewReadableDelegated(ids, viewer, role)));
+        for (var r : requests) {
+            result.put(r.feedId(), readable(r, owners, directReadable, delegatedReadable)
+                    ? AnnouncementSourceReadability.SourceState.FULL : AnnouncementSourceReadability.SourceState.DENIED);
+        }
+    }
+
+    private static Set<Long> sourceIds(List<AnnouncementSourceReadability.SourceRequest> requests) {
+        Set<Long> ids = new LinkedHashSet<>();
+        requests.forEach(r -> { if (r.sourceId() != null) ids.add(r.sourceId()); });
+        return ids;
+    }
+
+    /** 告知の所有スコープと元の所有スコープが一致するか（単票の {@link #assertScope}）。 */
+    private static boolean ownerMatches(AnnouncementSourceReadability.SourceRequest r, Map<Long, ScopeKey> owners) {
+        ScopeKey owner = r.sourceId() == null ? null : owners.get(r.sourceId());
+        return owner != null && owner.equals(r.feedScope());
+    }
+
+    /** 直属の資格で評価する元の ID（直属の資格があり、所有スコープが一致する告知の元）。 */
+    private static Set<Long> directIds(List<AnnouncementSourceReadability.SourceRequest> requests,
+                                       Map<Long, ScopeKey> owners) {
+        Set<Long> ids = new LinkedHashSet<>();
+        requests.stream().filter(r -> r.directAllowed() && ownerMatches(r, owners)).forEach(r -> ids.add(r.sourceId()));
+        return ids;
+    }
+
+    /** 委任役割ごとに評価し直す元の ID（直属で読めなかった、または直属の資格が無い告知のうち、委任の資格があるもの）。 */
+    private static Map<String, Set<Long>> delegatedIds(List<AnnouncementSourceReadability.SourceRequest> requests,
+                                                       Map<Long, ScopeKey> owners, Set<Long> directReadable) {
+        Map<String, Set<Long>> byRole = new LinkedHashMap<>();
+        for (var r : requests) {
+            if (r.delegatedRole() == null || !ownerMatches(r, owners)
+                    || (r.directAllowed() && directReadable.contains(r.sourceId()))) {
+                continue;
+            }
+            byRole.computeIfAbsent(r.delegatedRole(), k -> new LinkedHashSet<>()).add(r.sourceId());
+        }
+        return byRole;
+    }
+
+    private static boolean readable(AnnouncementSourceReadability.SourceRequest r, Map<Long, ScopeKey> owners,
+                                    Set<Long> directReadable, Map<String, Set<Long>> delegatedReadable) {
+        if (!ownerMatches(r, owners)) return false;
+        if (r.directAllowed() && directReadable.contains(r.sourceId())) return true;
+        return r.delegatedRole() != null
+                && delegatedReadable.getOrDefault(r.delegatedRole(), Set.of()).contains(r.sourceId());
+    }
+
+    private static final String TEAM = "TEAM";
+    private static final String ORGANIZATION = "ORGANIZATION";
 
     private static void assertScope(AnnouncementFeedEntity feed, String type, Long id) {
         if (!feed.getScopeType().name().equals(type) || !Objects.equals(feed.getScopeId(), id)) throw notFound();

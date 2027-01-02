@@ -1,0 +1,118 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261204-1453",
+  "scope": "app",
+  "implementation": {
+    "pr": 6887,
+    "sha": "8c5170b6857d7145649640e754cfda5af1d389d6"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "本文を v-html で表示する各画面（KB・お知らせを含む）で、onerror・script・javascript: が実ブラウザで除去される。回覧の本文は文字だけの表示なので対象は印影",
+      "tests": [
+        {
+          "name": "AC-9: ブログ記事の本文が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: 下書きプレビュー（/blog/preview/[token]）の本文が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: ブログ編集画面のプレビューが無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: ナレッジベースの本文が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: 掲示板スレッドの本文が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: お知らせ詳細（BLOG_POST）の本文が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: お知らせ詳細（BULLETIN_THREAD）の本文が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: ダッシュボードの掲示板プレビューが無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: ダッシュボードのブログプレビューが無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: 活動記録の説明が無害で、装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-9: 検索結果の抜粋が無害で、一致箇所の mark と装飾が残る",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-7/8: チーム・組織の公開記事は、サーバーの HTML の時点で無害で、mismatch なく装飾付きへ切り替わる",
+          "evidence": "frontend/tests/e2e/sanitize/public-post-hydration.spec.ts"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "印影を v-html で表示する画面（回覧を含む）で、細工した SVG が実ブラウザで無害になる",
+      "tests": [
+        {
+          "name": "AC-10: 設定の印鑑一覧で印影が見え、細工した印影は無害",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-10: 回覧の押印で印影が見え、細工した印影は無害",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        },
+        {
+          "name": "AC-10: ワークフローの承認で印影が見え、細工した印影は無害",
+          "evidence": "frontend/tests/e2e/sanitize/article-body-routes.spec.ts"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 52764984199
+    },
+    {
+      "runId": 52764984191
+    },
+    {
+      "runId": 52764984242
+    },
+    {
+      "runId": 52764984187
+    },
+    {
+      "runId": 52764984152
+    },
+    {
+      "runId": 52764984182
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/6887"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0406/real.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261227-0406/exploratory.md"
+    }
+  },
+  "regressions": []
+}

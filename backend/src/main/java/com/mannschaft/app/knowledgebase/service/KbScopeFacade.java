@@ -1,12 +1,19 @@
 package com.mannschaft.app.knowledgebase.service;
 
+import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.SecurityUtils;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
+import com.mannschaft.app.knowledgebase.KnowledgeBaseErrorCode;
 import com.mannschaft.app.knowledgebase.dto.CreateKbPageRequest;
 import com.mannschaft.app.knowledgebase.dto.KbPageResponse;
 import com.mannschaft.app.knowledgebase.dto.KbPageRevisionResponse;
 import com.mannschaft.app.knowledgebase.dto.KbPageRevisionSummaryResponse;
 import com.mannschaft.app.knowledgebase.dto.KbPageSummaryResponse;
 import com.mannschaft.app.knowledgebase.dto.UpdateKbPageRequest;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -25,6 +32,10 @@ public class KbScopeFacade {
     private final KbRevisionService revisionService;
     private final KbSearchService searchService;
     private final KbFavoriteService favoriteService;
+    private final ScopeLifecycleLockService lifecycleLockService;
+    private final TeamWaiverScopeLifecycleQuery teams;
+    private final OrganizationWaiverScopeLifecycleQuery organizations;
+    private final KbWriteTransaction writeTransaction;
 
     // ───────── 参照 ─────────
 
@@ -71,71 +82,104 @@ public class KbScopeFacade {
     // ───────── 管理者だけの操作 ─────────
 
     public KbPageResponse createPage(String scopeType, Long scopeId, CreateKbPageRequest request) {
-        requireAdmin(scopeType, scopeId);
-        return pageService.createPage(scopeType, scopeId, currentUserId(), new KbPageService.CreateKbPageRequest(
+        var scope = authorizeAdminWrite(scopeType, scopeId);
+        var command = new KbPageService.CreateKbPageRequest(
                 request.title(), request.slug(), request.body(), request.icon(), request.accessLevel(),
-                request.parentId(), request.templateId()));
+                request.parentId(), request.templateId());
+        return writeTransaction.execute(scope, () -> pageService.createPage(scopeType, scopeId, currentUserId(), command));
     }
 
     public KbPageResponse updatePage(String scopeType, Long scopeId, Long pageId, UpdateKbPageRequest request) {
-        requireAdmin(scopeType, scopeId);
-        return pageService.updatePage(pageId, scopeType, scopeId, currentUserId(), new KbPageService.UpdateKbPageRequest(
-                request.title(), request.body(), request.icon(), request.accessLevel(), request.version()));
+        var scope = authorizeAdminWrite(scopeType, scopeId);
+        var command = new KbPageService.UpdateKbPageRequest(
+                request.title(), request.body(), request.icon(), request.accessLevel(), request.version());
+        return writeTransaction.execute(scope, () -> pageService.updatePage(pageId, scopeType, scopeId, currentUserId(), command));
     }
 
     public void deletePage(String scopeType, Long scopeId, Long pageId) {
-        requireAdmin(scopeType, scopeId);
-        pageService.deletePage(pageId, scopeType, scopeId);
+        var scope = authorizeAdminWrite(scopeType, scopeId);
+        runWrite(scope, () -> pageService.deletePage(pageId, scopeType, scopeId));
     }
 
     public void movePage(String scopeType, Long scopeId, Long pageId, Long newParentId) {
-        requireAdmin(scopeType, scopeId);
-        pageService.movePage(pageId, newParentId, scopeType, scopeId);
+        var scope = authorizeAdminWrite(scopeType, scopeId);
+        runWrite(scope, () -> pageService.movePage(pageId, newParentId, scopeType, scopeId));
     }
 
     public KbPageResponse publishPage(String scopeType, Long scopeId, Long pageId) {
-        requireAdmin(scopeType, scopeId);
-        return pageService.publishPage(pageId, scopeType, scopeId);
+        var scope = authorizeAdminWrite(scopeType, scopeId);
+        return writeTransaction.execute(scope, () -> pageService.publishPage(pageId, scopeType, scopeId));
     }
 
     public KbPageResponse archivePage(String scopeType, Long scopeId, Long pageId) {
-        requireAdmin(scopeType, scopeId);
-        return pageService.archivePage(pageId, scopeType, scopeId);
+        var scope = authorizeAdminWrite(scopeType, scopeId);
+        return writeTransaction.execute(scope, () -> pageService.archivePage(pageId, scopeType, scopeId));
     }
 
     public void pinPage(String scopeType, Long scopeId, Long pageId) {
-        requireAdmin(scopeType, scopeId);
-        pageService.pinPage(pageId, scopeType, scopeId, currentUserId());
+        var scope = authorizeAdminWrite(scopeType, scopeId);
+        runWrite(scope, () -> pageService.pinPage(pageId, scopeType, scopeId, currentUserId()));
     }
 
     public void unpinPage(String scopeType, Long scopeId, Long pageId) {
-        requireAdmin(scopeType, scopeId);
-        pageService.unpinPage(pageId, scopeType, scopeId);
+        var scope = authorizeAdminWrite(scopeType, scopeId);
+        runWrite(scope, () -> pageService.unpinPage(pageId, scopeType, scopeId));
     }
 
     public KbPageResponse restoreRevision(String scopeType, Long scopeId, Long pageId, Long revisionId) {
-        requireAdmin(scopeType, scopeId);
-        return revisionService.restoreRevision(pageId, revisionId, scopeType, scopeId, currentUserId(), true);
+        var scope = authorizeAdminWrite(scopeType, scopeId);
+        return writeTransaction.execute(scope,
+                () -> revisionService.restoreRevision(pageId, revisionId, scopeType, scopeId, currentUserId(), true));
     }
 
     // ───────── 本人のブックマーク ─────────
 
     public void addFavorite(String scopeType, Long scopeId, Long pageId) {
+        var scope = capture(scopeType, scopeId);
         boolean admin = requireReader(scopeType, scopeId);
-        favoriteService.addFavorite(pageId, scopeType, scopeId, currentUserId(), admin);
+        requireLiveParent(scope);
+        runWrite(scope, () -> favoriteService.addFavorite(pageId, scopeType, scopeId, currentUserId(), admin));
     }
 
     public void removeFavorite(String scopeType, Long scopeId, Long pageId) {
+        var scope = capture(scopeType, scopeId);
         accessGuard.requireMember(currentUserId(), scopeId, scopeType);
-        favoriteService.removeFavorite(pageId, scopeType, scopeId, currentUserId());
+        requireLiveParent(scope);
+        runWrite(scope, () -> favoriteService.removeFavorite(pageId, scopeType, scopeId, currentUserId()));
     }
 
     private boolean requireReader(String scopeType, Long scopeId) {
         return accessGuard.requireReader(currentUserId(), scopeId, scopeType);
     }
 
-    private void requireAdmin(String scopeType, Long scopeId) {
+    private ExpectedGeneration authorizeAdminWrite(String scopeType, Long scopeId) {
+        var scope = capture(scopeType, scopeId);
         accessGuard.requireAdmin(currentUserId(), scopeId, scopeType);
+        requireLiveParent(scope);
+        return scope;
+    }
+
+    private ExpectedGeneration capture(String scopeType, Long scopeId) {
+        ScopeLifecycleKind kind = ScopeLifecycleKind.valueOf(scopeType);
+        return new ExpectedGeneration(kind, scopeId, lifecycleLockService.readGeneration(kind, scopeId),
+                KnowledgeBaseErrorCode.KB_001);
+    }
+
+    private void requireLiveParent(ExpectedGeneration scope) {
+        var parent = switch (scope.kind()) {
+            case TEAM -> teams.readCommittedState(scope.id());
+            case ORGANIZATION -> organizations.readCommittedState(scope.id());
+        };
+        if (parent.isEmpty() || parent.get().deleted()) {
+            throw new BusinessException(scope.rejectionCode());
+        }
+    }
+
+    private void runWrite(ExpectedGeneration scope, Runnable write) {
+        writeTransaction.execute(scope, () -> {
+            write.run();
+            return null;
+        });
     }
 
     private static Long currentUserId() {

@@ -1,0 +1,81 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-270101-0924",
+  "scope": "tooling",
+  "implementation": {
+    "pr": 7120,
+    "sha": "4b5391a5a2758da9985a7582dac4c20556c00d26"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "実効台帳の参照と各列が生成結果と一致する",
+      "tests": [
+        {
+          "name": "全体検査と縦線を含むセルの退行試験",
+          "evidence": "docs/evidence/CMP-270101-0924-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "通常生成で住民・行動・気づきの全記録を保持する",
+      "tests": [
+        {
+          "name": "累積正本と生成物の比較、Chromium での再読み込み",
+          "evidence": "docs/evidence/CMP-270101-0924-review.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "機能・能力の分類を検査し、欠落を拒否する",
+      "tests": [
+        {
+          "name": "分類欠落の負例と正本からの再生成",
+          "evidence": "docs/evidence/CMP-270101-0924-review.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53077781685
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-270101-0924-review.md"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-270101-0924-review.md"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "tooling",
+      "reason": "対象は台帳を読む開発用の生成器と検査。製品の利用者画面には変更がなく、ボードの表示と保存は実ブラウザーで確認した。"
+    }
+  },
+  "regressions": [
+    {
+      "description": "機能分類が不足し生成が停止",
+      "test": "拡大予定の分類を含む45機能と96能力を検算",
+      "redEvidence": "docs/evidence/CMP-270101-0924-review.md",
+      "greenEvidence": "docs/evidence/CMP-270101-0924-review.md"
+    },
+    {
+      "description": "通常生成で累積記録が消える",
+      "test": "ローカル指定なしの生成結果を全項目照合",
+      "redEvidence": "docs/evidence/CMP-270101-0924-review.md",
+      "greenEvidence": "docs/evidence/CMP-270101-0924-review.md"
+    },
+    {
+      "description": "セル中の縦線で列がずれる",
+      "test": "正本との各列比較と実ブラウザー表示の照合",
+      "redEvidence": "docs/evidence/CMP-270101-0924-review.md",
+      "greenEvidence": "docs/evidence/CMP-270101-0924-review.md"
+    }
+  ]
+}

@@ -1,6 +1,8 @@
 package com.mannschaft.app.todo.service;
 
 import com.mannschaft.app.auth.service.AuditLogService;
+import com.mannschaft.app.common.BusinessException;
+import com.mannschaft.app.todo.TodoErrorCode;
 import com.mannschaft.app.todo.TodoStatus;
 import com.mannschaft.app.todo.entity.ProjectMilestoneEntity;
 import com.mannschaft.app.todo.entity.TodoEntity;
@@ -120,15 +122,16 @@ public class MilestoneGateService {
      * ADMIN による強制アンロック。force_unlocked = TRUE として冪等性を保証し、
      * 前マイルストーンが未完了に戻っても再ロックしない。
      *
+     * @param projectId   マイルストーンが属するプロジェクト ID（一致しなければ MILESTONE_NOT_FOUND）
      * @param milestoneId アンロック対象マイルストーン ID
      * @param userId      実行ユーザー ID（監査ログ用）
      * @param reason      アンロック理由（100 文字以内。監査ログに記録）
      */
     @Transactional
-    public void forceUnlock(Long milestoneId, Long userId, String reason) {
+    public void forceUnlock(Long projectId, Long milestoneId, Long userId, String reason) {
         runWithOptimisticRetry(() -> {
-            ProjectMilestoneEntity milestone = milestoneRepository.findById(milestoneId)
-                    .orElseThrow(() -> new IllegalArgumentException("マイルストーンが見つかりません: " + milestoneId));
+            ProjectMilestoneEntity milestone = milestoneRepository.findByIdAndProjectId(milestoneId, projectId)
+                    .orElseThrow(() -> new BusinessException(TodoErrorCode.MILESTONE_NOT_FOUND));
 
             milestone.forceUnlock();
             milestoneRepository.save(milestone);
@@ -164,12 +167,13 @@ public class MilestoneGateService {
      * <p>指定マイルストーン（およびそれ以降）について sort_order 昇順で連鎖を評価し、
      * 前マイルストーンが未完了ならロック・完了済みならアンロック。force_unlocked = TRUE は保持。</p>
      *
+     * @param projectId   マイルストーンが属するプロジェクト ID（一致しなければ MILESTONE_NOT_FOUND）
      * @param milestoneId 初期化開始マイルストーン ID
      */
     @Transactional
-    public void initializeGate(Long milestoneId) {
-        ProjectMilestoneEntity target = milestoneRepository.findById(milestoneId)
-                .orElseThrow(() -> new IllegalArgumentException("マイルストーンが見つかりません: " + milestoneId));
+    public void initializeGate(Long projectId, Long milestoneId) {
+        ProjectMilestoneEntity target = milestoneRepository.findByIdAndProjectId(milestoneId, projectId)
+                .orElseThrow(() -> new BusinessException(TodoErrorCode.MILESTONE_NOT_FOUND));
 
         List<ProjectMilestoneEntity> all = milestoneRepository
                 .findByProjectIdOrderBySortOrderAsc(target.getProjectId());

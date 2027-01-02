@@ -125,6 +125,13 @@ public class TimelineDigestConfigEntity extends BaseEntity {
     }
 
     /**
+     * 自動生成の ON/OFF を切り替える。
+     */
+    public void changeEnabled(boolean enabled) {
+        this.isEnabled = enabled;
+    }
+
+    /**
      * ダイジェスト設定を論理削除（無効化）する。
      * managed エンティティを直接ミューテートして id を保持したまま UPDATE を発行する。
      */

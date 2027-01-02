@@ -476,11 +476,17 @@
         "circulatedAt": "Fecha de circulación",
         "deadline": "Fecha límite",
         "confirm": "Confirmado",
-        "noSealMessage": "No hay sello configurado. Configure un sello antes de estampar.",
+        "noSealMessage": "No hay sello configurado. Configura un sello antes de estampar.",
         "goToSealSettings": "Ir a configuración de sello",
         "stampSuccess": "Sellado correctamente",
         "stampError": "Error al sellar",
-        "sealLoadError": "No se pudieron cargar tus sellos. Ahora no puedes sellar, pero puedes omitir."
+        "sealLoadError": "No se pudieron cargar tus sellos. Ahora no puedes sellar, pero puedes omitir.",
+        "attachmentCount": "Archivos adjuntos: {count}",
+        "loading": "Cargando",
+        "notActive": "Esta circular está en estado «{status}», por lo que no puedes sellarla ni omitirla.",
+        "alreadyHandled": "Ya has respondido a esta circular ({status}).",
+        "waitingTurn": "Todavía no es tu turno, así que no puedes sellar. Puedes omitirla.",
+        "recipientsLoadError": "No se pudo obtener el estado de los destinatarios."
       },
       "surveyModal": {
         "loadError": "Error al cargar la encuesta"

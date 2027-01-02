@@ -14,7 +14,7 @@ const { t } = useI18n()
 
 <template>
   <section class="features-grid-section" aria-labelledby="features2000-heading">
-    <h2 id="features2000-heading" class="section-heading">{{ t('landing.features.heading') }}</h2>
+    <h2 id="features2000-heading" class="section-heading">{{ t('landing.features.heading_main') }}{{ t('landing.features.heading_kamo') }}</h2>
     <div class="features-grid">
       <div
         v-for="f in features"

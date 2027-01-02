@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 /**
  * F02.5 Phase 4-β: 管理職向け行動メモダッシュボード。
  *
@@ -11,7 +12,7 @@
 
 definePageMeta({ middleware: 'auth' })
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const store = useActionMemoStore()
 const { fetchTeamMembers } = useActionMemoApi()
 const { memos, nextCursor, loading, loadingMore, error, loadMemos, loadMore, reset } =
@@ -156,7 +157,7 @@ async function onLoadMore() {
               {{ memo.content }}
             </p>
             <span class="shrink-0 text-xs text-surface-500">
-              {{ memo.memoDate }}
+              {{ formatNumericLocalDate(memo.memoDate, locale) }}
             </span>
           </div>
           <div v-if="memo.tags && memo.tags.length > 0" class="mt-1 flex flex-wrap gap-1">

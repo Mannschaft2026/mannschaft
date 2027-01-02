@@ -22,7 +22,7 @@ const stubs = {
   DashboardEmptyState: true,
   ScopeNotFound: { template: '<div data-testid="denied"></div>' },
   SectionCard: { template: '<div><slot /></div>' },
-  DashboardErrorState: { template: '<button data-testid="retry" @click="$emit(\'retry\')" />' },
+  DashboardErrorState: { props: ['kind'], template: '<button data-testid="retry" :data-kind="kind" @click="$emit(\'retry\')" />' },
   Button: defineComponent({
     props: ['label', 'disabled', 'loading'],
     setup(props, { attrs }) {
@@ -44,7 +44,12 @@ beforeEach(() => {
   state.allowed = true
   state.api.mockReset().mockImplementation((rawPath: string) => {
     if (rawPath.endsWith('/me/permissions')) {
-      return Promise.resolve({ data: { roleName: state.allowed ? 'DEPUTY_ADMIN' : 'MEMBER', permissions: [] } })
+      // CMP-261217-1436: テンプレートの管理は MANAGE_RECRUITMENTS を持つ副管理者だけ（BE の門の値 canManageRecruitments）
+      return Promise.resolve({
+        data: state.allowed
+          ? { roleName: 'DEPUTY_ADMIN', permissions: ['MANAGE_RECRUITMENTS'], scopeAdminOrDeputy: true, canManageRecruitments: true }
+          : { roleName: 'MEMBER', permissions: [], scopeAdminOrDeputy: false, canManageRecruitments: false },
+      })
     }
     if (rawPath === '/api/v1/organizations/recruitment-scope') return Promise.resolve({ data: { numericId: 42 } })
     return Promise.resolve({ data: [], meta: { total: 0, totalPages: 0 } })
@@ -55,14 +60,14 @@ describe('CMP-261005-2102 管理と募集作成の入口', () => {
   it.each([
     ['TEAM', TeamListingsPage, '/teams', true],
     ['ORGANIZATION', OrganizationListingsPage, '/organizations', false],
-  ] as const)('%sの副管理者は募集一覧から許可された管理画面へ進める', async (_scope, page, prefix, hasPolicies) => {
+  ] as const)('%sの副管理者（MANAGE_RECRUITMENTS あり）は募集一覧から許可された管理画面へ進める', async (_scope, page, prefix, hasPolicies) => {
     const wrapper = await mountSuspended(page, { global: { stubs } })
     await flushPromises()
     expect(wrapper.find(`a[href="${prefix}/recruitment-scope/recruitment-templates"]`).exists()).toBe(true)
     expect(wrapper.find(`a[href="${prefix}/recruitment-scope/cancellation-policies"]`).exists()).toBe(hasPolicies)
   })
 
-  it('一般メンバーには導線を出さず、直打ちでも管理APIを呼ばない', async () => {
+  it('一般メンバーには導線を出さず、直打ちでも管理APIを呼ばない（在籍者なので権限がない旨を出す。CMP-261217-1436）', async () => {
     state.allowed = false
     const list = await mountSuspended(TeamListingsPage, { global: { stubs } })
     await flushPromises()
@@ -72,7 +77,8 @@ describe('CMP-261005-2102 管理と募集作成の入口', () => {
       global: { stubs },
     })
     await flushPromises()
-    expect(page.find('[data-testid="denied"]').exists()).toBe(true)
+    expect(page.find('[data-kind="forbidden"]').exists()).toBe(true)
+    expect(page.find('[data-testid="denied"]').exists()).toBe(false)
     expect(state.api.mock.calls.some(([path]) => String(path).includes('/recruitment-templates'))).toBe(false)
   })
 

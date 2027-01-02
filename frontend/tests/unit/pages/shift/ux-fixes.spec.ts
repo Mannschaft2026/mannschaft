@@ -27,6 +27,7 @@ vi.mock('~/composables/team/useTeamMembers', () => ({
 const teamStore = {
   get myTeams() { return [{ id: 1, role, name: 'Alpha', ...(slug ? { slug } : {}) }] },
   fetchMyTeams: vi.fn(async () => {}),
+  fetchMyTeamsShared: async () => ({ ok: true }),
 }
 
 const canManageRole = () => ['ADMIN', 'DEPUTY_ADMIN'].includes(role)

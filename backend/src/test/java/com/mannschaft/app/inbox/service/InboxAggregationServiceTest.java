@@ -28,8 +28,10 @@ import org.mockito.quality.Strictness;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
+import static com.mannschaft.app.inbox.service.InboxRowFixtures.stubSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
@@ -63,9 +65,6 @@ class InboxAggregationServiceTest {
     private InboxSourceAdapter todoDueAdapter;
 
     @Mock
-    private InboxPriorityNormalizer priorityNormalizer;
-
-    @Mock
     private InboxItemStateRepository itemStateRepository;
 
     @Mock
@@ -92,12 +91,11 @@ class InboxAggregationServiceTest {
         // List<InboxSourceAdapter> は @InjectMocks で注入できないため手動構築する。
         service = new InboxAggregationService(
                 List.of(notificationAdapter, todoDueAdapter),
-                priorityNormalizer,
                 itemStateRepository,
                 labelLinkRepository,
                 labelRepository,
                 suggestionRules,
-                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
+                org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class), 20_000);
     }
 
     /**
@@ -138,13 +136,13 @@ class InboxAggregationServiceTest {
         @Test
         @DisplayName("各アダプタの fetch に currentUserId が伝播する")
         void propagatesUserIdToAdapters() {
-            given(notificationAdapter.fetch(anyLong(), anyInt())).willReturn(List.of());
-            given(todoDueAdapter.fetch(anyLong(), anyInt())).willReturn(List.of());
+            stubSource(notificationAdapter, List.of());
+            stubSource(todoDueAdapter, List.of());
 
             service.getInbox(USER_ID, "INBOX", null, null, null, 0, 20);
 
-            verify(notificationAdapter).fetch(eq(USER_ID), anyInt());
-            verify(todoDueAdapter).fetch(eq(USER_ID), anyInt());
+            verify(notificationAdapter).fetchRows(eq(USER_ID), anyInt());
+            verify(todoDueAdapter).fetchRows(eq(USER_ID), anyInt());
         }
     }
 
@@ -161,8 +159,8 @@ class InboxAggregationServiceTest {
         void archivedWins() {
             InboxItemDto raw = item(InboxSourceType.NOTIFICATION, 10L, InboxPriority.NORMAL,
                     LocalDateTime.now());
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(raw));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(notificationAdapter, List.of(raw));
+            stubSource(todoDueAdapter, List.of());
             var stateRow = new com.mannschaft.app.inbox.entity.InboxItemStateEntity();
             stateRow.setUserId(USER_ID);
             stateRow.setSourceType(InboxSourceType.NOTIFICATION);
@@ -193,8 +191,8 @@ class InboxAggregationServiceTest {
         void expiredSnooze_appearsInInbox() {
             InboxItemDto raw = item(InboxSourceType.NOTIFICATION, 20L, InboxPriority.NORMAL,
                     LocalDateTime.now());
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(raw));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(notificationAdapter, List.of(raw));
+            stubSource(todoDueAdapter, List.of());
             var expired = new com.mannschaft.app.inbox.entity.InboxItemStateEntity();
             expired.setUserId(USER_ID);
             expired.setSourceType(InboxSourceType.NOTIFICATION);
@@ -213,8 +211,8 @@ class InboxAggregationServiceTest {
         void futureSnooze_hiddenFromInbox() {
             InboxItemDto raw = item(InboxSourceType.NOTIFICATION, 21L, InboxPriority.NORMAL,
                     LocalDateTime.now());
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(raw));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(notificationAdapter, List.of(raw));
+            stubSource(todoDueAdapter, List.of());
             var future = new com.mannschaft.app.inbox.entity.InboxItemStateEntity();
             future.setUserId(USER_ID);
             future.setSourceType(InboxSourceType.NOTIFICATION);
@@ -241,11 +239,11 @@ class InboxAggregationServiceTest {
         @DisplayName("オーバーレイ状態は種別ごとにまとめ取り（各1000件以下なら2種別で2回）")
         void overlayFetchedOnce() {
             // 同じソースの項目ごとには引かず、2種別の状態をそれぞれ1回で読む
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.NOTIFICATION, 1L, InboxPriority.NORMAL, LocalDateTime.now()),
                     item(InboxSourceType.NOTIFICATION, 2L, InboxPriority.NORMAL, LocalDateTime.now()),
                     item(InboxSourceType.NOTIFICATION, 3L, InboxPriority.NORMAL, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(todoDueAdapter, List.of(
                     item(InboxSourceType.TODO_DUE, 4L, InboxPriority.HIGH, LocalDateTime.now())));
 
             service.getInbox(USER_ID, "INBOX", null, null, null, 0, 20);
@@ -256,10 +254,10 @@ class InboxAggregationServiceTest {
         @Test
         @DisplayName("ラベルは sourceType ごとにまとめ取り（item 毎には引かない＝最大ソース種別数回）")
         void labelsFetchedBounded() {
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.NOTIFICATION, 1L, InboxPriority.NORMAL, LocalDateTime.now()),
                     item(InboxSourceType.NOTIFICATION, 2L, InboxPriority.NORMAL, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(todoDueAdapter, List.of(
                     item(InboxSourceType.TODO_DUE, 3L, InboxPriority.HIGH, LocalDateTime.now())));
 
             service.getInbox(USER_ID, "INBOX", null, null, null, 0, 20);
@@ -281,9 +279,9 @@ class InboxAggregationServiceTest {
         @Test
         @DisplayName("sourceType フィルタ: NOTIFICATION 指定で TODO_DUE は除外される")
         void filterBySourceType() {
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.NOTIFICATION, 1L, InboxPriority.NORMAL, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(todoDueAdapter, List.of(
                     item(InboxSourceType.TODO_DUE, 2L, InboxPriority.HIGH, LocalDateTime.now())));
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
@@ -297,10 +295,10 @@ class InboxAggregationServiceTest {
         @Test
         @DisplayName("priority フィルタ: URGENT 指定で NORMAL は除外される")
         void filterByPriority() {
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.NOTIFICATION, 1L, InboxPriority.URGENT, LocalDateTime.now()),
                     item(InboxSourceType.NOTIFICATION, 2L, InboxPriority.NORMAL, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             InboxPageResponse res = service.getInbox(
@@ -314,10 +312,10 @@ class InboxAggregationServiceTest {
         @DisplayName("ソート: priority DESC, occurredAt DESC で並ぶ（URGENT が先頭）")
         void sortsByPriorityThenOccurredAt() {
             LocalDateTime now = LocalDateTime.now();
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.NOTIFICATION, 1L, InboxPriority.NORMAL, now.minusHours(1)),
                     item(InboxSourceType.NOTIFICATION, 2L, InboxPriority.URGENT, now.minusHours(2))));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             InboxPageResponse res = service.getInbox(USER_ID, "ALL", null, null, null, 0, 20);
@@ -339,9 +337,9 @@ class InboxAggregationServiceTest {
         @Test
         @DisplayName("byState / byPriority / bySourceType を返す")
         void returnsCounts() {
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.NOTIFICATION, 1L, InboxPriority.URGENT, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             var summary = service.getSummary(USER_ID);
@@ -369,27 +367,26 @@ class InboxAggregationServiceTest {
             given(confirmableAdapter.sourceType()).willReturn(InboxSourceType.CONFIRMABLE);
 
             LocalDateTime now = LocalDateTime.now();
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.NOTIFICATION, 1L, InboxPriority.NORMAL, now)));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(todoDueAdapter, List.of(
                     item(InboxSourceType.TODO_DUE, 2L, InboxPriority.HIGH, now)));
-            given(announcementAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(announcementAdapter, List.of(
                     item(InboxSourceType.ANNOUNCEMENT, 3L, InboxPriority.NORMAL, now)));
-            given(mentionAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(mentionAdapter, List.of(
                     item(InboxSourceType.MENTION, 4L, InboxPriority.HIGH, now)));
-            given(confirmableAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(confirmableAdapter, List.of(
                     item(InboxSourceType.CONFIRMABLE, 5L, InboxPriority.URGENT, now)));
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             return new InboxAggregationService(
                     List.of(notificationAdapter, todoDueAdapter, announcementAdapter,
                             mentionAdapter, confirmableAdapter),
-                    priorityNormalizer,
                     itemStateRepository,
                     labelLinkRepository,
                     labelRepository,
                     suggestionRules,
-                    org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
+                    org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class), 20_000);
         }
 
         @Test
@@ -442,9 +439,9 @@ class InboxAggregationServiceTest {
         @DisplayName("付与済みラベルは name/color/icon/sortOrder まで解決され、暫定 null にならない")
         void resolvesLabelName() {
             UUID labelId = UUID.randomUUID();
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.NOTIFICATION, 10L, InboxPriority.NORMAL, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             InboxLabelLinkEntity link = new InboxLabelLinkEntity();
@@ -484,10 +481,10 @@ class InboxAggregationServiceTest {
         @Test
         @DisplayName("ラベル本体は labelId 集合で 1 回だけまとめ取りする（N+1 回避）")
         void resolvesLabelsInOneFetch() {
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.NOTIFICATION, 1L, InboxPriority.NORMAL, LocalDateTime.now()),
                     item(InboxSourceType.NOTIFICATION, 2L, InboxPriority.NORMAL, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(todoDueAdapter, List.of(
                     item(InboxSourceType.TODO_DUE, 3L, InboxPriority.HIGH, LocalDateTime.now())));
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
@@ -517,9 +514,9 @@ class InboxAggregationServiceTest {
         @DisplayName("論理削除済みラベルのリンク（孤児）は findByIdIn で脱落し、表示に出ない")
         void orphanLinkDropped() {
             UUID deletedLabelId = UUID.randomUUID();
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.NOTIFICATION, 10L, InboxPriority.NORMAL, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             InboxLabelLinkEntity link = new InboxLabelLinkEntity();
@@ -552,22 +549,22 @@ class InboxAggregationServiceTest {
         @DisplayName("同一 canonicalRef の NOTIFICATION + ANNOUNCEMENT は 1 カードに畳まれ groupCount=2・members 2 件")
         void foldsSameCanonicalRef() {
             LocalDateTime now = LocalDateTime.now();
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     itemWithRef(InboxSourceType.NOTIFICATION, 100L, InboxPriority.NORMAL, now,
                             "BLOG_POST:7", InboxState.UNREAD, List.of())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             // ANNOUNCEMENT アダプタを追加注入したサービスで同一 canonicalRef を返す
             InboxSourceAdapter announcementAdapter = org.mockito.Mockito.mock(InboxSourceAdapter.class);
             given(announcementAdapter.sourceType()).willReturn(InboxSourceType.ANNOUNCEMENT);
-            given(announcementAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(announcementAdapter, List.of(
                     itemWithRef(InboxSourceType.ANNOUNCEMENT, 200L, InboxPriority.NORMAL, now,
                             "BLOG_POST:7", InboxState.READ, List.of())));
             InboxAggregationService svc = new InboxAggregationService(
                     List.of(notificationAdapter, todoDueAdapter, announcementAdapter),
-                    priorityNormalizer, itemStateRepository, labelLinkRepository, labelRepository,
-                suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
+                    itemStateRepository, labelLinkRepository, labelRepository,
+                suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class), 20_000);
 
             InboxPageResponse res = svc.getInbox(USER_ID, "ALL", null, null, null, 0, 20);
 
@@ -584,12 +581,12 @@ class InboxAggregationServiceTest {
         @DisplayName("異なる実体（canonicalRef が違う）は畳まれない（誤突合の安全弁）")
         void doesNotFoldDifferentEntities() {
             LocalDateTime now = LocalDateTime.now();
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     itemWithRef(InboxSourceType.NOTIFICATION, 100L, InboxPriority.NORMAL, now,
                             "BLOG_POST:7", InboxState.UNREAD, List.of()),
                     itemWithRef(InboxSourceType.NOTIFICATION, 101L, InboxPriority.NORMAL, now,
                             "BLOG_POST:8", InboxState.UNREAD, List.of())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             InboxPageResponse res = service.getInbox(USER_ID, "ALL", null, null, null, 0, 20);
@@ -603,12 +600,12 @@ class InboxAggregationServiceTest {
         void doesNotFoldSelfKeys() {
             LocalDateTime now = LocalDateTime.now();
             // MENTION の自分自身キーは "MENTION:{id}" でそれぞれ固有 → 別カード
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     itemWithRef(InboxSourceType.MENTION, 1L, InboxPriority.HIGH, now,
                             "MENTION:1", InboxState.UNREAD, List.of()),
                     itemWithRef(InboxSourceType.MENTION, 2L, InboxPriority.HIGH, now,
                             "MENTION:2", InboxState.UNREAD, List.of())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             InboxPageResponse res = service.getInbox(USER_ID, "ALL", null, null, null, 0, 20);
@@ -619,9 +616,9 @@ class InboxAggregationServiceTest {
         @Test
         @DisplayName("単一項目は groupCount=1・members 自分 1 件")
         void singleItemGroupCountOne() {
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.NOTIFICATION, 1L, InboxPriority.NORMAL, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             InboxPageResponse res = service.getInbox(USER_ID, "ALL", null, null, null, 0, 20);
@@ -637,21 +634,21 @@ class InboxAggregationServiceTest {
         @DisplayName("代表は priority 上位（URGENT が代表になる）")
         void representativeIsHighestPriority() {
             LocalDateTime now = LocalDateTime.now();
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     itemWithRef(InboxSourceType.NOTIFICATION, 100L, InboxPriority.NORMAL, now,
                             "BLOG_POST:7", InboxState.READ, List.of())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             InboxSourceAdapter announcementAdapter = org.mockito.Mockito.mock(InboxSourceAdapter.class);
             given(announcementAdapter.sourceType()).willReturn(InboxSourceType.ANNOUNCEMENT);
-            given(announcementAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(announcementAdapter, List.of(
                     itemWithRef(InboxSourceType.ANNOUNCEMENT, 200L, InboxPriority.URGENT, now,
                             "BLOG_POST:7", InboxState.UNREAD, List.of())));
             InboxAggregationService svc = new InboxAggregationService(
                     List.of(notificationAdapter, todoDueAdapter, announcementAdapter),
-                    priorityNormalizer, itemStateRepository, labelLinkRepository, labelRepository,
-                suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
+                    itemStateRepository, labelLinkRepository, labelRepository,
+                suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class), 20_000);
 
             InboxPageResponse res = svc.getInbox(USER_ID, "ALL", null, null, null, 0, 20);
 
@@ -668,15 +665,15 @@ class InboxAggregationServiceTest {
             UUID labelA = UUID.randomUUID();
             UUID labelB = UUID.randomUUID();
 
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     itemWithRef(InboxSourceType.NOTIFICATION, 100L, InboxPriority.NORMAL, now,
                             "BLOG_POST:7", InboxState.UNREAD, List.of())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             InboxSourceAdapter announcementAdapter = org.mockito.Mockito.mock(InboxSourceAdapter.class);
             given(announcementAdapter.sourceType()).willReturn(InboxSourceType.ANNOUNCEMENT);
-            given(announcementAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(announcementAdapter, List.of(
                     itemWithRef(InboxSourceType.ANNOUNCEMENT, 200L, InboxPriority.NORMAL, now,
                             "BLOG_POST:7", InboxState.UNREAD, List.of())));
 
@@ -713,8 +710,8 @@ class InboxAggregationServiceTest {
 
             InboxAggregationService svc = new InboxAggregationService(
                     List.of(notificationAdapter, todoDueAdapter, announcementAdapter),
-                    priorityNormalizer, itemStateRepository, labelLinkRepository, labelRepository,
-                suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
+                    itemStateRepository, labelLinkRepository, labelRepository,
+                suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class), 20_000);
 
             InboxPageResponse res = svc.getInbox(USER_ID, "ALL", null, null, null, 0, 20);
 
@@ -732,21 +729,21 @@ class InboxAggregationServiceTest {
         @DisplayName("state は最も未処理側（UNREAD + READ → UNREAD）になる")
         void stateIsMostUnprocessed() {
             LocalDateTime now = LocalDateTime.now();
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     itemWithRef(InboxSourceType.NOTIFICATION, 100L, InboxPriority.NORMAL, now,
                             "BLOG_POST:7", InboxState.READ, List.of())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
 
             InboxSourceAdapter announcementAdapter = org.mockito.Mockito.mock(InboxSourceAdapter.class);
             given(announcementAdapter.sourceType()).willReturn(InboxSourceType.ANNOUNCEMENT);
-            given(announcementAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(announcementAdapter, List.of(
                     itemWithRef(InboxSourceType.ANNOUNCEMENT, 200L, InboxPriority.NORMAL, now,
                             "BLOG_POST:7", InboxState.UNREAD, List.of())));
             InboxAggregationService svc = new InboxAggregationService(
                     List.of(notificationAdapter, todoDueAdapter, announcementAdapter),
-                    priorityNormalizer, itemStateRepository, labelLinkRepository, labelRepository,
-                suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
+                    itemStateRepository, labelLinkRepository, labelRepository,
+                suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class), 20_000);
 
             InboxPageResponse res = svc.getInbox(USER_ID, "ALL", null, null, null, 0, 20);
 
@@ -756,31 +753,21 @@ class InboxAggregationServiceTest {
     }
 
     // ─────────────────────────────────────────────────────────────────
-    // Phase 3 ③: 境界付きウィンドウページング（取りこぼしゼロ・全ソース Pageable・完全全順序）
+    // ページング（2 段で読む・完全全順序。CMP-270101-0901）
     // ─────────────────────────────────────────────────────────────────
 
     @Nested
-    @DisplayName("境界付きウィンドウページング（Phase 3 ③）")
-    class BoundedWindowPaging {
+    @DisplayName("ページング（2 段で読む。CMP-270101-0901）")
+    class TwoStagePaging {
 
-        /**
-         * 「境界を守る」ソースアダプタを模す。各 fetch 呼び出しの window を記録し、
-         * <b>渡された {@code all} の並び順そのまま</b>に上位 window 件を返す（DB の {@code ORDER BY ... LIMIT} 相当）。
-         *
-         * <p><b>テストの前提を正直に明記する</b>: このフェイクは「{@code all} が既にグローバル全順序で
-         * 並んでいる」ことを呼び出し側の責務とする。境界付きウィンドウの「欠落しない」不変条件は
-         * <b>各ソースの fetch 順がグローバル順と整合するとき</b>にのみ成立するため（[03] §4.1）、本フェイクで
-         * 検証できるのは「整合する前提が満たされたとき集約が正しく決定的スライスする」ことに限る。
-         * 実 fetch 順がグローバル順と独立な ANNOUNCEMENT/CONFIRMABLE の取りこぼし限界は本フェイクの
-         * 対象外（＝アダプタ側の責務・設計書 §4.1 に限界を明記）。NOTIFICATION が priority 第一順で
-         * 整合することは {@code NotificationInboxAdapterTest} で別途検証する。</p>
-         */
-        private final class WindowedFakeAdapter implements InboxSourceAdapter {
+        /** 全項目を持つソースを模す。1 段目に渡された上限と、2 段目に聞かれた ID を記録する。 */
+        private class FakeAdapter implements InboxSourceAdapter {
             private final InboxSourceType type;
-            private final List<InboxItemDto> all;          // このソースの全項目（自ソース内で正しい順序）
-            private final List<Integer> capturedWindows = new ArrayList<>();
+            private final List<InboxItemDto> all;
+            private final List<Integer> maxItems = new ArrayList<>();
+            private final List<Long> contentIds = new ArrayList<>();
 
-            WindowedFakeAdapter(InboxSourceType type, List<InboxItemDto> all) {
+            FakeAdapter(InboxSourceType type, List<InboxItemDto> all) {
                 this.type = type;
                 this.all = all;
             }
@@ -791,13 +778,15 @@ class InboxAggregationServiceTest {
             }
 
             @Override
-            public List<InboxItemDto> fetch(Long userId, int window) {
-                capturedWindows.add(window);
-                if (window <= 0) {
-                    return List.of();
-                }
-                // 自ソース内の正しい順序で上位 window 件のみ（DB の ORDER BY ... LIMIT 相当）
-                return all.stream().limit(window).toList();
+            public InboxSourceRows fetchRows(Long userId, int max) {
+                maxItems.add(max);
+                return InboxRowFixtures.rows(all, max);
+            }
+
+            @Override
+            public Map<Long, InboxItemContent> fetchContents(Long userId, List<Long> sourceIds) {
+                contentIds.addAll(sourceIds);
+                return InboxRowFixtures.contents(all, sourceIds);
             }
 
             @Override
@@ -819,23 +808,23 @@ class InboxAggregationServiceTest {
         }
 
         private InboxAggregationService serviceWith(InboxSourceAdapter... adapters) {
+            return serviceWith(20_000, adapters);
+        }
+
+        private InboxAggregationService serviceWith(int maxItems, InboxSourceAdapter... adapters) {
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
             return new InboxAggregationService(
-                    List.of(adapters), priorityNormalizer,
+                    List.of(adapters),
                     itemStateRepository, labelLinkRepository, labelRepository,
-                    suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
+                    suggestionRules, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class), maxItems);
         }
 
         @Test
-        @DisplayName("page0 と page1 は重複・欠落なく連続する（グローバル順済みソース前提での決定的スライス）")
+        @DisplayName("page0 と page1 は重複・欠落なく連続する")
         void pagesAreContiguousNoOverlapNoGap() {
-            // 【前提を正直に】notifications() は全件同 priority(NORMAL) かつ created_at 降順済み＝既にグローバル
-            // 全順序で並んだ「都合の良い」データ。本テストが検証するのは「各ソースがグローバル順上位を返すとき
-            // 集約が重複なし・欠落なしで決定的にスライスする」ことのみ。実 fetch 順がグローバル順と独立な
-            // ソース（ANNOUNCEMENT/CONFIRMABLE）の取りこぼし限界はここでは扱わない（設計書 §4.1・アダプタ責務）。
             // 単一ソースに 100 件。size=10 で page0/page1 を取り、連続性を検証する。
-            WindowedFakeAdapter notif =
-                    new WindowedFakeAdapter(InboxSourceType.NOTIFICATION, notifications(100));
+            FakeAdapter notif =
+                    new FakeAdapter(InboxSourceType.NOTIFICATION, notifications(100));
             InboxAggregationService svc = serviceWith(notif);
 
             InboxPageResponse p0 = svc.getInbox(USER_ID, "ALL", null, null, null, 0, 10);
@@ -862,51 +851,43 @@ class InboxAggregationServiceTest {
         }
 
         @Test
-        @DisplayName("NOTIFICATION 根治: priority 第一順クエリが供給する『古いが URGENT』は新着 NORMAL 多数があっても page0 先頭に出る")
-        void oldUrgentFromPriorityFirstNotificationSurfacesOnPage0() {
-            // NOTIFICATION の priority 第一順クエリ（findInboxByUserIdOrderByPriorityThenCreatedAtDesc）は
-            // 「URGENT を先頭、その後 created_at 降順の NORMAL」を返す。アダプタはこの DB 順をそのまま供給する。
-            // よって WindowedFakeAdapter には「URGENT(古) → NORMAL(新着多数)」の順で渡す（= 実 fetch 順を再現）。
+        @DisplayName("ソースが新しい順に返しても、『古いが URGENT』は新着 NORMAL 多数があっても page0 先頭に出る")
+        void oldUrgentSurfacesOnPage0RegardlessOfSourceOrder() {
             LocalDateTime old = LocalDateTime.of(2025, 1, 1, 0, 0);
             LocalDateTime base = LocalDateTime.of(2026, 6, 1, 0, 0);
-            List<InboxItemDto> notifInPriorityFirstOrder = new ArrayList<>();
-            // 先頭: 古いが URGENT
-            notifInPriorityFirstOrder.add(item(InboxSourceType.NOTIFICATION, 999L,
-                    InboxPriority.URGENT, old));
-            // 続き: 新しい NORMAL を多数（30 件）＝size を超える件数で「埋もれ」を再現
+            List<InboxItemDto> newestFirst = new ArrayList<>();
+            // 新しい NORMAL を多数（30 件）＝size を超える件数で「埋もれ」を再現し、古い URGENT を末尾に置く
             for (int i = 0; i < 30; i++) {
-                notifInPriorityFirstOrder.add(item(InboxSourceType.NOTIFICATION, (long) (2000 + i),
+                newestFirst.add(item(InboxSourceType.NOTIFICATION, (long) (2000 + i),
                         InboxPriority.NORMAL, base.minusMinutes(i)));
             }
-            WindowedFakeAdapter notif =
-                    new WindowedFakeAdapter(InboxSourceType.NOTIFICATION, notifInPriorityFirstOrder);
+            newestFirst.add(item(InboxSourceType.NOTIFICATION, 999L, InboxPriority.URGENT, old));
+            FakeAdapter notif =
+                    new FakeAdapter(InboxSourceType.NOTIFICATION, newestFirst);
             InboxAggregationService svc = serviceWith(notif);
 
-            // size=10 の page0。priority 第一で URGENT が window 内に供給されるため、集約の全順序で先頭に来る。
             InboxPageResponse p0 = svc.getInbox(USER_ID, "ALL", null, null, null, 0, 10);
 
             assertThat(p0.items()).first().satisfies(card -> {
                 assertThat(card.priority()).isEqualTo(InboxPriority.URGENT);
                 assertThat(card.sourceId()).isEqualTo(999L);
             });
-            // 旧 created_at 降順クエリだったら URGENT(古) は window 外（後ろ）に落ち page0 から欠落していた。
-            assertThat(p0.items()).extracting(InboxItemDto::sourceId).contains(999L);
         }
 
         @Test
-        @DisplayName("ウィンドウ境界: 全 size 件ちょうどなら hasMore=false、size+1 件なら hasMore=true")
-        void hasMoreAtWindowBoundary() {
+        @DisplayName("境界: 全 size 件ちょうどなら hasMore=false、size+1 件なら hasMore=true")
+        void hasMoreAtPageBoundary() {
             // size ちょうど（10 件）→ hasMore=false
-            WindowedFakeAdapter exact =
-                    new WindowedFakeAdapter(InboxSourceType.NOTIFICATION, notifications(10));
+            FakeAdapter exact =
+                    new FakeAdapter(InboxSourceType.NOTIFICATION, notifications(10));
             InboxPageResponse resExact = serviceWith(exact)
                     .getInbox(USER_ID, "ALL", null, null, null, 0, 10);
             assertThat(resExact.items()).hasSize(10);
             assertThat(resExact.hasMore()).isFalse();
 
             // size+1 件（11 件）→ page0 は 10 件・hasMore=true
-            WindowedFakeAdapter plusOne =
-                    new WindowedFakeAdapter(InboxSourceType.NOTIFICATION, notifications(11));
+            FakeAdapter plusOne =
+                    new FakeAdapter(InboxSourceType.NOTIFICATION, notifications(11));
             InboxPageResponse resPlus = serviceWith(plusOne)
                     .getInbox(USER_ID, "ALL", null, null, null, 0, 10);
             assertThat(resPlus.items()).hasSize(10);
@@ -914,21 +895,52 @@ class InboxAggregationServiceTest {
         }
 
         @Test
-        @DisplayName("各アダプタは window >= (page+1)*size で呼ばれる（当該ページを取りこぼさない下限）")
-        void adaptersReceiveWindowAtLeastCoveringPage() {
-            WindowedFakeAdapter notif =
-                    new WindowedFakeAdapter(InboxSourceType.NOTIFICATION, notifications(100));
-            WindowedFakeAdapter todo =
-                    new WindowedFakeAdapter(InboxSourceType.TODO_DUE, List.of());
-            InboxAggregationService svc = serviceWith(notif, todo);
+        @DisplayName("1 段目はページに依らず設定の上限で全ソースを読み、2 段目は表示するカードの代表だけを読む")
+        void readsAllRowsThenOnlyPageContents() {
+            FakeAdapter notif = new FakeAdapter(InboxSourceType.NOTIFICATION, notifications(100));
+            FakeAdapter todo = new FakeAdapter(InboxSourceType.TODO_DUE, List.of());
 
-            // page=2, size=10 → (page+1)*size = 30 をウィンドウは下回ってはならない
-            svc.getInbox(USER_ID, "ALL", null, null, null, 2, 10);
+            InboxPageResponse res = serviceWith(notif, todo).getInbox(USER_ID, "ALL", null, null, null, 2, 10);
 
-            assertThat(notif.capturedWindows).hasSize(1);
-            assertThat(notif.capturedWindows.get(0)).isGreaterThanOrEqualTo(30);
-            // 全ソースに同一ウィンドウが渡る（どれかが小さくて取りこぼす事故を防ぐ）
-            assertThat(todo.capturedWindows.get(0)).isEqualTo(notif.capturedWindows.get(0));
+            assertThat(notif.maxItems).containsExactly(20_000);
+            assertThat(todo.maxItems).containsExactly(20_000);
+            assertThat(notif.contentIds).hasSize(10)
+                    .containsExactlyElementsOf(res.items().stream().map(InboxItemDto::sourceId).toList());
+            assertThat(todo.contentIds).isEmpty();
+            assertThat(res.truncated()).isFalse();
+        }
+
+        @Test
+        @DisplayName("1 段目の後に消えた項目のカードは出さない（例外にしない）")
+        void vanishedItemIsSkipped() {
+            FakeAdapter notif = new FakeAdapter(InboxSourceType.NOTIFICATION, notifications(3)) {
+                @Override
+                public Map<Long, InboxItemContent> fetchContents(Long userId, List<Long> sourceIds) {
+                    Map<Long, InboxItemContent> contents = new java.util.HashMap<>(
+                            super.fetchContents(userId, sourceIds));
+                    contents.remove(1001L);
+                    return contents;
+                }
+            };
+
+            InboxPageResponse res = serviceWith(notif).getInbox(USER_ID, "ALL", null, null, null, 0, 10);
+
+            assertThat(res.items()).extracting(InboxItemDto::sourceId).containsExactly(1000L, 1002L);
+        }
+
+        @Test
+        @DisplayName("どれか 1 つのソースが上限を超えたら、一覧・サマリとも truncated=true")
+        void truncatedWhenAnySourceExceedsMax() {
+            FakeAdapter notif = new FakeAdapter(InboxSourceType.NOTIFICATION, notifications(4));
+            FakeAdapter todo = new FakeAdapter(InboxSourceType.TODO_DUE, List.of());
+
+            InboxAggregationService over = serviceWith(3, notif, todo);
+            assertThat(over.getInbox(USER_ID, "SNOOZED", null, null, null, 0, 10).truncated()).isTrue();
+            assertThat(over.getSummary(USER_ID).truncated()).isTrue();
+
+            InboxAggregationService exact = serviceWith(4, notif, todo);
+            assertThat(exact.getInbox(USER_ID, "ALL", null, null, null, 0, 10).truncated()).isFalse();
+            assertThat(exact.getSummary(USER_ID).truncated()).isFalse();
         }
 
         @Test
@@ -936,11 +948,11 @@ class InboxAggregationServiceTest {
         void tieBreakDeterministicOrder() {
             LocalDateTime t = LocalDateTime.of(2026, 1, 1, 12, 0);
             // すべて priority=NORMAL・occurredAt=t の同着。sourceType/sourceId だけが異なる。
-            WindowedFakeAdapter notif = new WindowedFakeAdapter(InboxSourceType.NOTIFICATION, List.of(
+            FakeAdapter notif = new FakeAdapter(InboxSourceType.NOTIFICATION, List.of(
                     item(InboxSourceType.NOTIFICATION, 3L, InboxPriority.NORMAL, t),
                     item(InboxSourceType.NOTIFICATION, 1L, InboxPriority.NORMAL, t),
                     item(InboxSourceType.NOTIFICATION, 2L, InboxPriority.NORMAL, t)));
-            WindowedFakeAdapter ann = new WindowedFakeAdapter(InboxSourceType.ANNOUNCEMENT, List.of(
+            FakeAdapter ann = new FakeAdapter(InboxSourceType.ANNOUNCEMENT, List.of(
                     item(InboxSourceType.ANNOUNCEMENT, 9L, InboxPriority.NORMAL, t)));
             InboxAggregationService svc = serviceWith(notif, ann);
 
@@ -968,10 +980,10 @@ class InboxAggregationServiceTest {
         void pagingUsesFoldedCount() {
             LocalDateTime now = LocalDateTime.of(2026, 1, 1, 0, 0);
             // 同一 canonicalRef の 2 件（NOTIFICATION + ANNOUNCEMENT）＝畳むと 1 件。
-            WindowedFakeAdapter notif = new WindowedFakeAdapter(InboxSourceType.NOTIFICATION, List.of(
+            FakeAdapter notif = new FakeAdapter(InboxSourceType.NOTIFICATION, List.of(
                     itemWithRef(InboxSourceType.NOTIFICATION, 100L, InboxPriority.NORMAL, now,
                             "BLOG_POST:7", InboxState.UNREAD, List.of())));
-            WindowedFakeAdapter ann = new WindowedFakeAdapter(InboxSourceType.ANNOUNCEMENT, List.of(
+            FakeAdapter ann = new FakeAdapter(InboxSourceType.ANNOUNCEMENT, List.of(
                     itemWithRef(InboxSourceType.ANNOUNCEMENT, 200L, InboxPriority.NORMAL, now,
                             "BLOG_POST:7", InboxState.UNREAD, List.of())));
             InboxAggregationService svc = serviceWith(notif, ann);
@@ -997,9 +1009,9 @@ class InboxAggregationServiceTest {
         @Test
         @DisplayName("MENTION アイテムには REPLY_NEEDED 提案が出る（色・existingLabelId=null）")
         void mentionSuggestsReplyNeeded() {
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.MENTION, 10L, InboxPriority.HIGH, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
             // ルールは MENTION → REPLY_NEEDED を返すようスタブ（本体ロジックは別途 Rules テストで検証）
             given(suggestionRules.suggest(eq(InboxSourceType.MENTION), any()))
@@ -1025,9 +1037,9 @@ class InboxAggregationServiceTest {
         @Test
         @DisplayName("提案対象外の sourceType/priority は suggestedLabels が空")
         void noSuggestionWhenRuleEmpty() {
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.NOTIFICATION, 10L, InboxPriority.NORMAL, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
             // 既定スタブ（setUp）が空リストを返す → 提案なし
 
@@ -1042,9 +1054,9 @@ class InboxAggregationServiceTest {
         @DisplayName("重複抑制: 同義ラベルが既に当該アイテムに付与済みなら提案しない（existingLabelId 突合）")
         void suppressedWhenAlreadyAssigned() {
             UUID existingLabelId = UUID.randomUUID();
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.MENTION, 10L, InboxPriority.HIGH, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
             given(suggestionRules.suggest(eq(InboxSourceType.MENTION), any()))
                     .willReturn(List.of(InboxLabelSuggestion.REPLY_NEEDED));
@@ -1079,9 +1091,9 @@ class InboxAggregationServiceTest {
         @DisplayName("名寄せ: 同義ラベルを持つが未付与なら existingLabelId を埋めて提案する")
         void populatesExistingLabelIdWhenOwnedButNotAssigned() {
             UUID existingLabelId = UUID.randomUUID();
-            given(notificationAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(
+            stubSource(notificationAdapter, List.of(
                     item(InboxSourceType.MENTION, 10L, InboxPriority.HIGH, LocalDateTime.now())));
-            given(todoDueAdapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of());
+            stubSource(todoDueAdapter, List.of());
             given(itemStateRepository.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any())).willReturn(List.of());
             given(suggestionRules.suggest(eq(InboxSourceType.MENTION), any()))
                     .willReturn(List.of(InboxLabelSuggestion.REPLY_NEEDED));

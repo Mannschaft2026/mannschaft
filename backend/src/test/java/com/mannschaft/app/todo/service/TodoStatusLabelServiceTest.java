@@ -55,6 +55,9 @@ class TodoStatusLabelServiceTest {
     @Mock
     private AuditLogService auditLogService;
 
+    @Mock
+    private TodoWriteLifecycleService writeLifecycleService;
+
     @InjectMocks
     private TodoStatusLabelService labelService;
 
