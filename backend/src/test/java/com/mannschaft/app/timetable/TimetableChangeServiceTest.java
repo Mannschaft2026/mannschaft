@@ -10,6 +10,7 @@ import com.mannschaft.app.timetable.repository.TimetableRepository;
 import com.mannschaft.app.timetable.service.TimetableChangeService;
 import com.mannschaft.app.timetable.service.TimetableChangeService.CreateChangeData;
 import com.mannschaft.app.timetable.service.TimetableChangeService.UpdateChangeData;
+import com.mannschaft.app.timetable.event.TimetableChangeCreatedEvent;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -72,6 +73,30 @@ class TimetableChangeServiceTest {
         }
 
         @Test
+        @DisplayName("回帰: 作成イベントに時間割のteamIdを載せる")
+        void 作成_イベントにTeamId() {
+            TimetableEntity timetable = TimetableEntity.builder()
+                    .teamId(1L).termId(1L).name("テスト")
+                    .status(TimetableStatus.ACTIVE)
+                    .visibility(TimetableVisibility.MEMBERS_ONLY)
+                    .weekPatternEnabled(false).build();
+            given(timetableRepository.findById(1L)).willReturn(Optional.of(timetable));
+            given(changeRepository.save(any(TimetableChangeEntity.class)))
+                    .willAnswer(inv -> inv.getArgument(0));
+
+            CreateChangeData data = new CreateChangeData(
+                    LocalDate.of(2025, 5, 1), 1, TimetableChangeType.REPLACE,
+                    "体育", "佐藤先生", "体育館", "雨天のため", true, false, 100L);
+
+            service.createChange(1L, data, ACTOR_USER_ID);
+
+            ArgumentCaptor<TimetableChangeCreatedEvent> captor =
+                    ArgumentCaptor.forClass(TimetableChangeCreatedEvent.class);
+            verify(eventPublisher).publishEvent(captor.capture());
+            assertThat(captor.getValue().getTeamId()).isEqualTo(1L);
+        }
+
+        @Test
         @DisplayName("異常系: DAY_OFFでperiodNumberが指定されている場合TIMETABLE_031例外")
         void 作成_休日_時限指定_例外() {
             // Given
@@ -117,6 +142,42 @@ class TimetableChangeServiceTest {
     @Nested
     @DisplayName("updateChange")
     class UpdateChange {
+
+        @Test
+        @DisplayName("回帰: updateChangeの通知イベントに時間割のteamIdを載せる")
+        void 更新_イベントにTeamId() throws Exception {
+            TimetableChangeEntity entity = TimetableChangeEntity.builder()
+                    .timetableId(1L)
+                    .targetDate(LocalDate.of(2025, 5, 1))
+                    .periodNumber(1)
+                    .changeType(TimetableChangeType.REPLACE)
+                    .subjectName("数学")
+                    .teacherName("鈴木先生")
+                    .notifyMembers(false).build();
+            var idField = entity.getClass().getSuperclass().getDeclaredField("id");
+            idField.setAccessible(true);
+            idField.set(entity, 30L);
+
+            TimetableEntity timetable = TimetableEntity.builder()
+                    .teamId(1L).termId(1L).name("テスト")
+                    .status(TimetableStatus.ACTIVE)
+                    .visibility(TimetableVisibility.MEMBERS_ONLY)
+                    .weekPatternEnabled(false).build();
+            given(timetableRepository.findById(1L)).willReturn(Optional.of(timetable));
+            given(changeRepository.findByIdAndTimetableId(30L, 1L)).willReturn(Optional.of(entity));
+            given(changeRepository.save(any(TimetableChangeEntity.class)))
+                    .willAnswer(inv -> inv.getArgument(0));
+
+            UpdateChangeData data = new UpdateChangeData(
+                    "体育", null, null, null, true);
+
+            service.updateChange(30L, 1L, data, ACTOR_USER_ID);
+
+            ArgumentCaptor<TimetableChangeCreatedEvent> captor =
+                    ArgumentCaptor.forClass(TimetableChangeCreatedEvent.class);
+            verify(eventPublisher).publishEvent(captor.capture());
+            assertThat(captor.getValue().getTeamId()).isEqualTo(1L);
+        }
 
         @Test
         @DisplayName("回帰: updateChangeはfindByIdAndTimetableIdで取得した同一インスタンスをsaveする（toBuilderで新規行を作らない）")

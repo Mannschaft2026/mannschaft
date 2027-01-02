@@ -117,7 +117,7 @@ public class TimetableChangeService {
             eventPublisher.publishEvent(new TimetableChangeCreatedEvent(
                     saved.getId(),
                     timetableId,
-                    null, // teamId は Controller 層で補完
+                    timetable.getTeamId(),
                     data.changeType(),
                     data.targetDate(),
                     true,
@@ -155,7 +155,7 @@ public class TimetableChangeService {
             eventPublisher.publishEvent(new TimetableChangeCreatedEvent(
                     saved.getId(),
                     timetableId,
-                    null,
+                    timetable.getTeamId(),
                     entity.getChangeType(),
                     entity.getTargetDate(),
                     true,
