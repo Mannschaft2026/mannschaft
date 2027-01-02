@@ -76,7 +76,7 @@ class ShiftAuthoringCandidatesSecurityContractIT extends AbstractMySqlIntegratio
     void 準備する() {
         teamId = team("候補の対象").getId();
         otherTeamId = team("候補の他チーム").getId();
-        FeatureFlagTestSupport.enable(flags, cacheManager, "FEATURE_SHIFT_ENABLED");
+        FeatureFlagTestSupport.enable(flags, cacheManager, "FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED");
         var settings = com.mannschaft.app.team.entity.TeamShiftSettingsEntity.createDefault(teamId);
         settings.updateDeputyViewToggles(true, true);
         shiftSettings.saveAndFlush(settings);
@@ -229,7 +229,7 @@ class ShiftAuthoringCandidatesSecurityContractIT extends AbstractMySqlIntegratio
                         actor.equals("SYSTEM_ADMIN") ? List.of("MEMBER", "SYSTEM_ADMIN") : List.of("MEMBER")));
     }
     private TeamEntity team(String name) {
-        return teams.save(TeamEntity.builder().slug("candidate-" + UUID.randomUUID())
+        return teams.save(TeamEntity.builder().slug("candidate-" + UUID.randomUUID().toString().substring(0, 20))
                 .name(name).visibility(TeamEntity.Visibility.PUBLIC).supporterEnabled(true).build());
     }
 }

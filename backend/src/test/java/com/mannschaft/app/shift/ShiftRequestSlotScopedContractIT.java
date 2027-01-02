@@ -64,6 +64,12 @@ class ShiftRequestSlotScopedContractIT extends AbstractMySqlIntegrationTest {
     private MockMvc mockMvc;
 
     @Autowired
+    private com.mannschaft.app.admin.repository.FeatureFlagRepository featureFlags;
+
+    @Autowired
+    private org.springframework.cache.CacheManager cacheManager;
+
+    @Autowired
     private ObjectMapper objectMapper;
 
     @Autowired
@@ -101,6 +107,7 @@ class ShiftRequestSlotScopedContractIT extends AbstractMySqlIntegrationTest {
 
     @BeforeEach
     void setUp() {
+        com.mannschaft.app.support.test.FeatureFlagTestSupport.enable(featureFlags, cacheManager, "FEATURE_SHIFT_ENABLED", "FEATURE_EXTENDED_SCOPE_ENABLED");
         teamAId = insertTeam("A3 希望枠単位 チームA");
         teamBId = insertTeam("A3 希望枠単位 チームB");
 
@@ -120,6 +127,12 @@ class ShiftRequestSlotScopedContractIT extends AbstractMySqlIntegrationTest {
 
         em.flush();
         em.clear();
+    }
+
+    @org.junit.jupiter.api.AfterEach
+    void フラグキャッシュを戻す() {
+        com.mannschaft.app.support.test.FeatureFlagTestSupport.clearFlagCaches(cacheManager);
+        SecurityContextHolder.clearContext();
     }
 
     // ═════════════════════════════════════════════════════════════════════
