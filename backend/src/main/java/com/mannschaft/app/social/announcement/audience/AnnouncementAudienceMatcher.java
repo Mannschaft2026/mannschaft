@@ -394,10 +394,15 @@ public class AnnouncementAudienceMatcher {
         }
         for (AnnouncementFeedEntity feed : targets) {
             Map<Long, UUID> groupByTeam = groupByOrgTeam.getOrDefault(feed.getScopeId(), Map.of());
+            if (groupByTeam.isEmpty()) {
+                continue;
+            }
+            // チームの指定は告知1件につき1回だけ解析する（matchingPairs と同じ。AC-B10）
+            Set<Long> selectedTeams = hasTeamSelection(feed) ? parseTeamSelection(feed) : null;
             for (Map.Entry<Long, UUID> team : groupByTeam.entrySet()) {
                 Set<String> snapshotGroups = snapshots.getOrDefault(feed.getId(), Map.of())
                         .getOrDefault(team.getKey(), Set.of());
-                if (judgeOne(feed, team.getKey(), team.getValue(), liveGroups, snapshotGroups)) {
+                if (judgeOne(feed, selectedTeams, team.getKey(), team.getValue(), liveGroups, snapshotGroups)) {
                     result.computeIfAbsent(feed.getId(), k -> new LinkedHashSet<>()).add(team.getKey());
                 }
             }
