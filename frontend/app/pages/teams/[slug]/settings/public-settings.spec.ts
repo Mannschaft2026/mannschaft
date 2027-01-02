@@ -202,7 +202,7 @@ for (const scope of ['team', 'organization'] as const) {
   })
 }
 
-describe('先行リリースの閉鎖中のチームの公開設定（CMP-270101-1415）', () => {
+describe('先行リリースの閉鎖中のチームの公開設定（CMP-270102-2127）', () => {
   it('範囲外のイベント公開の切替を出さず、取得値を保持して送る', async () => {
     state.extendedOpen = false
     const wrapper = await mountPage('team')

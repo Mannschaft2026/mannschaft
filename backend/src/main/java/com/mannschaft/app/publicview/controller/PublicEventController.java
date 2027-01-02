@@ -44,7 +44,7 @@ import org.springframework.web.bind.annotation.RestController;
  * <p>認可根治戦役 Wave5 監査済。レスポンス項目が将来増えた場合は公開の妥当性が崩れうるため、
  * 当該 DTO の変更時は本注釈の妥当性を再評価すること。</p>
  *
- * <p><b>再評価（CMP-270101-1415。{@code title}・{@code startAt}・{@code endAt}・{@code allDay} の追加）</b>: 公開のままで妥当。
+ * <p><b>再評価（CMP-270102-2127。{@code title}・{@code startAt}・{@code endAt}・{@code allDay} の追加）</b>: 公開のままで妥当。
  * {@code title} は以前から返している subtitle / slug の選択で、新しい情報を出さない。日時は、同じスコープの予定で、
  * スコープの全員に見え、中止・削除されていないものに限って返す（判定は {@code SchedulePublicPeriodService}）。
  * 条件外の予定は日時が null になるだけで理由を区別できず、予定の ID・題名・場所・説明は返さない。</p>

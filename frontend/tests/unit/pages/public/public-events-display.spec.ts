@@ -8,7 +8,7 @@ import PublicOrganizationPage from '~/pages/public/organizations/[slug]/index.vu
 import PublicTeamPage from '~/pages/public/teams/[slug]/index.vue'
 
 /**
- * 公開チーム・組織ページの「行事」タブの中身と出す条件（CMP-270101-1415・CMP-261217-0023）。
+ * 公開チーム・組織ページの「行事」タブの中身と出す条件（CMP-270102-2127・CMP-261217-0023）。
  *
  *   PE-1 題名・会場（名前と住所）・説明・開催日を、BE の応答項目（title / venueName / venueAddress / summary / startAt）から出す
  *   PE-2 日付・会場・説明が無い（null・欠落）ときは、その欄を出さない

@@ -47,14 +47,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * 公開イベント一覧の題名・日時と、公開チーム詳細のタブ用フラグの契約テスト（CMP-270101-1415・F19.1 §4.4）。
+ * 公開イベント一覧の題名・日時と、公開チーム詳細のタブ用フラグの契約テスト（CMP-270102-2127・F19.1 §4.4）。
  *
  * <p>未ログイン・実 Security フィルタ・Testcontainers MySQL・実 Service / Repository。自分の Bean はモックしない。
  * 日時を出せない予定でもイベント自体は一覧に残り、予定の題名・場所・説明はどの場合も応答に出ないことを固定する。</p>
  */
 @AutoConfigureMockMvc
 @Transactional
-@DisplayName("公開イベント一覧の題名・日時（CMP-270101-1415）")
+@DisplayName("公開イベント一覧の題名・日時（CMP-270102-2127）")
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 class PublicEventListIT extends AbstractMySqlIntegrationTest {
 
