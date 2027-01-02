@@ -158,20 +158,18 @@ class BillingPortalSessionContractTrialTest {
     @Test
     @DisplayName("AC70_同一 actor・method・path・キーで body が異なる場合は Stripe を呼ぶ前に冪等判定へ入る")
     void AC70_body相違は冪等判定で打ち切る() {
-        Map<String, String> sources = portalSources();
-        assertThat(sources).as("Portal 実装ソースが存在すること").isNotEmpty();
-        String code = String.join("\n", sources.values());
-        assertThat(code)
-                .as("耐久冪等性（BillingDurableIdempotencyService#begin）を通ること")
-                .containsPattern("idempotencyService\\s*\\.\\s*begin|BillingDurableIdempotencyService");
-        assertThat(code)
-                .as("request hash を actor / method / path / body から取ること")
-                .containsPattern("SHA-256|requestHash");
+        String controller = stripComments(read(BILLING_ROOT.resolve("api/BillingCustomerPortalController.java")));
+        assertThat(controller)
+                .as("request hash に actor、HTTP method、path、本文を含めること")
+                .containsPattern("String\\.valueOf\\(actorId\\),\\s*METHOD,\\s*PORTAL_PATH,\\s*writeJson\\(request\\)");
+        int idempotencyAt = indexOfPattern(controller, "idempotencyService\\.begin\\s*\\(");
+        int portalAt = indexOfPattern(controller, "portalApplicationService\\.create\\s*\\(");
+        assertThat(idempotencyAt)
+                .as("耐久冪等判定が Portal 発行処理より先であること")
+                .isLessThan(portalAt);
 
-        String service = fileContaining(sources, "billingportal");
-        assertThat(indexOfPattern(service, "begin\\s*\\(|idempoten"))
-                .as("Stripe 呼び出しより前に冪等判定へ入ること（body 相違で Stripe を一度も呼ばないため）")
-                .isLessThan(indexOfPattern(service, "billingportal\\.Session\\.create|Session\\.create\\s*\\("));
+        String service = stripComments(read(BILLING_ROOT.resolve("api/BillingCustomerPortalApplicationService.java")));
+        assertThat(service).containsPattern("portalGateway\\.createSession\\s*\\(");
     }
 
     @Test
@@ -222,18 +220,15 @@ class BillingPortalSessionContractTrialTest {
     @Test
     @DisplayName("AC74_処理順序は nonce 登録 → Stripe セッション作成 → URL 返却に固定する")
     void AC74_nonce登録がStripe呼び出しより前() {
-        Map<String, String> sources = portalSources();
-        assertThat(sources).as("Portal 実装ソースが存在すること").isNotEmpty();
-        String service = fileContaining(sources, "billingportal");
-
-        int nonceAt = indexOfPattern(service, "returnStateService\\s*\\.\\s*issue|nonceRepository\\s*\\.\\s*register");
-        int stripeAt = indexOfPattern(service, "billingportal\\.Session\\.create|Session\\.create\\s*\\(|portalGateway");
+        String gateway = stripComments(read(BILLING_ROOT.resolve("api/BillingCustomerPortalStripeGateway.java")));
+        int nonceAt = indexOfPattern(gateway, "returnStateService\\.issue\\s*\\(");
+        int stripeAt = indexOfPattern(gateway, "Session\\.create\\s*\\(");
         assertThat(nonceAt)
                 .as("nonce 登録（return state の issue）が Stripe セッション作成より前にあること。"
                         + "逆順だと『Stripe は成功したが DB が落ちた』窓が構造的に生まれる")
                 .isLessThan(stripeAt);
 
-        int returnAt = service.lastIndexOf("return");
+        int returnAt = indexOfPattern(gateway, "return\\s+new\\s+BillingCustomerPortalResult\\s*\\(session\\.getUrl\\(");
         assertThat(stripeAt)
                 .as("Stripe セッション作成は URL 返却より前であること")
                 .isLessThan(returnAt);

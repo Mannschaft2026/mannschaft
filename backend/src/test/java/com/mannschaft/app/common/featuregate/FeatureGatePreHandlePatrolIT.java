@@ -589,6 +589,9 @@ class FeatureGatePreHandlePatrolIT extends AbstractMySqlIntegrationTest {
                     nonNumeric = true;
                 } else if (NUMERIC.matches(regex)) {
                     value = NUMERIC;
+                } else if ("teams".matches(regex)) {
+                    // 経路の選択に必要な識別子を有効にし、本文や他のパス変数で引数解決の順序を測る。
+                    value = "teams";
                 } else {
                     value = NON_NUMERIC;
                     nonNumeric = true;

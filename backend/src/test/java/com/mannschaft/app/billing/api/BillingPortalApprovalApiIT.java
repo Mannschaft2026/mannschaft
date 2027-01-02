@@ -127,6 +127,9 @@ class BillingPortalApprovalApiIT extends AbstractMySqlIntegrationTest {
         when(stripe.createSession(any())).thenReturn(new BillingCustomerPortalResult("https://billing.stripe.com/session/test", Instant.now()));
         mvc.perform(request(token, key, id)).andExpect(status().isCreated());
         mvc.perform(request(token, key, id)).andExpect(status().isCreated());
+        UUID differentApproval = approvals.prepare(binding);
+        org.assertj.core.api.Assertions.assertThat(store.verify(differentApproval.toString(), binding)).isTrue();
+        mvc.perform(request(token, key, differentApproval)).andExpect(status().isConflict());
         mvc.perform(request(secondToken, key, id)).andExpect(status().is4xxClientError());
         jdbc.update("UPDATE billing_customers SET psp_customer_ref=? WHERE scope_kind='USER' AND scope_id=?", customerRef + "_changed", actorId);
         mvc.perform(request(token, key, id)).andExpect(status().is4xxClientError());
