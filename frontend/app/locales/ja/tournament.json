@@ -558,11 +558,13 @@
       "matrixHeading": "対戦表",
       "bracketHeading": "トーナメント表",
       "bracketEmpty": "トーナメント表はまだありません",
+      "hiddenTeam": "非表示のチーム",
       "divisionLoadFailedTitle": "この部門の情報を取得できませんでした",
       "prev": "前へ",
       "next": "次へ",
       "page": "{page} / {total}"
-    }
+    },
+    "scrollHint": "表は横にスクロールできます"
   },
   "dashboard_widgets": {
     "team_record_title": "大会成績",

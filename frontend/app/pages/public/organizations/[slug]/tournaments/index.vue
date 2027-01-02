@@ -139,7 +139,8 @@ useSeoMeta({
     <NuxtLink
       v-if="organization"
       :to="`/public/organizations/${orgSlug}`"
-      class="inline-flex items-center gap-1 text-sm text-primary hover:underline"
+      class="inline-flex min-h-11 items-center gap-1 text-sm text-primary hover:underline"
+      data-testid="public-tournament-back-link"
     >
       <i class="pi pi-arrow-left text-xs" aria-hidden="true" />
       {{ t('tournament.publicPage.backToOrganization', { name: organization.name }) }}

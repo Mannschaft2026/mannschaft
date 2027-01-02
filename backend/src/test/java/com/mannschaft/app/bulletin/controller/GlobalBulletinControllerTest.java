@@ -7,6 +7,7 @@ import com.mannschaft.app.bulletin.service.BulletinCategoryService;
 import com.mannschaft.app.bulletin.service.BulletinReadStatusService;
 import com.mannschaft.app.bulletin.service.BulletinScopeIdResolver;
 import com.mannschaft.app.bulletin.service.BulletinThreadService;
+import com.mannschaft.app.bulletin.service.BulletinThreadWriteFacade;
 import com.mannschaft.app.bulletin.service.BulletinTournamentScopeAccessGuard;
 import com.mannschaft.app.bulletin.service.BulletinReadFacade;
 import com.mannschaft.app.common.ApiResponse;
@@ -181,6 +182,9 @@ class GlobalBulletinControllerTest {
 
         @Mock
         private BulletinThreadService threadService;
+
+        @Mock
+        private BulletinThreadWriteFacade threadWrites;
         @Mock private com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck writePrecheck;
 
         @org.mockito.Spy
@@ -298,7 +302,7 @@ class GlobalBulletinControllerTest {
                     {"scopeType":"TEAM","scopeId":"10","title":"タイトル","body":"本文"}
                     """;
             given(scopeIdResolver.resolveGlobal(ScopeType.TEAM, SCOPE_ID_STR)).willReturn(SCOPE_ID);
-            given(threadService.createThreadGlobal(eq(ScopeType.TEAM), eq(SCOPE_ID), eq(USER_ID), any()))
+            given(threadWrites.createThread(eq(ScopeType.TEAM), eq(SCOPE_ID), eq(USER_ID), any()))
                     .willReturn(threadResponse());
             MockMvc mockMvc = MockMvcBuilders.standaloneSetup(controller).build();
 
@@ -307,7 +311,7 @@ class GlobalBulletinControllerTest {
                             .content(dataJson))
                     .andExpect(status().isCreated());
             verify(scopeIdResolver).resolveGlobal(ScopeType.TEAM, SCOPE_ID_STR);
-            verify(threadService).createThreadGlobal(eq(ScopeType.TEAM), eq(SCOPE_ID), eq(USER_ID), any());
+            verify(threadWrites).createThread(eq(ScopeType.TEAM), eq(SCOPE_ID), eq(USER_ID), any());
         }
 
         @Test

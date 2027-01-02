@@ -15,7 +15,7 @@ import java.util.List;
  * {@code questions} を加える形へ揃えている（先例: {@code EventDetailResponse}）。</p>
  */
 @Getter
-@Builder
+@Builder(toBuilder = true)
 public class SurveyDetailResponse {
 
     private final Long id;
@@ -35,13 +35,24 @@ public class SurveyDetailResponse {
      * <p>Issue #2779: これが無かった頃、フロントエンドは結果取得 API を 1 回余分に叩き
      * 403 が返るかどうかで可否を判定していた。値は結果取得 API が 403 を投げるのと
      * <b>同じ判定点</b>（{@code SurveyResultAccessGuard}）から得ているため、
-     * {@code true} なら結果取得は必ず 200、{@code false} なら必ず 403 になる。</p>
+     * {@code true} なら結果取得は必ず 200、{@code false} なら必ず 403 になる。
+     * 匿名アンケートの結果を伏せている間も {@code false}（理由は {@link #resultsWithheldReason}）。</p>
      */
     @io.swagger.v3.oas.annotations.media.Schema(
             description = "この閲覧者がアンケート結果を閲覧できるか。true なら結果取得 API は 200、"
                     + "false なら 403 を返す（結果取得の 403 プローブは不要）",
             example = "true")
     private final Boolean viewerCanViewResults;
+
+    /**
+     * 匿名アンケートの結果を伏せている理由（CMP-261231-0026）。本来なら結果を見られる閲覧者にだけ非 null になり、
+     * そのとき {@link #viewerCanViewResults} は false。見る権限が無い者には、理由を漏らさないよう null を返す。
+     */
+    @io.swagger.v3.oas.annotations.media.Schema(
+            description = "匿名アンケートの結果を伏せている理由。BEFORE_CLOSE = 締切前、FEW_RESPONDENTS = 回答者5人未満。"
+                    + "伏せていないとき、または閲覧者に結果を見る権限が無いときは null",
+            nullable = true, example = "BEFORE_CLOSE")
+    private final com.mannschaft.app.survey.ResultsWithheldReason resultsWithheldReason;
 
     /**
      * この応答を受け取る閲覧者が、当該アンケートの<b>管理操作</b>（締切・設問追加・公開・削除・
@@ -82,17 +93,20 @@ public class SurveyDetailResponse {
      * @param survey               アンケート本体（null 不可でない場合は全フィールド null で構築される）
      * @param questions            設問一覧（null 可）
      * @param viewerCanViewResults 閲覧者が結果を閲覧できるか
+     * @param resultsWithheldReason 匿名アンケートの結果を伏せている理由（伏せていない・権限が無いなら null）
      * @param viewerCanManage      閲覧者が管理操作を行えるか（CMP-041）
      * @param viewerCanViewTeamBreakdown 閲覧者がチーム別内訳を取得できるか（CMP-041）
      * @return フラット形の詳細レスポンス
      */
     public static SurveyDetailResponse of(SurveyResponse survey, List<QuestionResponse> questions,
                                           boolean viewerCanViewResults,
+                                          com.mannschaft.app.survey.ResultsWithheldReason resultsWithheldReason,
                                           boolean viewerCanManage,
                                           boolean viewerCanViewTeamBreakdown) {
         SurveyDetailResponseBuilder builder = SurveyDetailResponse.builder()
                 .questions(questions)
                 .viewerCanViewResults(viewerCanViewResults)
+                .resultsWithheldReason(resultsWithheldReason)
                 .viewerCanManage(viewerCanManage)
                 .viewerCanViewTeamBreakdown(viewerCanViewTeamBreakdown);
         if (survey == null) {

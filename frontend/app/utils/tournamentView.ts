@@ -4,7 +4,13 @@
  * ログイン後の大会画面（共有 DTO）と公開ページ（公開専用 DTO `tournament.dto.publicview`）は型が違うため、
  * components/tournament/ の共通部品は表示に要る最小の形（本ファイルの *View）で受ける（CMP-261216-1827）。
  * ログイン後の写像は従来の表示（名前・順位 null は「-」、数値 null は 0）を保ち、公開ページの写像は
- * 名前・数値 null を null のまま渡して「—」で出す（AC-19）。
+ * 数値 null を null のまま渡して「—」で出す（AC-19）。
+ *
+ * 公開ページのチーム名が null（BE `PublicTournamentQueryService#resolveTeams` が名前を出さない: 参加登録の表示名が無く、
+ * チームが主催組織に ACTIVE 加盟していない〔非加盟・離脱・申請中〕・アーカイブ済み・削除済み、または参加行が無い）のときは
+ * 「—」ではなく中立な語（{@link PublicFixtureLabels.hiddenTeam}。「非表示のチーム」）で出す。「—」は値の欠け・対戦表の対角と
+ * 見分けがつかないため（CMP-261216-1827 確認アリシゼーション B）。加盟中の非公開チームは名前が出るので「非公開」とは呼ばない。
+ * 名前・参加 ID は出さない。
  */
 import type {
   PublicFixture,
@@ -66,12 +72,20 @@ export function publicTeamHref(slug: string | null | undefined): string | null {
   return slug ? `/public/teams/${encodeURIComponent(slug)}` : null
 }
 
-/** 公開ページの順位表（公開専用 DTO）。null は null のまま（表示は「—」）。 */
-export function standingRowsFromPublic(rows: PublicStanding[]): StandingRowView[] {
+/** 名前（空白だけは無いものとみなす）。無ければ null。 */
+function nameOf(team: PublicTeamRef | null | undefined): string | null {
+  return team?.displayName?.trim() || null
+}
+
+/**
+ * 公開ページの順位表（公開専用 DTO）。数値の null は null のまま（表示は「—」）。
+ * チーム名を解決できない行は `hiddenTeam`（「非表示のチーム」）。省略時は null のまま。
+ */
+export function standingRowsFromPublic(rows: PublicStanding[], hiddenTeam?: string): StandingRowView[] {
   return rows.map((s, i) => ({
     key: s.team?.participantId ?? `row-${i}`,
     rank: s.rank ?? null,
-    teamName: s.team?.displayName ?? null,
+    teamName: nameOf(s.team) ?? hiddenTeam ?? null,
     teamHref: publicTeamHref(s.team?.teamSlug),
     played: s.played ?? null,
     wins: s.wins ?? null,
@@ -89,11 +103,14 @@ export function standingRowsFromPublic(rows: PublicStanding[]): StandingRowView[
 // マトリクス
 // ──────────────────────────────────────────────────
 
-/** 公開ページのマトリクスをグリッド化の入力へ（参加 ID の無い枠は捨てる。名前 null は null のまま）。 */
-export function matrixSourceFromPublic(matrix: PublicMatrix | null | undefined): MatrixGridSource {
+/**
+ * 公開ページのマトリクスをグリッド化の入力へ（参加 ID の無い枠は捨てる）。
+ * チーム名を解決できない枠は `hiddenTeam`（「非表示のチーム」）。省略時は null のまま。
+ */
+export function matrixSourceFromPublic(matrix: PublicMatrix | null | undefined, hiddenTeam?: string): MatrixGridSource {
   const participants = (matrix?.participants ?? [])
     .filter((p): p is PublicTeamRef & { participantId: number } => p?.participantId != null)
-    .map(p => ({ participantId: p.participantId, teamName: p.displayName ?? null }))
+    .map(p => ({ participantId: p.participantId, teamName: nameOf(p) ?? hiddenTeam ?? null }))
   const cells: MatrixGridSource['cells'] = {}
   for (const [key, c] of Object.entries(matrix?.cells ?? {})) {
     cells[key] = { matchId: c.matchId ?? null, homeScore: c.homeScore ?? null, awayScore: c.awayScore ?? null, result: c.result ?? '' }
@@ -115,6 +132,8 @@ export interface FixtureRowView {
   awayScore: number | null
   /** 試合の状態（SCHEDULED / IN_PROGRESS / COMPLETED / POSTPONED / CANCELLED）。 */
   status: string | null
+  /** 不戦勝（result=BYE。相手のいない枠）。札の状態は「不戦勝」と出す。 */
+  bye?: boolean
 }
 
 export interface FixtureGroupView {
@@ -132,8 +151,12 @@ export interface MatchdayView {
 }
 
 export interface PublicFixtureLabels {
-  /** 枠にチームが入っていない（BYE・未確定）ときの表示。 */
+  /** 枠にチームが入っていない（勝ち上がり待ちなどで未確定）ときの表示。 */
   tbd: string
+  /** 不戦勝（BYE）の試合で、相手のいない側の枠の表示（「相手なし」）。 */
+  noOpponent: string
+  /** チームはいるが名前を解決できない（BE が displayName を null にする）ときの表示（「非表示のチーム」）。 */
+  hiddenTeam: string
   /** 節の名前が無いときの見出し（節の番号から作る）。 */
   round: (n: number) => string
   /**
@@ -143,23 +166,55 @@ export interface PublicFixtureLabels {
   dayKey?: (iso: string) => string
 }
 
-/** 枠の表示名: 枠が空（BYE・未確定）は未定、チームはいるが名前を解決できない（D-3）は「—」。 */
-export function publicSlotName(team: PublicTeamRef | null | undefined, tbd: string): string {
-  if (!team) return tbd
-  const name = team.displayName?.trim()
-  return name || EMPTY_MARK
+/**
+ * 枠の表示名: 枠が空（未確定）は未定、チームはいるが名前を解決できない（D-3）は「非表示のチーム」。
+ * 名前・参加 ID は出さない。
+ */
+export function publicSlotName(
+  team: PublicTeamRef | null | undefined,
+  labels: Pick<PublicFixtureLabels, 'tbd' | 'hiddenTeam'>,
+): string {
+  if (!team) return labels.tbd
+  return nameOf(team) ?? labels.hiddenTeam
+}
+
+/** 不戦勝（BYE）の試合か。BE の生成も実機の seed も result=BYE で、片方の枠が空（DDL の備考）。 */
+export function isByeFixture(f: Pick<PublicFixture, 'result'>): boolean {
+  return f.result === 'BYE'
+}
+
+/**
+ * 不戦勝で勝ち上がる側。チームのいる側（片方だけ空の枠）で決める。勝者 ID は BE の生成では入らず seed では入るので、
+ * 勝者 ID に頼らずどちらの形でも同じ側に印が付くようにする。両方空・両方いるときは勝者 ID の側、それも無ければ null。
+ */
+function byeSideOf(f: PublicFixture): 'home' | 'away' | null {
+  if (!isByeFixture(f)) return null
+  if (f.home && !f.away) return 'home'
+  if (f.away && !f.home) return 'away'
+  const w = f.winnerParticipantId
+  if (w != null && f.home?.participantId === w) return 'home'
+  if (w != null && f.away?.participantId === w) return 'away'
+  return null
+}
+
+/** 試合の枠の表示名。不戦勝の試合の空の枠は「相手なし」（勝ち上がり待ちの「未定」と分ける）。 */
+function fixtureSlotName(f: PublicFixture, side: 'home' | 'away', labels: PublicFixtureLabels): string {
+  const team = side === 'home' ? f.home : f.away
+  if (!team && isByeFixture(f)) return labels.noOpponent
+  return publicSlotName(team, labels)
 }
 
 function publicFixtureRow(f: PublicFixture, index: number, labels: PublicFixtureLabels): FixtureRowView {
   return {
     id: f.id ?? `fx-${index}`,
-    homeName: publicSlotName(f.home, labels.tbd),
+    homeName: fixtureSlotName(f, 'home', labels),
     homeHref: publicTeamHref(f.home?.teamSlug),
-    awayName: publicSlotName(f.away, labels.tbd),
+    awayName: fixtureSlotName(f, 'away', labels),
     awayHref: publicTeamHref(f.away?.teamSlug),
     homeScore: f.homeScore ?? null,
     awayScore: f.awayScore ?? null,
     status: f.status ?? null,
+    bye: isByeFixture(f),
   }
 }
 
@@ -196,6 +251,8 @@ export interface BracketMatchView {
   homeWon: boolean
   awayWon: boolean
   status: string | null
+  /** 不戦勝で勝ち上がる側（点数の位置に「不戦勝」の印を出す。太字にはしない）。BYE でなければ null。 */
+  byeSide?: 'home' | 'away' | null
 }
 
 export interface BracketRoundView {
@@ -213,6 +270,7 @@ const DECIDED_RESULTS: ReadonlySet<string> = new Set(['HOME_WIN', 'AWAY_WIN', 'F
  * BYE（相手のいない枠）は試合をしていないので「勝ち」ではない。BE の生成は result=BYE を入れるだけで winner を入れないが、
  * 実機検証の seed などで BYE に勝ち上がる側の winnerParticipantId が入っていることがあり、winnerParticipantId だけで太字に
  * すると相手が未定・非公開の枠の側が勝ちに見えた（CMP-261216-1827 アリシゼーション）。点数の無い未戦の試合も同じ。
+ * BYE で勝ち上がる側は太字ではなく「不戦勝」の印で示す（{@link BracketMatchView.byeSide}。確認アリシゼーション A）。
  */
 export function hasDecidedResult(f: Pick<PublicFixture, 'homeScore' | 'awayScore' | 'result'>): boolean {
   if (f.result != null && DECIDED_RESULTS.has(f.result)) return true
@@ -248,13 +306,14 @@ export function bracketRoundsFromPublic(
           const winner = hasDecidedResult(f) ? f.winnerParticipantId : null
           return {
             id: f.id ?? `bm-${mi}-${fi}`,
-            homeName: publicSlotName(f.home, opts.tbd),
-            awayName: publicSlotName(f.away, opts.tbd),
+            homeName: fixtureSlotName(f, 'home', opts),
+            awayName: fixtureSlotName(f, 'away', opts),
             homeScore: f.homeScore ?? null,
             awayScore: f.awayScore ?? null,
             homeWon: winner != null && f.home?.participantId === winner,
             awayWon: winner != null && f.away?.participantId === winner,
             status: f.status ?? null,
+            byeSide: byeSideOf(f),
           }
         })
       return { key: md.id ?? `round-${mi}`, title: matchdayTitle(md, opts), matches }

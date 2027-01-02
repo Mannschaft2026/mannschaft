@@ -482,6 +482,8 @@
       "venue_tbd": "Venue TBD",
       "date_tbd": "Date TBD",
       "tbd_participant": "TBD",
+      "no_opponent": "No opponent",
+      "bye": "Bye",
       "versus": "vs",
       "empty": "No fixtures yet",
       "load_failed": "Failed to load fixtures",

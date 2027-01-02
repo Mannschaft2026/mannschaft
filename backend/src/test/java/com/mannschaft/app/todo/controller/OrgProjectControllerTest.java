@@ -19,6 +19,8 @@ import com.mannschaft.app.todo.dto.ProjectResponse;
 import com.mannschaft.app.todo.policy.ProjectAction;
 import com.mannschaft.app.todo.security.ProjectAccessGuard;
 import com.mannschaft.app.todo.service.ProjectService;
+import com.mannschaft.app.todo.service.ProjectWriteTransaction;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import com.mannschaft.app.todo.service.TodoService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -43,12 +45,14 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Set;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.BDDMockito.given;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
@@ -90,6 +94,12 @@ class OrgProjectControllerTest {
     private ProjectService projectService;
 
     @Mock
+    private ProjectWriteTransaction projectWriteTransaction;
+
+    @Mock
+    private TodoWriteLifecycleService lifecycle;
+
+    @Mock
     private TodoService todoService;
 
     @Mock
@@ -119,6 +129,12 @@ class OrgProjectControllerTest {
 
     @BeforeEach
     void setUp() {
+        given(projectWriteTransaction.write(any(), any())).willAnswer(invocation ->
+                invocation.<Supplier<?>>getArgument(1).get());
+        doAnswer(invocation -> {
+            invocation.<Runnable>getArgument(1).run();
+            return null;
+        }).when(projectWriteTransaction).run(any(), any());
         objectMapper = new ObjectMapper().registerModule(new JavaTimeModule());
         DefaultFormattingConversionService conversionService = new DefaultFormattingConversionService();
         conversionService.addConverter(new OrgScopeIdConverter(organizationService));

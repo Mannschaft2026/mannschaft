@@ -6,7 +6,10 @@ import com.mannschaft.app.common.ScopeContentAccessGate;
 import com.mannschaft.app.common.visibility.ReferenceType;
 import com.mannschaft.app.supportaccess.SupportAccessErrorCode;
 import com.mannschaft.app.supportaccess.context.SupportAccessContextHolder;
+import com.mannschaft.app.survey.ResultsWithheldReason;
+import com.mannschaft.app.survey.SurveyErrorCode;
 import com.mannschaft.app.survey.entity.SurveyEntity;
+import com.mannschaft.app.survey.repository.SurveyResponseRepository;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -33,6 +36,10 @@ import org.springframework.stereotype.Component;
  *       すべて {@code SurveyVisibilityResolver} が一元処理する。</li>
  * </ol>
  *
+ * <p>権限があっても、匿名アンケートの結果は締切後かつ回答者
+ * {@value #MIN_RESPONDENTS_FOR_DETAIL_EXPORT} 人以上になるまで伏せる（{@link #resultsWithheldReason}。
+ * CMP-261231-0026）。回答内容を返す経路は、権限の判定に続けて必ずこれも確かめること。</p>
+ *
  * <p>未認証（{@code userId == null}）・実体不在は fail-closed で {@code false} を返す。</p>
  *
  * <p><b>命名について</b>: 末尾の {@code AccessGuard} は飾りではない。
@@ -48,11 +55,51 @@ import org.springframework.stereotype.Component;
 @RequiredArgsConstructor
 public class SurveyResultAccessGuard {
 
+    /** 回答の詳細を見せる最小の回答者数（ちょうどこの人数で見せる）。 */
+    public static final int MIN_RESPONDENTS_FOR_DETAIL_EXPORT = 5;
+
     private final ContentVisibilityChecker contentVisibilityChecker;
     private final ScopeContentAccessGate scopeContentAccessGate;
+    private final SurveyResponseRepository responseRepository;
 
     /**
-     * 結果を閲覧できるかを判定する。
+     * 匿名アンケートの結果を伏せる理由を返す（CMP-261231-0026）。見せてよければ {@code null}。
+     *
+     * <p>1人答えるたびに結果と「回答済みの人」が同時に変わると誰の回答か推定できるため、立場による例外は無い。
+     * 閲覧者の権限は見ないので、権限が無い者に理由を漏らさないよう権限の判定の後に呼ぶ。
+     * 記名アンケートと締切前は問い合わせを発行しない。</p>
+     */
+    public ResultsWithheldReason resultsWithheldReason(SurveyEntity survey) {
+        if (!Boolean.TRUE.equals(survey.getIsAnonymous()) || !survey.isPastClose()) {
+            return withheldBeforeClose(survey);
+        }
+        return responseRepository.countDistinctUsersBySurveyId(survey.getId()) < MIN_RESPONDENTS_FOR_DETAIL_EXPORT
+                ? ResultsWithheldReason.FEW_RESPONDENTS : null;
+    }
+
+    /**
+     * {@link #resultsWithheldReason} のうち、問い合わせの要らない締切前の判定だけを行う。
+     * 作成・複製した直後（必ず下書き＝締切前）の応答に使う。予約バッチからも呼ばれる作成処理が回答を読まないようにする。
+     */
+    public static ResultsWithheldReason withheldBeforeClose(SurveyEntity survey) {
+        return Boolean.TRUE.equals(survey.getIsAnonymous()) && !survey.isPastClose()
+                ? ResultsWithheldReason.BEFORE_CLOSE : null;
+    }
+
+    /** 匿名アンケートの結果を伏せる間は 403 で断る。権限の判定の後に呼ぶ。 */
+    public void requireResultsDisclosed(SurveyEntity survey) {
+        ResultsWithheldReason reason = resultsWithheldReason(survey);
+        if (reason != null) {
+            throw new BusinessException(switch (reason) {
+                case BEFORE_CLOSE -> SurveyErrorCode.ANONYMOUS_RESULTS_BEFORE_CLOSE;
+                case FEW_RESPONDENTS -> SurveyErrorCode.ANONYMOUS_RESULTS_FEW_RESPONDENTS;
+            });
+        }
+    }
+
+    /**
+     * 結果を閲覧する<b>権限</b>があるかを判定する。匿名アンケートを伏せる条件は含まないので、
+     * 回答内容を返す前に {@link #resultsWithheldReason} も確かめること。
      *
      * <p>可視性基盤の呼び出しは 1 回だけであり、作成者の場合はそれすら発行しない
      * （詳細取得に判定を載せても余分なクエリが増えないようにするため）。</p>

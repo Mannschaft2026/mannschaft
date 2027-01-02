@@ -607,7 +607,7 @@ watch(activeTab, (tab) => {
               <GuardedLink
                 :to="`/public/organizations/${orgSlug}/tournaments`"
                 data-testid="public-tournaments-view-all"
-                class="inline-flex items-center gap-1 text-sm text-primary hover:underline"
+                class="inline-flex min-h-11 items-center gap-1 text-sm text-primary hover:underline"
               >
                 {{ t('public.tournaments.viewAll') }}
                 <i class="pi pi-arrow-right text-xs" aria-hidden="true" />

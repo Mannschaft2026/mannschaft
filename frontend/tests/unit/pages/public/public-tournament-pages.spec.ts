@@ -329,14 +329,15 @@ describe('AC-19 0 件・未計算・名前 null・日時 null', () => {
     expect(item.text()).not.toContain('null')
   })
 
-  it('AC-19 名前 null のチームは順位表・結果・マトリクスで「—」、日時 null は日付未定', async () => {
+  // 名前 null は「—」ではなく中立な語（非表示のチーム）。「—」は値の欠け・対戦表の対角と見分けがつかない（CMP-261216-1827 確認アリシゼーション B）
+  it('AC-19 名前 null のチームは順位表・結果・マトリクスで「非表示のチーム」、日時 null は日付未定', async () => {
     setupDetail('LEAGUE')
     const w = await render(PublicTournamentDetailPage)
-    expect(w.find('[data-testid="standings-table"]').text()).toContain('—')
+    expect(w.find('[data-testid="standings-table"]').text()).toContain('tournament.publicPage.hiddenTeam')
     const results = w.find('[data-testid="tournament-matchday-results"]')
-    expect(results.text()).toContain('—')
+    expect(results.text()).toContain('tournament.publicPage.hiddenTeam')
     expect(results.text()).toContain('match.fixtures.date_tbd')
-    expect(w.find('[data-testid="matrix-table"]').text()).toContain('—')
+    expect(w.find('[data-testid="matrix-table"]').text()).toContain('tournament.publicPage.hiddenTeam')
     expect(w.text()).not.toContain('null')
     expect(w.text()).not.toContain('undefined')
   })
