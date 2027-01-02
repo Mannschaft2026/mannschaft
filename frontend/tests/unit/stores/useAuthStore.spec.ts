@@ -3,9 +3,10 @@ import { createPinia, setActivePinia } from 'pinia'
 import { mockNuxtImport } from '@nuxt/test-utils/runtime'
 import { useAuthStore } from '../../../app/stores/useAuthStore'
 
-const { teamClear, organizationClear, chatClear, actionMemoClear, navigateToMock, disarmMock } = vi.hoisted(() => ({
+const { teamClear, organizationClear, chatClear, actionMemoClear, inboxClear, navigateToMock, disarmMock } = vi.hoisted(() => ({
   teamClear: vi.fn(),
   actionMemoClear: vi.fn(),
+  inboxClear: vi.fn(),
   organizationClear: vi.fn(),
   chatClear: vi.fn(),
   navigateToMock: vi.fn(),
@@ -35,6 +36,7 @@ mockNuxtImport('navigateTo', () => (...args: unknown[]) => navigateToMock(...arg
 mockNuxtImport('useChatTabsStore', () => () => ({ clearAll: chatClear }))
 mockNuxtImport('disarmProactiveRefresh', () => () => disarmMock())
 mockNuxtImport('useActionMemoStore', () => () => ({ clear: actionMemoClear }))
+mockNuxtImport('useInboxStore', () => () => ({ clear: inboxClear }))
 
 describe('useAuthStore.logout', () => {
   beforeEach(() => {
@@ -43,6 +45,7 @@ describe('useAuthStore.logout', () => {
     organizationClear.mockClear()
     chatClear.mockClear()
     actionMemoClear.mockClear()
+    inboxClear.mockClear()
     navigateToMock.mockReset()
     disarmMock.mockReset()
   })
@@ -55,6 +58,8 @@ describe('useAuthStore.logout', () => {
     expect(chatClear).toHaveBeenCalledOnce()
     // CMP-261123-1201: 行動メモの利用者固有状態（公開した投稿 ID 等）を次の利用者へ持ち越さない
     expect(actionMemoClear).toHaveBeenCalledOnce()
+    // CMP-270101-0902: 受信箱の件数・一覧を次の利用者へ持ち越さない
+    expect(inboxClear).toHaveBeenCalledOnce()
     expect(disarmMock).toHaveBeenCalledOnce()
     expect(navigateToMock).toHaveBeenCalledWith('/login')
   })
