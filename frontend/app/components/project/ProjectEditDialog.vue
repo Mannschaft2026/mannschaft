@@ -49,7 +49,7 @@ watch(visible, (open) => {
     </div>
     <template #footer>
       <Button :label="t('project.dialog.cancel')" text @click="visible = false" />
-      <Button :label="t('project.dialog.update')" @click="emit('save', localForm)" />
+      <Button :label="t('project.dialog.update')" @click="emit('save', { ...localForm })" />
     </template>
   </Dialog>
 </template>
