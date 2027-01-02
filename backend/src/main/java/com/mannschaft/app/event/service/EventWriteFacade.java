@@ -11,6 +11,9 @@ import com.mannschaft.app.event.dto.CreateRegistrationRequest;
 import com.mannschaft.app.event.dto.EventDetailResponse;
 import com.mannschaft.app.event.dto.EventRsvpRequest;
 import com.mannschaft.app.event.dto.EventRsvpResponseDto;
+import com.mannschaft.app.event.dto.RollCallEntryRequest;
+import com.mannschaft.app.event.dto.RollCallSessionRequest;
+import com.mannschaft.app.event.dto.RollCallSessionResponse;
 import com.mannschaft.app.event.dto.RegistrationResponse;
 import com.mannschaft.app.event.dto.UpdateEventRequest;
 import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
@@ -32,6 +35,7 @@ public class EventWriteFacade {
     private final TeamWaiverScopeLifecycleQuery teams;
     private final OrganizationWaiverScopeLifecycleQuery organizations;
     private final EventWriteTransaction writeTransaction;
+    private final EventRollCallService rollCalls;
     private final EventService events;
     private final EventRegistrationService registrations;
     private final EventRsvpService rsvp;
@@ -42,6 +46,20 @@ public class EventWriteFacade {
         // メソッド認可から世代取得までの削除も、取得後の生存確認で拒否する。
         requireLiveParent(scope);
         return writeTransaction.execute(scope, () -> events.createEvent(type, scopeId, userId, request));
+    }
+
+    public RollCallSessionResponse submitRollCall(
+            Long teamId, Long eventId, Long operatorUserId, RollCallSessionRequest request) {
+        var scope = authorizeWrite(EventScopeType.TEAM, teamId, eventId, operatorUserId);
+        return writeTransaction.execute(scope, () -> rollCalls.submitRollCall(eventId, teamId, operatorUserId, request));
+    }
+
+    public void patchRollCall(Long teamId, Long eventId, Long userId, Long operatorUserId, RollCallEntryRequest entry) {
+        var scope = authorizeWrite(EventScopeType.TEAM, teamId, eventId, operatorUserId);
+        writeTransaction.execute(scope, () -> {
+            rollCalls.patchRollCallEntry(eventId, userId, entry, operatorUserId);
+            return null;
+        });
     }
 
     public EventDetailResponse update(EventScopeType type, Long scopeId, Long eventId, Long userId,
