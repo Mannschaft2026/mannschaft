@@ -782,6 +782,13 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             assertNoTraceInTeamNotices(who, t3, o.label(), feed);
         }
 
+        private List<String> fieldNames(JsonNode node) {
+            assertThat(node.isObject()).as("JSON のオブジェクト: " + node).isTrue();
+            List<String> names = new ArrayList<>();
+            node.fieldNames().forEachRemaining(names::add);
+            return names;
+        }
+
         /** 単件の既読・read-batch の実測（状態・応答本文・既読行）。read-batch は同じ元・同じ宛先の別の告知（双子）で測る。 */
         private record ReadObserved(String label, int singleStatus, String singleBody, long singleRows,
                                     int batchStatus, String batchBody, int batchMarked, long batchRows,
@@ -820,8 +827,26 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
             return r;
         }
 
-        /** 既読の応答本文に、告知の題名・抜粋・元の ID・元の種別・本文の鍵が無いこと（既読の結果に依らず主張する）。 */
-        private void assertReadResponsesCarryNoContent(ReadObserved r, AnnouncementFeedEntity feed) {
+        /**
+         * 既読の応答の契約を完全に固定する（Codex 検分 1134d 中1）: ルートの鍵は {@code data} だけ、単件の {@code data} の鍵は
+         * {@code id}・{@code isRead} だけで id は対象の告知・isRead は true、read-batch の {@code data} の鍵は {@code markedCount}
+         * だけで値は 1。あわせて、告知の題名・抜粋・元の ID・元の種別・本文の鍵が応答の文字列に無いことも主張する。
+         */
+        private void assertReadResponsesCarryNoContent(ReadObserved r, AnnouncementFeedEntity feed) throws Exception {
+            JsonNode single = objectMapper.readTree(r.singleBody());
+            assertThat(fieldNames(single)).as(r.label() + " 単件の既読の応答のルートの鍵").containsExactly("data");
+            assertThat(fieldNames(single.path("data"))).as(r.label() + " 単件の既読の応答の data の鍵")
+                    .containsExactlyInAnyOrder("id", "isRead");
+            assertThat(single.path("data").path("id").isIntegralNumber()).as(r.label() + " data.id は整数").isTrue();
+            assertThat(single.path("data").path("id").asLong()).as(r.label() + " data.id は対象の告知").isEqualTo(feed.getId());
+            assertThat(single.path("data").path("isRead").isBoolean()).as(r.label() + " data.isRead は真偽値").isTrue();
+            assertThat(single.path("data").path("isRead").asBoolean()).as(r.label() + " data.isRead").isTrue();
+            JsonNode batch = objectMapper.readTree(r.batchBody());
+            assertThat(fieldNames(batch)).as(r.label() + " read-batch の応答のルートの鍵").containsExactly("data");
+            assertThat(fieldNames(batch.path("data"))).as(r.label() + " read-batch の応答の data の鍵")
+                    .containsExactly("markedCount");
+            assertThat(batch.path("data").path("markedCount").isIntegralNumber()).isTrue();
+            assertThat(batch.path("data").path("markedCount").asInt()).as(r.label() + " markedCount").isEqualTo(1);
             for (String body : List.of(r.singleBody(), r.batchBody())) {
                 assertThat(body).as(r.label() + " の既読の応答に題名・抜粋が無い")
                         .doesNotContain(feed.getTitleCache(), feed.getExcerptCache(),
@@ -840,7 +865,7 @@ class OrgAnnouncementTeamSelectionReadbackIT extends AbstractMySqlIntegrationTes
          * markedCount だけで、題名・抜粋・元の情報は返さない（{@link #assertReadResponsesCarryNoContent}）。この増加を是正する
          * （既読も元の資格で絞る）なら、ここの期待を反転させること（期待を緩めて通さない）。
          */
-        private void assertReadEligibility(ReadObserved r, AnnouncementFeedEntity feed) {
+        private void assertReadEligibility(ReadObserved r, AnnouncementFeedEntity feed) throws Exception {
             assertThat(r.singleStatus()).as(r.label() + "【既読資格の増加の記録】単件の既読が通る").isEqualTo(200);
             assertThat(r.singleRows()).as(r.label() + " 単件の既読で既読行が書かれる").isEqualTo(1);
             assertThat(r.batchStatus()).as(r.label() + " read-batch").isEqualTo(200);
