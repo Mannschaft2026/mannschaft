@@ -3,7 +3,7 @@ import { useOrganizationStore } from './useOrganizationStore'
 import { useTeamStore } from './useTeamStore'
 import { useScopeFoldersStore } from '~/composables/useScopeFoldersStore'
 import { clearUnknownCreations } from '~/composables/unknownCreations'
-import { clearBellBadge } from '~/composables/useBellBadge'
+import { clearBellBadge } from '~/composables/bellBadgeState'
 
 interface AuthUser {
   id: number

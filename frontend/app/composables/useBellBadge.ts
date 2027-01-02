@@ -1,27 +1,5 @@
+import { bellBadgeState, resetBellBadgeState } from '~/composables/bellBadgeState'
 import { getAuthSessionContext, type AuthSessionSnapshot } from '~/composables/authSessionContext'
-
-/** 件数と、それを取り直した要求の番号。どの画面から取り直しても順序が分かるよう、番号も共有する。 */
-function bellState() {
-  return {
-    count: useState<number>('badge:notifCount', () => 0),
-    latest: useState<number>('badge:notifRequest', () => 0),
-  }
-}
-
-/** 0 にする。番号も進め、先に出した要求の応答が後から届いても戻さない。 */
-function reset({ count, latest }: ReturnType<typeof bellState>): void {
-  latest.value += 1
-  count.value = 0
-}
-
-/**
- * 前の利用者の件数を捨てる（ログアウト時に useAuthStore から呼ぶ）。
- *
- * 件数は Nuxt アプリの useState にあるので、アプリの外（ストアだけを動かす場面）では捨てるものが無い。
- */
-export function clearBellBadge(): void {
-  tryUseNuxtApp()?.runWithContext(() => reset(bellState()))
-}
 
 /**
  * ヘッダーのベルの未読件数（NotificationBell と共有する状態）を、操作の直後に BE の値へ合わせる。
@@ -32,7 +10,7 @@ export function useBellBadge() {
   const { getUnreadCount } = useNotificationApi()
   const { captureQuiet } = useErrorReport()
   const session = getAuthSessionContext(useAuthStore())
-  const state = bellState()
+  const state = bellBadgeState()
   const { count, latest } = state
 
   /**
@@ -53,7 +31,7 @@ export function useBellBadge() {
 
   /** 全件既読のあと、取り直さずその場で 0 にする。操作中にアカウントが替わっていたら何もしない。 */
   function resetBellBadge(snapshot: AuthSessionSnapshot): void {
-    if (session.current(snapshot)) reset(state)
+    if (session.current(snapshot)) resetBellBadgeState(state)
   }
 
   return { captureSession: session.capture, syncBellBadge, resetBellBadge }
