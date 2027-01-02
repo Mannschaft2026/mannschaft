@@ -592,6 +592,82 @@ test.describe('M1: MEMBER のキャンセル2択（この回だけ / この回�
       expect(hoursRes.status(), 'MEMBER は営業時間を変更できない').toBe(403)
     })
   })
+
+  test('M1-mobile: 自分の予約の状態と取消を狭い画面で表示・操作できる', async ({ page, tokens }, testInfo) => {
+    const longName = '長い予約対象名'.repeat(6)
+    const ctx = await playwrightRequest.newContext()
+    let mobileLineId: number
+    let slotId: number
+    try {
+      mobileLineId = await createLine(ctx, tokens.admin, teamSlug, longName)
+      slotId = await createManualSlot(ctx, tokens.admin, teamSlug, {
+        lineId: mobileLineId, slotDate: addDaysIso(day.iso, 2), startTime: '14:00:00', endTime: '15:00:00', capacity: 1,
+      })
+    }
+    finally {
+      await ctx.dispose()
+    }
+    const reservationId = await withApi(MEMBER_EMAIL, MEMBER_PASSWORD, async (memberCtx, token) => {
+      const response = await memberCtx.post(`${BE_API}/teams/${teamSlug}/reservations`, {
+        headers: authHeaders(token), data: { reservationSlotId: slotId, lineId: mobileLineId, userNote: 'mobile E2E' },
+      })
+      expect(response.ok(), `予約作成: ${response.status()} ${await response.text()}`).toBe(true)
+      return ((await response.json()).data as { id: number }).id
+    })
+
+    try {
+      for (const width of [360, 390]) {
+        await page.setViewportSize({ width, height: 844 })
+        await gotoReservationsAs(page, MEMBER_EMAIL, MEMBER_PASSWORD, teamSlug)
+        await page.getByRole('tab', { name: '自分の予約' }).click()
+        const list = page.getByTestId('reservation-list')
+        const row = list.getByRole('row').filter({ hasText: longName }).filter({ has: page.getByTestId('my-reservation-cancel') })
+        await expect(row).toHaveCount(1, { timeout: 20_000 })
+        const scroll = list.locator('.p-datatable-table-container')
+        const dimensions = await scroll.evaluate((el) => ({
+          client: el.clientWidth,
+          content: el.scrollWidth,
+          overflow: getComputedStyle(el).overflowX,
+          pageWidth: document.documentElement.scrollWidth,
+        }))
+        expect(dimensions.content).toBeGreaterThan(dimensions.client)
+        expect(['auto', 'scroll']).toContain(dimensions.overflow)
+        expect(dimensions.pageWidth).toBeLessThanOrEqual(width)
+        await row.scrollIntoViewIfNeeded()
+        await scroll.evaluate((el) => { el.scrollLeft = el.scrollWidth })
+        const status = row.locator('.p-tag').last()
+        const cancel = row.getByTestId('my-reservation-cancel')
+        const label = cancel.locator('.p-button-label')
+        for (const element of [status, cancel, label]) {
+          await expect(element).toBeVisible()
+          const geometry = await element.evaluate((el) => {
+            const rect = el.getBoundingClientRect()
+            const container = el.closest('.p-datatable-table-container')!.getBoundingClientRect()
+            return { left: rect.left, right: rect.right, containerLeft: container.left, containerRight: container.right, whiteSpace: getComputedStyle(el).whiteSpace }
+          })
+          expect(geometry.left).toBeGreaterThanOrEqual(Math.max(0, geometry.containerLeft))
+          expect(geometry.right).toBeLessThanOrEqual(Math.min(width, geometry.containerRight) + 1)
+          expect(geometry.whiteSpace).toBe('nowrap')
+        }
+        await testInfo.attach(`my-reservation-${width}px`, { body: await page.screenshot(), contentType: 'image/png' })
+        await cancel.click()
+        const dialog = page.getByRole('alertdialog')
+        await expect(dialog).toBeVisible()
+        await expect(dialog).toContainText('この予約をキャンセルしますか？')
+        await testInfo.attach(`my-reservation-confirm-${width}px`, { body: await page.screenshot(), contentType: 'image/png' })
+        await dialog.getByRole('button', { name: '戻る' }).click()
+        await expect(dialog).toBeHidden()
+      }
+    }
+    finally {
+      await withApi(MEMBER_EMAIL, MEMBER_PASSWORD, async (memberCtx, token) => {
+        const response = await memberCtx.post(`${BE_API}/reservations/${reservationId}/cancel`, {
+          headers: authHeaders(token), data: {},
+        })
+        expect(response.ok(), `テスト予約の後始末: ${response.status()} ${await response.text()}`).toBe(true)
+      })
+    }
+  })
 })
 
 // ============================================================================
