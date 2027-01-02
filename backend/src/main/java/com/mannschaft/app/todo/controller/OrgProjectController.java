@@ -4,6 +4,7 @@ import com.mannschaft.app.todo.security.TodoAccessGuard;
 import com.mannschaft.app.todo.policy.ProjectAction;
 import com.mannschaft.app.todo.policy.TodoAction;
 import com.mannschaft.app.common.ApiResponse;
+import com.mannschaft.app.common.CommonErrorCode;
 import com.mannschaft.app.common.PagedResponse;
 import com.mannschaft.app.common.SecurityUtils;
 import com.mannschaft.app.config.OrgScopeId;
@@ -20,7 +21,10 @@ import com.mannschaft.app.todo.dto.UpdateMilestoneRequest;
 import com.mannschaft.app.todo.dto.UpdateProjectRequest;
 import com.mannschaft.app.todo.security.ProjectAccessGuard;
 import com.mannschaft.app.todo.service.ProjectService;
+import com.mannschaft.app.todo.service.ProjectWriteTransaction;
+import com.mannschaft.app.todo.service.TodoMutationScope;
 import com.mannschaft.app.todo.service.TodoService;
+import com.mannschaft.app.todo.service.TodoWriteLifecycleService;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
@@ -57,6 +61,8 @@ import java.util.Set;
 public class OrgProjectController {
 
     private final ProjectService projectService;
+    private final ProjectWriteTransaction projectWriteTransaction;
+    private final TodoWriteLifecycleService lifecycle;
     private final TodoService todoService;
     // 認可の唯一の窓口。各 EP の先頭で操作の名前だけを渡す。
     private final ProjectAccessGuard projectAccessGuard;
@@ -90,11 +96,14 @@ public class OrgProjectController {
             @PathVariable("slug") OrgScopeId scopeId,
             @Valid @RequestBody CreateProjectRequest request) {
         Long orgId = scopeId.value();
+        TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.ORGANIZATION, orgId);
+        Long userId = SecurityUtils.getCurrentUserId();
         projectAccessGuard.authorizeScope(
-                ProjectAction.CREATE, TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
+                ProjectAction.CREATE, TodoScopeType.ORGANIZATION, orgId, userId);
+        lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(projectService.createProject(
-                        TodoScopeType.ORGANIZATION, orgId, request, SecurityUtils.getCurrentUserId()));
+                .body(projectWriteTransaction.write(scope, () ->
+                        projectService.createProject(TodoScopeType.ORGANIZATION, orgId, request, userId)));
     }
 
     /**
@@ -123,9 +132,11 @@ public class OrgProjectController {
             @PathVariable Long id,
             @Valid @RequestBody UpdateProjectRequest request) {
         Long orgId = scopeId.value();
+        TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.ORGANIZATION, orgId);
         projectAccessGuard.authorize(
                 ProjectAction.EDIT, id, TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(projectService.updateProject(id, request));
+        lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
+        return ResponseEntity.ok(projectWriteTransaction.write(scope, () -> projectService.updateProject(id, request)));
     }
 
     /**
@@ -138,9 +149,11 @@ public class OrgProjectController {
             @PathVariable("slug") OrgScopeId scopeId,
             @PathVariable Long id) {
         Long orgId = scopeId.value();
+        TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.ORGANIZATION, orgId);
         projectAccessGuard.authorize(
                 ProjectAction.EDIT, id, TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
-        projectService.deleteProject(id);
+        lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
+        projectWriteTransaction.run(scope, () -> projectService.deleteProject(id));
         return ResponseEntity.noContent().build();
     }
 
@@ -154,9 +167,11 @@ public class OrgProjectController {
             @PathVariable("slug") OrgScopeId scopeId,
             @PathVariable Long id) {
         Long orgId = scopeId.value();
+        TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.ORGANIZATION, orgId);
         projectAccessGuard.authorize(
                 ProjectAction.EDIT, id, TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(projectService.completeProject(id));
+        lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
+        return ResponseEntity.ok(projectWriteTransaction.write(scope, () -> projectService.completeProject(id)));
     }
 
     /**
@@ -169,9 +184,11 @@ public class OrgProjectController {
             @PathVariable("slug") OrgScopeId scopeId,
             @PathVariable Long id) {
         Long orgId = scopeId.value();
+        TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.ORGANIZATION, orgId);
         projectAccessGuard.authorize(
                 ProjectAction.EDIT, id, TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(projectService.reopenProject(id));
+        lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
+        return ResponseEntity.ok(projectWriteTransaction.write(scope, () -> projectService.reopenProject(id)));
     }
 
     // --- マイルストーン ---
@@ -202,10 +219,12 @@ public class OrgProjectController {
             @PathVariable Long id,
             @Valid @RequestBody CreateMilestoneRequest request) {
         Long orgId = scopeId.value();
+        TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.ORGANIZATION, orgId);
         projectAccessGuard.authorize(
                 ProjectAction.EDIT_MILESTONE, id, TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
+        lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
         return ResponseEntity.status(HttpStatus.CREATED)
-                .body(projectService.createMilestone(id, request));
+                .body(projectWriteTransaction.write(scope, () -> projectService.createMilestone(id, request)));
     }
 
     /**
@@ -220,9 +239,12 @@ public class OrgProjectController {
             @PathVariable Long mid,
             @Valid @RequestBody UpdateMilestoneRequest request) {
         Long orgId = scopeId.value();
+        TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.ORGANIZATION, orgId);
         projectAccessGuard.authorize(
                 ProjectAction.EDIT_MILESTONE, id, TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(projectService.updateMilestone(id, mid, request));
+        lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
+        return ResponseEntity.ok(projectWriteTransaction.write(scope,
+                () -> projectService.updateMilestone(id, mid, request)));
     }
 
     /**
@@ -236,9 +258,11 @@ public class OrgProjectController {
             @PathVariable Long id,
             @PathVariable Long mid) {
         Long orgId = scopeId.value();
+        TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.ORGANIZATION, orgId);
         projectAccessGuard.authorize(
                 ProjectAction.EDIT_MILESTONE, id, TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
-        projectService.deleteMilestone(id, mid);
+        lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
+        projectWriteTransaction.run(scope, () -> projectService.deleteMilestone(id, mid));
         return ResponseEntity.noContent().build();
     }
 
@@ -253,9 +277,12 @@ public class OrgProjectController {
             @PathVariable Long id,
             @PathVariable Long mid) {
         Long orgId = scopeId.value();
+        TodoMutationScope scope = lifecycle.readGeneration(TodoScopeType.ORGANIZATION, orgId);
         projectAccessGuard.authorize(
                 ProjectAction.COMPLETE_MILESTONE, id, TodoScopeType.ORGANIZATION, orgId, SecurityUtils.getCurrentUserId());
-        return ResponseEntity.ok(projectService.completeMilestone(id, mid));
+        lifecycle.requireLiveScope(scope, CommonErrorCode.COMMON_002);
+        return ResponseEntity.ok(projectWriteTransaction.write(scope,
+                () -> projectService.completeMilestone(id, mid)));
     }
 
     /**

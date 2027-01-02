@@ -9,7 +9,9 @@ import com.mannschaft.app.survey.dto.SurveyDetailResponse;
 import com.mannschaft.app.survey.service.SurveyAccessGuard;
 import com.mannschaft.app.survey.service.SurveyResultService;
 import com.mannschaft.app.survey.service.SurveyService;
+import com.mannschaft.app.survey.service.SurveyScopedWrite;
 import com.mannschaft.app.team.service.TeamService;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -24,6 +26,7 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.util.List;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -33,6 +36,7 @@ import static org.mockito.BDDMockito.given;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockStatic;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.lenient;
 
 /**
  * M0 フェーズ: SurveyController の scopeType 正準化テスト。
@@ -72,8 +76,19 @@ class SurveyControllerScopeTypeCanonicalTest {
         @Mock
         private OrganizationService organizationService;
 
+        @Mock
+        private SurveyScopedWrite scopedWrite;
+
         @InjectMocks
         private SurveyController controller;
+
+        @BeforeEach
+        void useScopeWriteCallback() {
+            lenient().when(scopedWrite.execute(any(), any(), any(), any())).thenAnswer(invocation -> {
+                invocation.getArgument(2, Runnable.class).run();
+                return invocation.<Supplier<?>>getArgument(3).get();
+            });
+        }
 
         @Test
         @DisplayName("teams → TEAM に正準化して createSurvey を呼ぶ")

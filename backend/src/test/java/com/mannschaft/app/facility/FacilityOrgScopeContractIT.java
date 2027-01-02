@@ -13,8 +13,11 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -26,14 +29,20 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.context.transaction.TestTransaction;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalTime;
+import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -69,6 +78,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @EnabledIf("com.mannschaft.app.support.test.AbstractMySqlIntegrationTest#isDockerAvailable")
 @DisplayName("facility ドメイン（施設/予約/設定/統計）ORGANIZATION スコープ認可契約テスト（Wave5）")
 class FacilityOrgScopeContractIT extends AbstractMySqlIntegrationTest {
+
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+    private final List<CommittedParent> committedParents = new ArrayList<>();
 
     @Autowired
     private MockMvc mockMvc;
@@ -744,15 +757,29 @@ class FacilityOrgScopeContractIT extends AbstractMySqlIntegrationTest {
     }
 
     private Long insertOrganization(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO organizations (name, org_type, visibility, hierarchy_visibility, "
-                                + "supporter_enabled, version, slug, created_at, updated_at) "
-                                + "VALUES (:name, 'OTHER', 'PUBLIC', 'NONE', 1, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM organizations WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        // 認可対象の親だけをコミットし、施設・ユーザー・認可行は試験TXでロールバックする。
+        String slug = "facility-auth-" + UUID.randomUUID().toString().replace("-", "").substring(0, 14);
+        TransactionTemplate tx = new TransactionTemplate(transactionManager);
+        tx.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        Long id = tx.execute(status -> TeamOrgFixtureHelper.insertOrganization(em, name, slug));
+        committedParents.add(new CommittedParent(id, slug));
+        return id;
+    }
+
+    @AfterEach
+    void deleteCommittedParents() {
+        TestTransaction.flagForRollback();
+        TestTransaction.end();
+        SecurityContextHolder.clearContext();
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            for (CommittedParent parent : committedParents) {
+                ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, "ORGANIZATION", parent.id());
+                em.createNativeQuery("DELETE FROM organizations WHERE id=:id AND slug=:slug")
+                        .setParameter("id", parent.id()).setParameter("slug", parent.slug()).executeUpdate();
+            }
+        });
+    }
+
+    private record CommittedParent(Long id, String slug) {
     }
 }
