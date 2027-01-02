@@ -26,6 +26,7 @@ import java.util.Collection;
 import java.util.List;
 import java.util.stream.LongStream;
 
+import static com.mannschaft.app.inbox.service.InboxRowFixtures.stubSource;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -52,14 +53,14 @@ class InboxAggregationReadCostTest {
 
     @BeforeEach
     void setUp() {
-        service = new InboxAggregationService(List.of(adapter), new InboxPriorityNormalizer(),
-                states, links, labels, suggestions, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class));
+        service = new InboxAggregationService(List.of(adapter),
+                states, links, labels, suggestions, org.mockito.Mockito.mock(com.mannschaft.app.common.featuregate.ExtendedScopeTypeGuard.class), 20_000);
     }
 
     @Test
     @DisplayName("summaryはカード数を維持しラベルと提案を一切読まない")
     void summarySkipsDisplayOnlyReads() {
-        given(adapter.fetch(eq(USER_ID), anyInt())).willReturn(List.of(item(1L)));
+        stubSource(adapter, List.of(item(1L)));
         var summary = service.getSummary(USER_ID);
         assertThat(summary.byState()).containsEntry("UNREAD", 1L);
         assertThat(summary.byPriority()).containsEntry("NORMAL", 1L);
@@ -74,7 +75,7 @@ class InboxAggregationReadCostTest {
         List<InboxItemDto> raw = new ArrayList<>(LongStream.rangeClosed(1, count)
                 .mapToObj(this::item).toList());
         raw.add(raw.get(0)); // 同一通知が重複してもIN句のIDを増やさない。
-        given(adapter.fetch(USER_ID, 500)).willReturn(raw);
+        stubSource(adapter, raw);
         InboxItemStateEntity archived = overlay(InboxSourceType.ANNOUNCEMENT, (long) count);
         archived.setArchivedAt(LocalDateTime.now().minusDays(1));
         given(states.findByUserIdAndSourceTypeAndSourceIdIn(eq(USER_ID),
@@ -99,7 +100,7 @@ class InboxAggregationReadCostTest {
     @Test
     @DisplayName("同じ数値IDでもソース種別ごとに状態を分離する")
     void sameNumericIdKeepsSourceNamespace() {
-        given(adapter.fetch(USER_ID, 500)).willReturn(List.of(item(1L),
+        stubSource(adapter, List.of(item(1L),
                 item(InboxSourceType.NOTIFICATION, 1L, InboxPriority.URGENT, "NOTIFICATION:1", InboxState.READ)));
         InboxItemStateEntity archived = overlay(InboxSourceType.ANNOUNCEMENT, 1L);
         archived.setArchivedAt(LocalDateTime.now().minusDays(1));
@@ -117,7 +118,7 @@ class InboxAggregationReadCostTest {
     @Test
     @DisplayName("名寄せの代表・未処理優先とスヌーズ復帰をsummaryでも維持する")
     void summaryKeepsFoldAndTriageRules() {
-        given(adapter.fetch(USER_ID, 500)).willReturn(List.of(
+        stubSource(adapter, List.of(
                 item(InboxSourceType.NOTIFICATION, 1L, InboxPriority.URGENT, "SHARED:1", InboxState.READ),
                 item(InboxSourceType.ANNOUNCEMENT, 2L, InboxPriority.NORMAL, "SHARED:1", InboxState.UNREAD),
                 item(3L), item(4L)));
@@ -145,6 +146,7 @@ class InboxAggregationReadCostTest {
     @Test
     @DisplayName("空結果ではoverlayもラベルも問い合わせない")
     void emptySkipsAllOverlays() {
+        stubSource(adapter, List.of());
         assertThat(service.getSummary(USER_ID).byState()).isEmpty();
         verifyNoInteractions(states, links, labels, suggestions);
     }
@@ -152,7 +154,7 @@ class InboxAggregationReadCostTest {
     @Test
     @DisplayName("状態取得の途中失敗を部分的な成功に変えない")
     void stateReadFailurePropagates() {
-        given(adapter.fetch(USER_ID, 500)).willReturn(LongStream.rangeClosed(1, 1001)
+        stubSource(adapter, LongStream.rangeClosed(1, 1001)
                 .mapToObj(this::item).toList());
         given(states.findByUserIdAndSourceTypeAndSourceIdIn(any(), any(), any()))
                 .willAnswer(invocation -> {

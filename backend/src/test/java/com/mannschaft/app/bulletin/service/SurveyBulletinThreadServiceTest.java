@@ -1,11 +1,18 @@
 package com.mannschaft.app.bulletin.service;
 
+import com.mannschaft.app.bulletin.BulletinErrorCode;
 import com.mannschaft.app.bulletin.ScopeType;
 import com.mannschaft.app.bulletin.dto.ThreadResponse;
 import com.mannschaft.app.bulletin.entity.BulletinThreadEntity;
 import com.mannschaft.app.bulletin.repository.BulletinThreadRepository;
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.common.CommonErrorCode;
+import com.mannschaft.app.common.ScopeClosureState;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.ExpectedGeneration;
+import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
+import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -16,6 +23,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.util.Optional;
+import java.util.function.Supplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -48,12 +56,36 @@ class SurveyBulletinThreadServiceTest {
     @Mock
     private BulletinAccessGuard accessGuard;
 
+    @Mock
+    private TeamWaiverScopeLifecycleQuery teams;
+
+    @Mock
+    private OrganizationWaiverScopeLifecycleQuery organizations;
+
+    @Mock
+    private ScopeLifecycleLockService locks;
+
+    @Mock
+    private SurveyBulletinThreadWriteTransaction transaction;
+
     @InjectMocks
     private SurveyBulletinThreadService service;
 
     private static final long SURVEY_ID = 42L;
     private static final long SCOPE_ID = 1L;
     private static final String SURVEY_SOURCE_TYPE = "SURVEY";
+
+    private void prepareWrite(ScopeLifecycleKind kind) {
+        var alive = Optional.of(new ScopeClosureState(false, 0L));
+        if (kind == ScopeLifecycleKind.TEAM) {
+            given(teams.readCommittedState(SCOPE_ID)).willReturn(alive);
+        } else {
+            given(organizations.readCommittedState(SCOPE_ID)).willReturn(alive);
+        }
+        var expected = new ExpectedGeneration(kind, SCOPE_ID, 0L, BulletinErrorCode.THREAD_NOT_FOUND);
+        given(transaction.write(eq(expected), any()))
+                .willAnswer(invocation -> invocation.<Supplier<?>>getArgument(1).get());
+    }
 
     // =====================================================================
     // createForSurvey
@@ -67,6 +99,7 @@ class SurveyBulletinThreadServiceTest {
         @DisplayName("ORGANIZATION スコープで sourceType=SURVEY, categoryId=null のスレッドが保存されること")
         void shouldCreateThreadWithSurveySourceType_whenOrganizationScope() {
             // given
+            prepareWrite(ScopeLifecycleKind.ORGANIZATION);
             given(bulletinThreadRepository.findBySourceTypeAndSourceIdAndDeletedAtIsNull(
                     SURVEY_SOURCE_TYPE, SURVEY_ID))
                     .willReturn(Optional.empty());
@@ -104,6 +137,7 @@ class SurveyBulletinThreadServiceTest {
         @DisplayName("TEAM スコープで ScopeType.TEAM のスレッドが保存されること")
         void shouldCreateThreadWithTeamScopeType_whenTeamScope() {
             // given
+            prepareWrite(ScopeLifecycleKind.TEAM);
             given(bulletinThreadRepository.findBySourceTypeAndSourceIdAndDeletedAtIsNull(
                     SURVEY_SOURCE_TYPE, SURVEY_ID))
                     .willReturn(Optional.empty());
@@ -132,6 +166,7 @@ class SurveyBulletinThreadServiceTest {
         @DisplayName("COMMITTEE スコープは ORGANIZATION として扱われること")
         void shouldTreatCommitteeScopeAsOrganization() {
             // given
+            prepareWrite(ScopeLifecycleKind.ORGANIZATION);
             given(bulletinThreadRepository.findBySourceTypeAndSourceIdAndDeletedAtIsNull(
                     SURVEY_SOURCE_TYPE, SURVEY_ID))
                     .willReturn(Optional.empty());
@@ -193,6 +228,7 @@ class SurveyBulletinThreadServiceTest {
         @DisplayName("スレッドが存在する場合は isLocked=true に更新されること")
         void shouldLockThread_whenThreadExists() {
             // given
+            prepareWrite(ScopeLifecycleKind.ORGANIZATION);
             BulletinThreadEntity thread = BulletinThreadEntity.builder()
                     .scopeType(ScopeType.ORGANIZATION)
                     .scopeId(SCOPE_ID)

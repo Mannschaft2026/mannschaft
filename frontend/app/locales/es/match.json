@@ -482,7 +482,7 @@
       "venue_tbd": "Sede por definir",
       "date_tbd": "Fecha por definir",
       "tbd_participant": "Por definir",
-      "no_score": "Programado",
+      "versus": "vs",
       "empty": "Aún no hay partidos",
       "load_failed": "No se pudo cargar el calendario de partidos",
       "record_not_participant": "Tu equipo no participa en este partido, por lo que no se puede registrar",

@@ -482,7 +482,7 @@
       "venue_tbd": "会場未定",
       "date_tbd": "日付未定",
       "tbd_participant": "未定",
-      "no_score": "対戦予定",
+      "versus": "対",
       "empty": "対戦カードがまだありません",
       "load_failed": "対戦表の取得に失敗しました",
       "record_not_participant": "このカードに自チームが参加していないため記録できません",

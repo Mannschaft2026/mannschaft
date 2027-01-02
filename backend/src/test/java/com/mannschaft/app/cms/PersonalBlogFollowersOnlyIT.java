@@ -16,14 +16,17 @@ import com.mannschaft.app.social.visibility.FollowReadabilityQueryImpl;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.BoundSqlCapture;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.ScopeLifecycleRaceTestSupport;
 import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import com.mannschaft.app.user.entity.UserBlockEntity;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInfo;
 import org.junit.jupiter.api.condition.EnabledIf;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.EnumSource;
@@ -31,11 +34,15 @@ import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
+import org.springframework.test.context.transaction.TestTransaction;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.LocalDateTime;
 import java.util.ArrayList;
@@ -100,6 +107,8 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
     private ObjectMapper objectMapper;
     @Autowired
     private BlogPostVisibilityResolver blogPostVisibilityResolver;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
     @PersistenceContext
     private EntityManager em;
 
@@ -110,10 +119,23 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
     private Long t;
     private Long s;
     private BlogPostEntity p;
+    private Long writableTeam;
+    private Long writableOrganization;
 
     @BeforeEach
-    void setUp() {
+    void setUp(TestInfo testInfo) {
         key = UUID.randomUUID().toString().substring(0, 8);
+        Class<?> testClass = testInfo.getTestClass().orElseThrow();
+        if (testClass == ScopedWrites.class || testClass == PersonalOnlyAndAnonymous.class) {
+            var parentTransaction = new TransactionTemplate(transactionManager);
+            parentTransaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+            parentTransaction.executeWithoutResult(status -> {
+                writableTeam = TeamOrgFixtureHelper.insertTeam(em, "AC11 チーム", "fo-ac11-team-" + key);
+                if (testClass == ScopedWrites.class) {
+                    writableOrganization = TeamOrgFixtureHelper.insertOrganization(em, "AC11 組織", "fo-ac11-org-" + key);
+                }
+            });
+        }
         a = saveUser("author");
         f = saveUser("follower");
         n = saveUser("stranger");
@@ -126,6 +148,29 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
         p = personalPost(a, Visibility.FOLLOWERS_ONLY, PostStatus.PUBLISHED);
         follow(f, a);
         em.flush();
+    }
+
+    @AfterEach
+    void deleteCommittedParents() {
+        if (writableTeam == null && writableOrganization == null) {
+            return;
+        }
+        if (TestTransaction.isActive()) {
+            TestTransaction.flagForRollback();
+            TestTransaction.end();
+        }
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> {
+            deleteCommittedParent("TEAM", "teams", writableTeam, "fo-ac11-team-" + key);
+            deleteCommittedParent("ORGANIZATION", "organizations", writableOrganization, "fo-ac11-org-" + key);
+        });
+    }
+
+    private void deleteCommittedParent(String kind, String table, Long id, String slug) {
+        if (id != null) {
+            ScopeLifecycleRaceTestSupport.deleteOwnedLockIfPresent(em, kind, id);
+            em.createNativeQuery("DELETE FROM " + table + " WHERE id = :id AND slug = :slug")
+                    .setParameter("id", id).setParameter("slug", slug).executeUpdate();
+        }
     }
 
     // ═════════════════════════════════════════════════════════════════════
@@ -291,7 +336,7 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
         @Test
         @DisplayName("AC-11: チーム記事を FOLLOWERS_ONLY で作成すると 400（対照: PUBLIC は 201）")
         void ac11_チーム記事の作成は400() throws Exception {
-            Long team = TeamOrgFixtureHelper.insertTeam(em, "作者のチーム", "fo-team-" + key);
+            Long team = writableTeam;
             MembershipTestHelper.insertMembership(em, a, ScopeType.TEAM, team, RoleKind.MEMBER);
             MembershipTestHelper.insertUserRole(em, a, "ADMIN", team, null);
             em.flush();
@@ -887,13 +932,13 @@ class PersonalBlogFollowersOnlyIT extends AbstractMySqlIntegrationTest {
 
         private Long scopeOf(String scopeKind) {
             if ("TEAM".equals(scopeKind)) {
-                Long team = TeamOrgFixtureHelper.insertTeam(em, "AC11 チーム", "fo-ac11-team-" + key);
+                Long team = writableTeam;
                 MembershipTestHelper.insertMembership(em, a, ScopeType.TEAM, team, RoleKind.MEMBER);
                 MembershipTestHelper.insertUserRole(em, a, "ADMIN", team, null);
                 em.flush();
                 return team;
             }
-            Long org = TeamOrgFixtureHelper.insertOrganization(em, "AC11 組織", "fo-ac11-org-" + key);
+            Long org = writableOrganization;
             MembershipTestHelper.insertMembership(em, a, ScopeType.ORGANIZATION, org, RoleKind.MEMBER);
             MembershipTestHelper.insertUserRole(em, a, "ADMIN", null, org);
             em.flush();

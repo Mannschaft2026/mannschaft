@@ -115,6 +115,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `joined_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `created_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
 | `updated_at` | `datetime` | NO | `CURRENT_TIMESTAMP` （式） |  |
+| `last_read_sequence` | `bigint` | YES | NULL |  |
 
 ### `chat_channels`
 
@@ -141,6 +142,7 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `deleted_at` | `datetime` | YES | NULL |  |
 | `active_thread_count` | `int unsigned` | NO | `0` | 返信が1件以上あるトップレベルメッセージ数（denormalize） |
 | `village_id` | `binary(16)` | YES | NULL | channel_type=VILLAGE_LOBBY のとき必須（FK 張らない / 原則1） |
+| `unread_sequence` | `bigint` | NO | `0` |  |
 
 ### `chat_message_attachments`
 
@@ -200,3 +202,4 @@ mermaid は同一テーブルの自己参照を複数描けず 1 本に畳むた
 | `posted_as_subject_id` | `bigint unsigned` | YES | NULL | USER 以外の場合の主体ID |
 | `message_type` | `varchar(20)` | NO | `TEXT` | メッセージ種別 (TEXT/INVITE_CARD)。VARCHAR + アプリ層検証 |
 | `invite_token_id` | `bigint unsigned` | YES | NULL | 招待カードが参照する invite_tokens.id（クロスドメイン・FK 張らない） |
+| `unread_sequence` | `bigint` | YES | NULL |  |

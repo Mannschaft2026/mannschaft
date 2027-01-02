@@ -6,6 +6,7 @@ import com.mannschaft.app.bulletin.dto.CreateCategoryRequest;
 import com.mannschaft.app.bulletin.dto.DeleteCategoryResponse;
 import com.mannschaft.app.bulletin.dto.UpdateCategoryRequest;
 import com.mannschaft.app.bulletin.service.BulletinCategoryService;
+import com.mannschaft.app.bulletin.service.BulletinCategoryWriteFacade;
 import com.mannschaft.app.bulletin.service.BulletinScopeIdResolver;
 import com.mannschaft.app.common.ApiResponse;
 import io.swagger.v3.oas.annotations.Operation;
@@ -36,6 +37,7 @@ import com.mannschaft.app.common.SecurityUtils;
 public class BulletinCategoryController {
 
     private final BulletinCategoryService categoryService;
+    private final BulletinCategoryWriteFacade categoryWrites;
     private final BulletinScopeIdResolver scopeIdResolver;
 
 
@@ -82,7 +84,7 @@ public class BulletinCategoryController {
             @Valid @RequestBody CreateCategoryRequest request) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        CategoryResponse response = categoryService.createCategory(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), request);
+        CategoryResponse response = categoryWrites.createCategory(type, resolvedScopeId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
 
@@ -99,7 +101,7 @@ public class BulletinCategoryController {
             @Valid @RequestBody UpdateCategoryRequest request) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        CategoryResponse response = categoryService.updateCategory(type, resolvedScopeId, categoryId, SecurityUtils.getCurrentUserId(), request);
+        CategoryResponse response = categoryWrites.updateCategory(type, resolvedScopeId, categoryId, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 
@@ -118,7 +120,7 @@ public class BulletinCategoryController {
             @PathVariable Long categoryId) {
         ScopeType type = ScopeType.fromScopedPath(scopeType);
         Long resolvedScopeId = scopeIdResolver.resolve(type, scopeId);
-        DeleteCategoryResponse response = categoryService.deleteCategory(type, resolvedScopeId, categoryId, SecurityUtils.getCurrentUserId());
+        DeleteCategoryResponse response = categoryWrites.deleteCategory(type, resolvedScopeId, categoryId, SecurityUtils.getCurrentUserId());
         return ResponseEntity.ok(ApiResponse.of(response));
     }
 }

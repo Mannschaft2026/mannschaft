@@ -15,9 +15,13 @@ const router = useRouter()
 const recruitmentApi = useRecruitmentApi()
 const { resolveOrganizationNumericId } = useOrganizationNumericId()
 const { error, success } = useNotification()
-const { isAdminOrDeputy, loadPermissions, can, roleResolved, roleLoadFailed } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
-// 札の作成は MANAGE_RECRUITMENTS で認可する（CMP-261005-2105）。取得中・取得失敗は不可として扱う。
-const canCreateListing = computed(() => roleResolved.value && !roleLoadFailed.value && can('MANAGE_RECRUITMENTS'))
+const { loadPermissions, canManageRecruitments } = useRoleAccess(props.scopeType, toRef(props, 'scopeId'))
+/**
+ * 札の作成・参加者管理・取り下げは、BE の募集管理の門と同じ値（canManageRecruitments。在籍中の ADMIN か、
+ * MANAGE_RECRUITMENTS を持つ在籍中の DEPUTY_ADMIN。CMP-261005-2105 → CMP-261217-1436）で出し分ける。
+ * ADMIN・DEPUTY_ADMIN というロールでは判定しない。取得中・取得失敗は不可として扱う。
+ */
+const canCreateListing = canManageRecruitments
 
 const listings = ref<RecruitmentListingSummaryResponse[]>([])
 const loading = ref(false)
@@ -53,11 +57,12 @@ function goToHistory() {
 }
 
 function selectForMatching(listingId: number) {
+  if (!canManageRecruitments.value) return
   selectedListingId.value = listingId
 }
 
 async function cancelListing(listing: RecruitmentListingSummaryResponse) {
-  if (!window.confirm(t('recruitment.confirmModal.cancel.message'))) return
+  if (!canManageRecruitments.value || !window.confirm(t('recruitment.confirmModal.cancel.message'))) return
   cancellingListingId.value = listing.id
   try {
     await recruitmentApi.cancelListing(listing.id, {
@@ -136,8 +141,9 @@ watch(
           class="mt-4"
           :label="t('market.management.openMatching')"
           icon="pi pi-arrow-down"
-          :disabled="!isAdminOrDeputy || listings.length === 0"
-          @click="selectedListingId = listings[0]?.id ?? null"
+          :disabled="!canManageRecruitments || listings.length === 0"
+          data-testid="market-open-matching"
+          @click="listings[0] && selectForMatching(listings[0].id)"
         />
       </section>
     </div>
@@ -162,7 +168,8 @@ watch(
               :label="t('market.management.manageParticipants')"
               icon="pi pi-users"
               size="small"
-              :disabled="!isAdminOrDeputy"
+              :disabled="!canManageRecruitments"
+              :data-testid="`market-listing-participants-${listing.id}`"
               @click="selectForMatching(listing.id)"
             />
             <Button
@@ -180,7 +187,7 @@ watch(
               size="small"
               severity="danger"
               outlined
-              :disabled="!isAdminOrDeputy"
+              :disabled="!canManageRecruitments"
               :loading="cancellingListingId === listing.id"
               :data-testid="`market-listing-cancel-${listing.id}`"
               @click="cancelListing(listing)"
@@ -191,7 +198,7 @@ watch(
     </div>
 
     <section
-      v-if="selectedListingId != null && isAdminOrDeputy"
+      v-if="selectedListingId != null && canManageRecruitments"
       class="mt-8 border-t border-surface-200 pt-6 dark:border-surface-700"
     >
       <RecruitmentParticipantManager :listing-id="selectedListingId" />

@@ -1,5 +1,5 @@
 window.BETA_INVENTORY_DATA = {
-  "generatedAt": "2027-01-01T02:45:05+00:00",
+  "generatedAt": "2027-01-01T10:30:47+00:00",
   "sources": {
     "inventory": "docs/inventory/feature-inventory.yaml",
     "taskList": "docs/task-list.md + docs/task-list/*.md + docs/task-list/changes/*.md",
@@ -8,19 +8,19 @@ window.BETA_INVENTORY_DATA = {
     "b0Coverage": "docs/prototypes/beta-inventory-board-b0-coverage.json",
     "gate": "docs/prototypes/beta-inventory-board-gate.json",
     "inventoryCommit": "79a9885e6c51122f0f7af602dd7f58d17c035380",
-    "taskListCommit": "f9c215edbbcb30b2203cda24ded9f68568ba8c02",
+    "taskListCommit": "d56a812d41a0c9eb5bc28d3b821698da3e93fc22",
     "inventorySha256": "5edf5236ddffb898168a4ff57ff8a9e44925e0d534ed872b6d7692326ef904d6",
-    "taskListSha256": "b6a0b147b9e35354c1d7ee8d8dad692c5df4f62e9d63299dbc4e2e68a0371a05",
+    "taskListSha256": "dc9b3f3ec0ed0a71e65e4cd152ba1a4c5bd002c7c23f615243c28ee52b4c1b73",
     "decisionsSha256": "5110146c9dfc652abf512d02b3893fb6ccc5f08a0b2e5c977c3a04cc28ebebc0",
     "gateSha256": "1fe1a0869b148212e4937f26189758b1b34484f309074793bf56950b6a83d75c",
     "githubSnapshot": "docs/prototypes/beta-inventory-board-github.json",
-    "githubSnapshotSha256": "58d16d870ebbe4563f0e6dcc45ef826bd2d5c9721af687e51c3930ce91591b82"
+    "githubSnapshotSha256": "4f2ec0b18c93fc93295d5220caeb18582b3fe51270d99ab5570eac5b9180710a"
   },
   "sourceCounts": {
     "features": 45,
     "capabilities": 96,
     "splitParents": 33,
-    "campaigns": 2570,
+    "campaigns": 2592,
     "layer": {
       "能力": 26,
       "ドメイン": 19
@@ -37,11 +37,11 @@ window.BETA_INVENTORY_DATA = {
   "verification": {
     "raw": {
       "features": 45,
-      "campaigns": 2570
+      "campaigns": 2592
     },
     "parsed": {
       "features": 45,
-      "campaigns": 2570,
+      "campaigns": 2592,
       "core": 25,
       "noncore": 20,
       "blockers": 24,
@@ -53551,11 +53551,11 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261017-1604",
       "title": "node-forge監査例外の既知node/edge固定",
-      "status": "working",
-      "statusLabel": "P4 実装中",
+      "status": "done",
+      "statusLabel": "完了",
       "stage": "未設定",
       "priority": "未設定",
-      "taskPriority": "P4",
+      "taskPriority": null,
       "audiences": [],
       "featureKey": null,
       "updated": "未設定",
@@ -53567,12 +53567,12 @@ window.BETA_INVENTORY_DATA = {
       "blocker": "—",
       "issues": [
         {
-          "label": "2026-10-17: 登録PR #3948のmainを基準にforge既知7ノード/依存辺を固定。先行試験16成功・2失敗（未知node/edgeを従来実装が未拒否）から18/18成功。実時計07:16Zの専用lockコピー監査はhigh17/critical0・既存2件のみでgate適用、lock SHA前後一致。公式advisoryは両件first_patched=null、registry latestはbraces3.0.3/forge1.4.0。Node24.15.0/npm11.12.1での検証、CI指定22/10・最終統合CI/実機は未実施。最終merge前に公式値を再確認する。期限延長は既存PR #3946を保持し再実装なし。",
+          "label": "実装 #3954。監査試験18件・実時計CI・マージ前の[公式情報再確認](../evidence/CMP-261017-1604-review.md)・[完了証拠](../evidence/CMP-261017-1604.json)。例外は #4253 で撤去済み。",
           "state": "unknown"
         }
       ],
       "prs": [
-        "2026-10-17: 登録PR #3948のmainを基準にforge既知7ノード/依存辺を固定。先行試験16成功・2失敗（未知node/edgeを従来実装が未拒否）から18/18成功。実時計07:16Zの専用lockコピー監査はhigh17/critical0・既存2件のみでgate適用、lock SHA前後一致。公式advisoryは両件first_patched=null、registry latestはbraces3.0.3/forge1.4.0。Node24.15.0/npm11.12.1での検証、CI指定22/10・最終統合CI/実機は未実施。最終merge前に公式値を再確認する。期限延長は既存PR #3946を保持し再実装なし。"
+        "実装 #3954。監査試験18件・実時計CI・マージ前の[公式情報再確認](../evidence/CMP-261017-1604-review.md)・[完了証拠](../evidence/CMP-261017-1604.json)。例外は #4253 で撤去済み。"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
@@ -53599,20 +53599,20 @@ window.BETA_INVENTORY_DATA = {
         "merge"
       ],
       "tags": [
-        "進行中"
+        "完了"
       ],
       "githubRefs": [
-        3946,
-        3948
+        3954,
+        4253
       ],
       "github": [
         {
-          "number": 3946,
+          "number": 3954,
           "kind": "pull_request",
           "state": "merged",
-          "title": "CMP-261017-0854 承認済み監査例外2件の期限を7日延長",
-          "url": "https://github.com/Mannschaft2026/mannschaft/pull/3946",
-          "updatedAt": "2026-10-17T06:14:45Z",
+          "title": "不具合修正: 本人データ保護とセッション・共通UIの残課題を整合",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/3954",
+          "updatedAt": "2026-10-19T07:15:33Z",
           "ci": {
             "status": "unavailable",
             "reason": "終了済みPRのCIは同期対象外",
@@ -53621,12 +53621,12 @@ window.BETA_INVENTORY_DATA = {
           }
         },
         {
-          "number": 3948,
+          "number": 4253,
           "kind": "pull_request",
           "state": "merged",
-          "title": "台帳: node-forge監査例外の既知経路固定を事前登録",
-          "url": "https://github.com/Mannschaft2026/mannschaft/pull/3948",
-          "updatedAt": "2026-10-17T07:07:35Z",
+          "title": "修正: node-forge を 1.4.2 へ更新し audit の期限切れ例外を撤去（CMP-261002-1135）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/4253",
+          "updatedAt": "2026-11-01T22:47:52Z",
           "ci": {
             "status": "unavailable",
             "reason": "終了済みPRのCIは同期対象外",
@@ -57009,8 +57009,8 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261021-1340",
       "title": "AFTER_COMMIT リスナーがロールバック時に発火しない件の点検",
-      "status": "not-started",
-      "statusLabel": "P4 未着手",
+      "status": "working",
+      "statusLabel": "P4 実装中",
       "stage": "未設定",
       "priority": "未設定",
       "taskPriority": "P4",
@@ -57034,7 +57034,7 @@ window.BETA_INVENTORY_DATA = {
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "—"
+        "MFA操作のコミット・ロールバック時の成功監査と通知を点検（2027-01-01 裁可）"
       ],
       "source": "docs/task-list/2026-10.md",
       "sourceTokens": [
@@ -57042,7 +57042,7 @@ window.BETA_INVENTORY_DATA = {
         "AFTER_COMMIT"
       ],
       "tags": [
-        "未着手"
+        "進行中"
       ],
       "githubRefs": [],
       "github": []
@@ -57472,7 +57472,7 @@ window.BETA_INVENTORY_DATA = {
           "state": "open",
           "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
           "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-          "updatedAt": "2027-01-01T02:19:18Z",
+          "updatedAt": "2027-01-01T09:56:21Z",
           "ci": null
         },
         {
@@ -57633,7 +57633,7 @@ window.BETA_INVENTORY_DATA = {
           "state": "open",
           "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
           "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-          "updatedAt": "2027-01-01T02:19:18Z",
+          "updatedAt": "2027-01-01T09:56:21Z",
           "ci": null
         },
         {
@@ -58146,7 +58146,7 @@ window.BETA_INVENTORY_DATA = {
           "state": "open",
           "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
           "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-          "updatedAt": "2027-01-01T02:19:18Z",
+          "updatedAt": "2027-01-01T09:56:21Z",
           "ci": null
         },
         {
@@ -58514,7 +58514,7 @@ window.BETA_INVENTORY_DATA = {
           "state": "open",
           "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
           "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-          "updatedAt": "2027-01-01T02:19:18Z",
+          "updatedAt": "2027-01-01T09:56:21Z",
           "ci": null
         },
         {
@@ -59285,7 +59285,7 @@ window.BETA_INVENTORY_DATA = {
           "state": "open",
           "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
           "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-          "updatedAt": "2027-01-01T02:19:18Z",
+          "updatedAt": "2027-01-01T09:56:21Z",
           "ci": null
         },
         {
@@ -60087,7 +60087,7 @@ window.BETA_INVENTORY_DATA = {
           "state": "open",
           "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
           "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-          "updatedAt": "2027-01-01T02:19:18Z",
+          "updatedAt": "2027-01-01T09:56:21Z",
           "ci": null
         },
         {
@@ -63240,7 +63240,7 @@ window.BETA_INVENTORY_DATA = {
           "state": "open",
           "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
           "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-          "updatedAt": "2027-01-01T02:19:18Z",
+          "updatedAt": "2027-01-01T09:56:21Z",
           "ci": null
         },
         {
@@ -65597,7 +65597,7 @@ window.BETA_INVENTORY_DATA = {
           "state": "open",
           "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
           "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-          "updatedAt": "2027-01-01T02:19:18Z",
+          "updatedAt": "2027-01-01T09:56:21Z",
           "ci": null
         },
         {
@@ -67925,7 +67925,7 @@ window.BETA_INVENTORY_DATA = {
           "state": "open",
           "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
           "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-          "updatedAt": "2027-01-01T02:19:18Z",
+          "updatedAt": "2027-01-01T09:56:21Z",
           "ci": null
         },
         {
@@ -72132,7 +72132,7 @@ window.BETA_INVENTORY_DATA = {
           "state": "open",
           "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
           "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-          "updatedAt": "2027-01-01T02:19:18Z",
+          "updatedAt": "2027-01-01T09:56:21Z",
           "ci": null
         },
         {
@@ -77234,8 +77234,8 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261120-1049",
       "title": "シフト枠の作成・更新（日付変更）がスケジュール期間外の日付（2020、2030 など）を許容する",
-      "status": "not-started",
-      "statusLabel": "P3 未着手",
+      "status": "working",
+      "statusLabel": "P3 実装中",
       "stage": "未設定",
       "priority": "未設定",
       "taskPriority": "P3",
@@ -77266,7 +77266,7 @@ window.BETA_INVENTORY_DATA = {
         "BE"
       ],
       "tags": [
-        "未着手"
+        "進行中"
       ],
       "githubRefs": [],
       "github": []
@@ -82607,12 +82607,13 @@ window.BETA_INVENTORY_DATA = {
         {
           "number": 6779,
           "kind": "pull_request",
-          "state": "open",
+          "state": "merged",
           "title": "試験: UTCからの起動でShedLock構成時のMySQL初回接続直前のゾーンを検査（CMP-261123-1335）",
           "url": "https://github.com/Mannschaft2026/mannschaft/pull/6779",
-          "updatedAt": "2026-12-29T04:38:21Z",
+          "updatedAt": "2027-01-01T04:55:25Z",
           "ci": {
-            "status": "success",
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
             "checks": [],
             "source": "GraphQL statusCheckRollup"
           }
@@ -91879,8 +91880,8 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261125-1335",
       "title": "シフト表の題名を空にして保存すると「保存しました」と出て題名が空になる",
-      "status": "not-started",
-      "statusLabel": "P3 未着手",
+      "status": "working",
+      "statusLabel": "P3 実装中",
       "stage": "未設定",
       "priority": "未設定",
       "taskPriority": "P3",
@@ -91911,7 +91912,7 @@ window.BETA_INVENTORY_DATA = {
         "IT"
       ],
       "tags": [
-        "未着手"
+        "進行中"
       ],
       "githubRefs": [],
       "github": []
@@ -96721,7 +96722,7 @@ window.BETA_INVENTORY_DATA = {
           "state": "open",
           "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
           "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-          "updatedAt": "2027-01-01T02:19:18Z",
+          "updatedAt": "2027-01-01T09:56:21Z",
           "ci": null
         },
         {
@@ -146118,7 +146119,7 @@ window.BETA_INVENTORY_DATA = {
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
-        "対象の PR: #6190・#6192・#6212・#6216・#6229・#6234・#6244・#6245・#6264・#6265・#6277。例: 状態が英字コードのまま出る、403 が「データなし」と出る、入口のリンクが無い、確認なしで削除・却下される、入力誤りの欄が分からない。いずれも未検証。CMP-261224-0933・0937・1215・1346 など既に行がある分は除く"
+        "対象の PR: #6190・#6192・#6212・#6216・#6229・#6234・#6244・#6245・#6264・#6265・#6277・#6306・#6378・#6422・#6468・#6508・#6536・#6571・#6605・#6790・#6841・#7023。例: 状態が英字コードのまま出る、403 が「データなし」と出る、入口のリンクが無い、確認なしで削除・却下される、入力誤りの欄が分からない、紹介文を空にして保存しても元の文が残る、出欠だけを変えて更新すると前のコメントが消える、回覧の押印が電子印鑑の押印履歴に載らない。いずれも未検証で、その後の PR で直ったものも混じる。CMP-261224-0933・0937・1215・1346 と CMP-270101-0850〜0858 など既に行がある分は除く"
       ],
       "source": "docs/task-list/2026-12.md",
       "sourceTokens": [
@@ -146139,7 +146140,18 @@ window.BETA_INVENTORY_DATA = {
         6245,
         6264,
         6265,
-        6277
+        6277,
+        6306,
+        6378,
+        6422,
+        6468,
+        6508,
+        6536,
+        6571,
+        6605,
+        6790,
+        6841,
+        7023
       ],
       "github": [
         {
@@ -146289,6 +146301,160 @@ window.BETA_INVENTORY_DATA = {
           "title": "i18n: オンボーディングとメンバー紹介の画面を6言語化（CMP-260905-2214）",
           "url": "https://github.com/Mannschaft2026/mannschaft/pull/6277",
           "updatedAt": "2026-12-24T12:36:04Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6306,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "i18n: 安否確認・順番待ち・ダイレクトメールの画面を6言語化（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6306",
+          "updatedAt": "2026-12-25T09:38:56Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6378,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "i18n: フォームの画面と部品を6言語化（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6378",
+          "updatedAt": "2026-12-25T20:21:34Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6422,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "機能改善: イベント画面と部品を6言語で表示する（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6422",
+          "updatedAt": "2026-12-26T10:44:54Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6468,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "機能追加: TODOの画面と部品を6言語化（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6468",
+          "updatedAt": "2026-12-26T21:21:28Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6508,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "国際化: チームと組織の残りの画面を6言語化（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6508",
+          "updatedAt": "2026-12-27T10:53:42Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6536,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "国際化: チームと組織の詳細画面の部品を6言語化（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6536",
+          "updatedAt": "2026-12-27T20:51:49Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6571,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "改善: 連絡先まわりの画面を6言語で表示できるようにする（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6571",
+          "updatedAt": "2026-12-28T04:01:58Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6605,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "i18n: 掲示板・回覧・電子印鑑の部品を6言語化（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6605",
+          "updatedAt": "2026-12-29T03:41:28Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6790,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "改善: 都道府県名・履歴書・個人時間割・修繕計画などの直書き文言を6言語化（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6790",
+          "updatedAt": "2026-12-29T19:37:51Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6841,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "修正: タイムラインの動画添付が必ず失敗する不具合と、残る直書き文言6ファイルを直す（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6841",
+          "updatedAt": "2026-12-30T11:47:41Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 7023,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "i18n: 委員会の詳細画面に残る直書き3か所を6言語にする（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/7023",
+          "updatedAt": "2026-12-31T14:56:45Z",
           "ci": {
             "status": "unavailable",
             "reason": "終了済みPRのCIは同期対象外",
@@ -157348,11 +157514,11 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261226-1827",
       "title": "保守性向上のための重複関数の棚卸しと共通化",
-      "status": "working",
-      "statusLabel": "P4 実装中",
+      "status": "done",
+      "statusLabel": "完了",
       "stage": "未設定",
       "priority": "未設定",
-      "taskPriority": "P4",
+      "taskPriority": null,
       "audiences": [],
       "featureKey": null,
       "updated": "未設定",
@@ -157364,12 +157530,12 @@ window.BETA_INVENTORY_DATA = {
       "blocker": "なし",
       "issues": [
         {
-          "label": "調査中",
+          "label": "#6473。代表実機と3名探索済み。申し送り400/404・修繕グラフ空白は#6461/#6462、全画面未網羅。[完了証拠](../evidence/CMP-261226-1827.json)",
           "state": "unknown"
         }
       ],
       "prs": [
-        "調査中"
+        "#6473。代表実機と3名探索済み。申し送り400/404・修繕グラフ空白は#6461/#6462、全画面未網羅。[完了証拠](../evidence/CMP-261226-1827.json)"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
@@ -157381,10 +157547,57 @@ window.BETA_INVENTORY_DATA = {
         "BE"
       ],
       "tags": [
-        "進行中"
+        "完了"
       ],
-      "githubRefs": [],
-      "github": []
+      "githubRefs": [
+        6461,
+        6462,
+        6473
+      ],
+      "github": [
+        {
+          "number": 6461,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "台帳: 修繕計画の申し送りタブでの取得エラーを記録（CMP-261226-1915）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6461",
+          "updatedAt": "2026-12-26T14:13:57Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6462,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "台帳: 修繕長期計画の表示不備を記録（CMP-261226-1923）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6462",
+          "updatedAt": "2026-12-26T14:16:02Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6473,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "リファクタリング: APIクエリ生成と修繕計画のスコープ正規化を共通化（CMP-261226-1827）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6473",
+          "updatedAt": "2026-12-26T21:21:28Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
     },
     {
       "id": "CMP-261226-1915",
@@ -157471,11 +157684,11 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261226-1953",
       "title": "重複関数の共通化 第2段（スコープURL・村エラー・期間と年度・クエリ）",
-      "status": "working",
-      "statusLabel": "P4 実装中",
+      "status": "done",
+      "statusLabel": "完了",
       "stage": "未設定",
       "priority": "未設定",
-      "taskPriority": "P4",
+      "taskPriority": null,
       "audiences": [],
       "featureKey": null,
       "updated": "未設定",
@@ -157487,12 +157700,12 @@ window.BETA_INVENTORY_DATA = {
       "blocker": "クエリ部分のみCMP-261226-1827",
       "issues": [
         {
-          "label": "先行実装と検証を並行",
+          "label": "#6477/#6517。統合実機・3名探索済み。ランキング/フレンド入口未到達、SSRはHTTP応答まで、全画面未網羅。[完了証拠](../evidence/CMP-261226-1953.json)",
           "state": "unknown"
         }
       ],
       "prs": [
-        "先行実装と検証を並行"
+        "#6477/#6517。統合実機・3名探索済み。ランキング/フレンド入口未到達、SSRはHTTP応答まで、全画面未網羅。[完了証拠](../evidence/CMP-261226-1953.json)"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
@@ -157503,10 +157716,42 @@ window.BETA_INVENTORY_DATA = {
         "URL"
       ],
       "tags": [
-        "進行中"
+        "完了"
       ],
-      "githubRefs": [],
-      "github": []
+      "githubRefs": [
+        6477,
+        6517
+      ],
+      "github": [
+        {
+          "number": 6477,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "共通化: スコープURL、村のエラー、ランキング期間、予定年度（CMP-261226-1953）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6477",
+          "updatedAt": "2026-12-26T22:34:12Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 6517,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "共通化: 残り8か所のAPIクエリ生成（CMP-261226-1953）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6517",
+          "updatedAt": "2026-12-27T08:07:17Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
     },
     {
       "id": "CMP-261225-2116",
@@ -160281,11 +160526,11 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261227-0023",
       "title": "BE: サービス履歴サマリーの months に上限が無く、大きな値で BE のメモリを使い切れる見込み",
-      "status": "working",
-      "statusLabel": "P2 実装中",
+      "status": "done",
+      "statusLabel": "完了",
       "stage": "未設定",
       "priority": "未設定",
-      "taskPriority": "P2",
+      "taskPriority": null,
       "audiences": [],
       "featureKey": null,
       "updated": "未設定",
@@ -160297,12 +160542,12 @@ window.BETA_INVENTORY_DATA = {
       "blocker": "—",
       "issues": [
         {
-          "label": "—",
+          "label": "[完了証拠](../evidence/CMP-261227-0023.json)。実装 PR #7040",
           "state": "unknown"
         }
       ],
       "prs": [
-        "—"
+        "[完了証拠](../evidence/CMP-261227-0023.json)。実装 PR #7040"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
@@ -160318,10 +160563,11 @@ window.BETA_INVENTORY_DATA = {
         "IT"
       ],
       "tags": [
-        "進行中"
+        "完了"
       ],
       "githubRefs": [
-        6348
+        6348,
+        7040
       ],
       "github": [
         {
@@ -160331,6 +160577,20 @@ window.BETA_INVENTORY_DATA = {
           "title": "修正: チーム業務画面（サービス履歴・パフォーマンス・ポイント・備品）の FE と BE の食い違いを直す",
           "url": "https://github.com/Mannschaft2026/mannschaft/pull/6348",
           "updatedAt": "2026-12-26T02:45:06Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        },
+        {
+          "number": 7040,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "修正: サービス履歴サマリーの months を 1〜24 に制限し、範囲外を 400 にする（CMP-261227-0023）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/7040",
+          "updatedAt": "2027-01-01T01:10:00Z",
           "ci": {
             "status": "unavailable",
             "reason": "終了済みPRのCIは同期対象外",
@@ -164741,7 +165001,7 @@ window.BETA_INVENTORY_DATA = {
           "state": "open",
           "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
           "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-          "updatedAt": "2027-01-01T02:19:18Z",
+          "updatedAt": "2027-01-01T09:56:21Z",
           "ci": null
         }
       ]
@@ -172432,11 +172692,11 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261230-0809",
       "title": "Nuxtの初期読み込みを軽量化する",
-      "status": "working",
-      "statusLabel": "P4 実装中",
+      "status": "done",
+      "statusLabel": "完了",
       "stage": "未設定",
       "priority": "未設定",
-      "taskPriority": "P4",
+      "taskPriority": null,
       "audiences": [],
       "featureKey": null,
       "updated": "未設定",
@@ -172448,12 +172708,12 @@ window.BETA_INVENTORY_DATA = {
       "blocker": "なし",
       "issues": [
         {
-          "label": "#6785 の開発計測で初回一覧まで平均19.05秒、再表示7.10秒。応答後の読み込みを調査する",
+          "label": "#7003。開発のラッパー119→0、転送26.564→19.137MB。開発/本番比較・役割実機・3名探索済み。速度優位は未証明。[完了証拠](../evidence/CMP-261230-0809.json)",
           "state": "unknown"
         }
       ],
       "prs": [
-        "#6785 の開発計測で初回一覧まで平均19.05秒、再表示7.10秒。応答後の読み込みを調査する"
+        "#7003。開発のラッパー119→0、転送26.564→19.137MB。開発/本番比較・役割実機・3名探索済み。速度優位は未証明。[完了証拠](../evidence/CMP-261230-0809.json)"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
@@ -172465,19 +172725,19 @@ window.BETA_INVENTORY_DATA = {
         "TODO"
       ],
       "tags": [
-        "進行中"
+        "完了"
       ],
       "githubRefs": [
-        6785
+        7003
       ],
       "github": [
         {
-          "number": 6785,
+          "number": 7003,
           "kind": "pull_request",
           "state": "merged",
-          "title": "高速化: チームTODOの初回表示で告知と入力フォームを遅延読み込み（CMP-261228-1543）",
-          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6785",
-          "updatedAt": "2026-12-29T21:06:31Z",
+          "title": "軽量化: 開発時のPrimeVue遅延登録をまとめて初期読み込みを削減（CMP-261230-0809）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/7003",
+          "updatedAt": "2026-12-31T20:58:06Z",
           "ci": {
             "status": "unavailable",
             "reason": "終了済みPRのCIは同期対象外",
@@ -173082,11 +173342,11 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261230-1333",
       "title": "Nitroの本番ビルドで開くファイル数の上限超過を防ぐ",
-      "status": "working",
-      "statusLabel": "P4 実装中",
+      "status": "done",
+      "statusLabel": "完了",
       "stage": "未設定",
       "priority": "未設定",
-      "taskPriority": "P4",
+      "taskPriority": null,
       "audiences": [],
       "featureKey": null,
       "updated": "未設定",
@@ -173098,12 +173358,12 @@ window.BETA_INVENTORY_DATA = {
       "blocker": "なし",
       "issues": [
         {
-          "label": "#6648 の比較で変更前後ともにEMFILEを確認。検証時だけ読み込みを最大128並列に制限すると両版が成功した",
+          "label": "#6931。FD上限16384で標準ビルド成功、最大3457FD、SSR起動と統合版の役割実機・3名探索済み。Windows/本番インフラ未検証。[完了証拠](../evidence/CMP-261230-1333.json)",
           "state": "unknown"
         }
       ],
       "prs": [
-        "#6648 の比較で変更前後ともにEMFILEを確認。検証時だけ読み込みを最大128並列に制限すると両版が成功した"
+        "#6931。FD上限16384で標準ビルド成功、最大3457FD、SSR起動と統合版の役割実機・3名探索済み。Windows/本番インフラ未検証。[完了証拠](../evidence/CMP-261230-1333.json)"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
@@ -173116,19 +173376,19 @@ window.BETA_INVENTORY_DATA = {
         "SSR"
       ],
       "tags": [
-        "進行中"
+        "完了"
       ],
       "githubRefs": [
-        6648
+        6931
       ],
       "github": [
         {
-          "number": 6648,
+          "number": 6931,
           "kind": "pull_request",
           "state": "merged",
-          "title": "高速化: 翻訳辞書の照合パターンを再利用（CMP-261228-1542）",
-          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6648",
-          "updatedAt": "2026-12-28T21:36:55Z",
+          "title": "ビルド: Nitroの依存解決時のファイル上限超過を防ぐ（CMP-261230-1333）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6931",
+          "updatedAt": "2026-12-30T15:28:11Z",
           "ci": {
             "status": "unavailable",
             "reason": "終了済みPRのCIは同期対象外",
@@ -173442,8 +173702,8 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261230-1648",
       "title": "BE/FE/認可: SYSTEM_ADMIN 向けメール受け箱（`/system-admin/email-outbox`）が送信メールの payload を復号して伏せ字なしで表示し、パスワード再設定 URL などから本人の許可なくアカウントを乗っ取れる",
-      "status": "not-started",
-      "statusLabel": "P1 未着手",
+      "status": "working",
+      "statusLabel": "P1 実装中",
       "stage": "未設定",
       "priority": "未設定",
       "taskPriority": "P1",
@@ -173485,7 +173745,7 @@ window.BETA_INVENTORY_DATA = {
         "E2E"
       ],
       "tags": [
-        "未着手"
+        "進行中"
       ],
       "githubRefs": [],
       "github": []
@@ -176755,11 +177015,11 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261231-0043",
       "title": "完了証拠ゲート（`scripts/completion-evidence.mjs`、正本 `docs/development/completion-evidence.md`、Task-List PR Gate）に、マスター裁可の例外 `implementation.masterApprovedCheckWaivers` を足す。実装 PR の head で failure の check を、裁可日・文言・理由・修正 PR・修正コミット・修正後 main の success run を GitHub API で照合できたときだけ判定から外す。発端: CMP-261126-2156（Z-B）の完了で、実装 PR #4957 の FE CI の失敗（原因は #4957 自身、#6614 で修正済み）が既存の例外（taskListGateBodyWaiver・baseFailureWaivers）の対象外で完了にできなかった",
-      "status": "working",
-      "statusLabel": "P4 実装中",
+      "status": "done",
+      "statusLabel": "完了",
       "stage": "未設定",
       "priority": "未設定",
-      "taskPriority": "P4",
+      "taskPriority": null,
       "audiences": [],
       "featureKey": null,
       "updated": "未設定",
@@ -176771,12 +177031,12 @@ window.BETA_INVENTORY_DATA = {
       "blocker": "CMP-261126-2156",
       "issues": [
         {
-          "label": "実装 PR #6950（ブランチ feature/cmp-261126-2156-master-approved-waiver）。試験 `scripts/completion-evidence.test.mjs` MA-1〜MA-11、red ecd6252f13 → green bbd5314e4a。2026-12-31 JST マスター裁可「例外の欄を足す」",
+          "label": "[完了証拠](../evidence/CMP-261231-0043.json)。実装 PR #6950（2026-12-31T14:56:43Z main 入り）。試験 `scripts/completion-evidence.test.mjs` MA-1〜MA-17・`scripts/implementation-evidence.test.mjs`、red→green ecd6252f13→bbd5314e4a・120150e9da→13511526f6・e66df3ddcf→d2111f1a2d。独立検分2回（指摘をすべて取り込み）。⑤は #6919 の Task-List PR Gate が 2026-12-31T15:09:09Z に success、#6919 は 20:53:26Z に main 入り。scope tooling のため実機・探索は対象外（理由は証拠 JSON）。2026-12-31 JST マスター裁可「例外の欄を足す」",
           "state": "unknown"
         }
       ],
       "prs": [
-        "実装 PR #6950（ブランチ feature/cmp-261126-2156-master-approved-waiver）。試験 `scripts/completion-evidence.test.mjs` MA-1〜MA-11、red ecd6252f13 → green bbd5314e4a。2026-12-31 JST マスター裁可「例外の欄を足す」"
+        "[完了証拠](../evidence/CMP-261231-0043.json)。実装 PR #6950（2026-12-31T14:56:43Z main 入り）。試験 `scripts/completion-evidence.test.mjs` MA-1〜MA-17・`scripts/implementation-evidence.test.mjs`、red→green ecd6252f13→bbd5314e4a・120150e9da→13511526f6・e66df3ddcf→d2111f1a2d。独立検分2回（指摘をすべて取り込み）。⑤は #6919 の Task-List PR Gate が 2026-12-31T15:09:09Z に success、#6919 は 20:53:26Z に main 入り。scope tooling のため実機・探索は対象外（理由は証拠 JSON）。2026-12-31 JST マスター裁可「例外の欄を足す」"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
@@ -176830,7 +177090,7 @@ window.BETA_INVENTORY_DATA = {
         "Gate"
       ],
       "tags": [
-        "進行中"
+        "完了"
       ],
       "githubRefs": [
         4957,
@@ -177366,11 +177626,11 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261231-1932",
       "title": "翻訳辞書の初期化を高速化",
-      "status": "working",
-      "statusLabel": "P4 実装中",
+      "status": "done",
+      "statusLabel": "完了",
       "stage": "未設定",
       "priority": "未設定",
-      "taskPriority": "P4",
+      "taskPriority": null,
       "audiences": [],
       "featureKey": null,
       "updated": "未設定",
@@ -177382,12 +177642,12 @@ window.BETA_INVENTORY_DATA = {
       "blocker": "なし",
       "issues": [
         {
-          "label": "#7003 のCPU計測",
+          "label": "#7064。6言語/切替/SSR・役割実機・3名探索済み。本番相当の辞書区間中央値172.4→87.55ms、初回全体の改善幅は未確定。[完了証拠](../evidence/CMP-261231-1932.json)",
           "state": "unknown"
         }
       ],
       "prs": [
-        "#7003 のCPU計測"
+        "#7064。6言語/切替/SSR・役割実機・3名探索済み。本番相当の辞書区間中央値172.4→87.55ms、初回全体の改善幅は未確定。[完了証拠](../evidence/CMP-261231-1932.json)"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
@@ -177399,19 +177659,19 @@ window.BETA_INVENTORY_DATA = {
         "TODO"
       ],
       "tags": [
-        "進行中"
+        "完了"
       ],
       "githubRefs": [
-        7003
+        7064
       ],
       "github": [
         {
-          "number": 7003,
+          "number": 7064,
           "kind": "pull_request",
           "state": "merged",
-          "title": "軽量化: 開発時のPrimeVue遅延登録をまとめて初期読み込みを削減（CMP-261230-0809）",
-          "url": "https://github.com/Mannschaft2026/mannschaft/pull/7003",
-          "updatedAt": "2026-12-31T20:58:06Z",
+          "title": "高速化: 初回の翻訳辞書をまとめて登録し書き込み負荷を削減（CMP-261231-1932）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/7064",
+          "updatedAt": "2026-12-31T20:59:03Z",
           "ci": {
             "status": "unavailable",
             "reason": "終了済みPRのCIは同期対象外",
@@ -178420,8 +178680,8 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-261231-2233",
       "title": "境界返済: 連絡不能時の正規担当再任命手順",
-      "status": "not-started",
-      "statusLabel": "P1 未着手",
+      "status": "working",
+      "statusLabel": "P1 実装中",
       "stage": "未設定",
       "priority": "未設定",
       "taskPriority": "P1",
@@ -178452,7 +178712,7 @@ window.BETA_INVENTORY_DATA = {
         "CI"
       ],
       "tags": [
-        "未着手"
+        "進行中"
       ],
       "githubRefs": [
         7048
@@ -179649,11 +179909,11 @@ window.BETA_INVENTORY_DATA = {
     {
       "id": "CMP-270101-0924",
       "title": "棚卸しボードの正本照合と再生成を復旧し、気づき箱の累積記録を保持する",
-      "status": "working",
-      "statusLabel": "P3 実装中",
+      "status": "done",
+      "statusLabel": "完了",
       "stage": "未設定",
       "priority": "未設定",
-      "taskPriority": "P3",
+      "taskPriority": null,
       "audiences": [],
       "featureKey": null,
       "updated": "未設定",
@@ -179665,12 +179925,12 @@ window.BETA_INVENTORY_DATA = {
       "blocker": "—",
       "issues": [
         {
-          "label": "台帳行数不一致と生成時の機能・能力分類不一致を再現",
+          "label": "実装 #7120。実効台帳の全列照合、累積記録の保持、再生成の[検分と実ブラウザー確認](../evidence/CMP-270101-0924-review.md)・[完了証拠](../evidence/CMP-270101-0924.json)",
           "state": "unknown"
         }
       ],
       "prs": [
-        "台帳行数不一致と生成時の機能・能力分類不一致を再現"
+        "実装 #7120。実効台帳の全列照合、累積記録の保持、再生成の[検分と実ブラウザー確認](../evidence/CMP-270101-0924-review.md)・[完了証拠](../evidence/CMP-270101-0924.json)"
       ],
       "ci": "正本に記載された証拠を確認してください。",
       "refs": [
@@ -179679,10 +179939,27 @@ window.BETA_INVENTORY_DATA = {
       "source": "docs/task-list/2027-01.md",
       "sourceTokens": [],
       "tags": [
-        "進行中"
+        "完了"
       ],
-      "githubRefs": [],
-      "github": []
+      "githubRefs": [
+        7120
+      ],
+      "github": [
+        {
+          "number": 7120,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "棚卸しボードの全体検査と累積記録の再生成を復旧（CMP-270101-0924）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/7120",
+          "updatedAt": "2027-01-01T10:27:03Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
     },
     {
       "id": "CMP-270101-0930",
@@ -180087,6 +180364,1153 @@ window.BETA_INVENTORY_DATA = {
       ],
       "githubRefs": [],
       "github": []
+    },
+    {
+      "id": "CMP-270101-0109",
+      "title": "タイムラインダイジェストの自動生成スケジューラ（毎時バッチ）が未実装で、自動生成を ON にしても生成されない",
+      "status": "not-started",
+      "statusLabel": "P2 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P2",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "F06.3「自動ダイジェスト生成フロー（スケジュール）」の毎時バッチを実装し、有効な設定（is_enabled=true・MANUAL 以外）がタイムゾーン・曜日・月初の条件どおりに1回だけ生成されることを実 DB の試験で示す。モジュール無効のスコープはスキップする",
+      "acceptance": [
+        "F06.3「自動ダイジェスト生成フロー（スケジュール）」の毎時バッチを実装し、有効な設定（is_enabled=true・MANUAL 以外）がタイムゾーン・曜日・月初の条件どおりに1回だけ生成されることを実 DB の試験で示す。モジュール無効のスコープはスキップする"
+      ],
+      "blocker": "CMP-261230-2247",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "2026-12-31、CMP-261230-2247 の軍議（Codex 軍議検分・家老偵察）で発見。`TimelineDigestConfigRepository#findScheduledConfigs` の呼び出し元が無い"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "ON",
+        "F06",
+        "is_enabled",
+        "true",
+        "MANUAL",
+        "DB"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [],
+      "github": []
+    },
+    {
+      "id": "CMP-270101-0111",
+      "title": "FE のダイジェスト設定 API に、スコープを送らない削除関数と未使用の重複関数が残っている",
+      "status": "not-started",
+      "statusLabel": "P3 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P3",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "`useTimelineDigestApi.deleteConfig` がスコープを送るよう直すか削除し、`useTimelineApi.ts` の未使用の重複 digest 設定関数を削除する",
+      "acceptance": [
+        "`useTimelineDigestApi.deleteConfig` がスコープを送るよう直すか削除し、`useTimelineApi.ts` の未使用の重複 digest 設定関数を削除する"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "2026-12-31、CMP-261230-2247 の軍議（Codex 軍議検分・家老偵察）で発見。BE の DELETE は `scopeType`・`scopeId` が必須"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "FE",
+        "API",
+        "useTimelineDigestApi",
+        "deleteConfig",
+        "useTimelineApi",
+        "ts",
+        "digest"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [],
+      "github": []
+    },
+    {
+      "id": "CMP-270101-0110",
+      "title": "ダイジェスト設定が未登録のスコープへ同時に初回 PUT すると、有効な設定が重複して作成されうる",
+      "status": "not-started",
+      "statusLabel": "P3 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P3",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "同時の初回 PUT でもスコープごとの有効な設定が1件になることを保証し（一意制約または排他）、並行実行の試験で示す",
+      "acceptance": [
+        "同時の初回 PUT でもスコープごとの有効な設定が1件になることを保証し（一意制約または排他）、並行実行の試験で示す"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "2026-12-31、CMP-261230-2247 の軍議（Codex 軍議検分・家老偵察）で発見。一意制約が無く、V6.023 は通常の INDEX のみで、Service は存在チェックの後に INSERT する"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "PUT",
+        "PUT"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [],
+      "github": []
+    },
+    {
+      "id": "CMP-270101-0112",
+      "title": "ダイジェスト設定の変更が監査ログに残らず、仕様の 409 DIGEST_015 も upsert 実装では発生しない",
+      "status": "not-started",
+      "statusLabel": "P3 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P3",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "設定の作成・更新で監査ログ DIGEST_CONFIG_UPDATED を記録して試験で示し、409 DIGEST_015 は仕様か実装のどちらかに揃える",
+      "acceptance": [
+        "設定の作成・更新で監査ログ DIGEST_CONFIG_UPDATED を記録して試験で示し、409 DIGEST_015 は仕様か実装のどちらかに揃える"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "2026-12-31、CMP-261230-2247 の軍議（Codex 軍議検分・家老偵察）で発見。F06.3 は監査ログと 409 を定めるが、`DigestConfigService` は監査ログを呼ばず、既存の設定は更新する"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "DIGEST_015",
+        "upsert",
+        "DIGEST_CONFIG_UPDATED",
+        "DIGEST_015"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [],
+      "github": []
+    },
+    {
+      "id": "CMP-270101-0304",
+      "title": "FE/導線: 連絡先の画面で、DM を開く・外す・整理する・ブロックする操作ができず、スマホの縦持ちでは一覧にも届かない",
+      "status": "not-started",
+      "statusLabel": "P2 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P2",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "①「DMを開く」が `/chat?dm=` へ移るだけで会話が開かない（`pages/chat/index.vue` は `channel` だけを読む） ②連絡先の三点ボタンが何も開かず、外せない ③スマホの縦持ちで、チャットの連絡先・申請のタブが「近日対応予定」になり、一覧とハンドル検索が使えない（横向きなら使える） ④フォルダ分け・メモ・ピン留め・利用者のブロックを行う画面が無い ⑤チーム・組織のメンバーから追加する `ContactTeamSearchDialog` がどこからも開けない。応答が ACCEPTED でも「申請中」と表示する ⑥すぐ成立した場合も「申請を送信しました」と出て、一覧は開き直すまで増えない。いずれも PC とスマホの縦持ちで画面から行えること",
+      "acceptance": [
+        "①「DMを開く」が `/chat?dm=` へ移るだけで会話が開かない（`pages/chat/index.vue` は `channel` だけを読む） ②連絡先の三点ボタンが何も開かず、外せない ③スマホの縦持ちで、チャットの連絡先・申請のタブが「近日対応予定」になり、一覧とハンドル検索が使えない（横向きなら使える） ④フォルダ分け・メモ・ピン留め・利用者のブロックを行う画面が無い ⑤チーム・組織のメンバーから追加する `ContactTeamSearchDialog` がどこからも開けない。応答が ACCEPTED でも「申請中」と表示する ⑥すぐ成立した場合も「申請を送信しました」と出て、一覧は開き直すまで増えない。いずれも PC とスマホの縦持ちで画面から行えること"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "CMP-261231-2005 の実機E2E・アリシゼーション（2026-12-31）で再現（④⑤は画面が無いことを確認。⑤の表示はコードで確認）",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "CMP-261231-2005 の実機E2E・アリシゼーション（2026-12-31）で再現（④⑤は画面が無いことを確認。⑤の表示はコードで確認）"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "—"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "FE",
+        "DM",
+        "DM",
+        "chat",
+        "dm",
+        "pages",
+        "chat",
+        "index",
+        "vue",
+        "channel",
+        "ContactTeamSearchDialog",
+        "ACCEPTED",
+        "PC"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [],
+      "github": []
+    },
+    {
+      "id": "CMP-270101-0301",
+      "title": "BE: 連絡先の申請・申請事前拒否の API から、つながりの無い利用者（他テナントを含む）の姓名が見える",
+      "status": "not-started",
+      "statusLabel": "P1 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P1",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "`POST /api/v1/contact-requests` に任意の userId を渡すと、承認前でも `GET /contact-requests/sent` に相手の姓名・ハンドル・アイコンが出る（ハンドル検索不可の相手でも出る）。`POST /contact-request-blocks` も、検索を許可している相手の姓名を返す。承認前の相手の氏名が、ハンドル検索で見える範囲を超えて出ないこと。不在の userId・検索不可の相手と応答で区別できないこと（申請事前拒否は不在の userId でも行ができる）。IT で固定する",
+      "acceptance": [
+        "`POST /api/v1/contact-requests` に任意の userId を渡すと、承認前でも `GET /contact-requests/sent` に相手の姓名・ハンドル・アイコンが出る（ハンドル検索不可の相手でも出る）。`POST /contact-request-blocks` も、検索を許可している相手の姓名を返す。承認前の相手の氏名が、ハンドル検索で見える範囲を超えて出ないこと。不在の userId・検索不可の相手と応答で区別できないこと（申請事前拒否は不在の userId でも行ができる）。IT で固定する"
+      ],
+      "blocker": "CMP-261231-2005",
+      "issues": [
+        {
+          "label": "CMP-261231-2005 の実機E2E・アリシゼーション（2026-12-31）で再現（申請・検索不可の相手・拒否 API の3通り）。`ContactRequestService#toUserDto`",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "CMP-261231-2005 の実機E2E・アリシゼーション（2026-12-31）で再現（申請・検索不可の相手・拒否 API の3通り）。`ContactRequestService#toUserDto`"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "—"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "BE",
+        "API",
+        "POST",
+        "api",
+        "v1",
+        "contact-requests",
+        "userId",
+        "GET",
+        "contact-requests",
+        "sent",
+        "POST",
+        "contact-request-blocks",
+        "userId",
+        "userId",
+        "IT"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [],
+      "github": []
+    },
+    {
+      "id": "CMP-270101-0302",
+      "title": "BE: 連絡先の申請の一意制約により、ブロック・取り消し・拒否が 500 になる",
+      "status": "not-started",
+      "statusLabel": "P2 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P2",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "`contact_requests` の UNIQUE(requester_id, target_id, status) により、同じ組で ①申請→取り消しの2回目 ②申請→拒否の2回目 ③過去に取り消された申請があり、いま PENDING がある相手のブロック が 500 になる。③はブロック自体が巻き戻り、相手をブロックできない。いずれも成功すること。IT で固定する",
+      "acceptance": [
+        "`contact_requests` の UNIQUE(requester_id, target_id, status) により、同じ組で ①申請→取り消しの2回目 ②申請→拒否の2回目 ③過去に取り消された申請があり、いま PENDING がある相手のブロック が 500 になる。③はブロック自体が巻き戻り、相手をブロックできない。いずれも成功すること。IT で固定する"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "CMP-261231-2005 の実機E2E・アリシゼーション（2026-12-31）で再現（3通りとも 500）",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "CMP-261231-2005 の実機E2E・アリシゼーション（2026-12-31）で再現（3通りとも 500）"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "—"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "BE",
+        "contact_requests",
+        "UNIQUE",
+        "requester_id",
+        "target_id",
+        "status",
+        "PENDING",
+        "IT"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [],
+      "github": []
+    },
+    {
+      "id": "CMP-270101-0303",
+      "title": "BE+FE: 承認制の利用者の招待リンクを使っても、連絡先の申請が作られない",
+      "status": "not-started",
+      "statusLabel": "P2 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P2",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "既定の設定（承認制）の利用者が発行した招待リンクを使うと、申請も連絡先も作られず、利用回数だけ減る。使った側の画面には「連絡先に追加しました」、発行者には「使用されました」の通知が出る。発行者の受信した申請に PENDING が届き、使った側には申請中と分かる表示が出ること。ブロック中・申請事前拒否の相手と区別できる応答にしないこと",
+      "acceptance": [
+        "既定の設定（承認制）の利用者が発行した招待リンクを使うと、申請も連絡先も作られず、利用回数だけ減る。使った側の画面には「連絡先に追加しました」、発行者には「使用されました」の通知が出る。発行者の受信した申請に PENDING が届き、使った側には申請中と分かる表示が出ること。ブロック中・申請事前拒否の相手と区別できる応答にしないこと"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "CMP-261231-2005 の実機E2E・アリシゼーション（2026-12-31）で再現。`ContactInviteTokenService#acceptInvite` の承認制の分岐に作成処理が無い（F04.8 の手順5と不一致）",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "CMP-261231-2005 の実機E2E・アリシゼーション（2026-12-31）で再現。`ContactInviteTokenService#acceptInvite` の承認制の分岐に作成処理が無い（F04.8 の手順5と不一致）"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "—"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "BE",
+        "FE",
+        "PENDING"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [],
+      "github": []
+    },
+    {
+      "id": "CMP-270101-0305",
+      "title": "BE: チャットフォルダに、参加していない DM や不在の DM の ID を登録できる。フォルダを消すと中の連絡先が一覧から消える",
+      "status": "not-started",
+      "statusLabel": "P3 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P3",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "①`itemType=DM_CHANNEL` は、他人の DM でも不在の ID でも 200 で登録される（名前・本文は出ない）。参加していない DM は不在と同じ応答で断る ②フォルダを削除すると中の連絡先も連絡先一覧から消える。API の説明（未分類に戻る）と一致させる",
+      "acceptance": [
+        "①`itemType=DM_CHANNEL` は、他人の DM でも不在の ID でも 200 で登録される（名前・本文は出ない）。参加していない DM は不在と同じ応答で断る ②フォルダを削除すると中の連絡先も連絡先一覧から消える。API の説明（未分類に戻る）と一致させる"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "CMP-261231-2005 の実機E2E・アリシゼーション（2026-12-31）で再現",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "CMP-261231-2005 の実機E2E・アリシゼーション（2026-12-31）で再現"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "—"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "BE",
+        "DM",
+        "DM",
+        "ID",
+        "itemType",
+        "DM_CHANNEL",
+        "DM",
+        "ID",
+        "DM",
+        "API"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [],
+      "github": []
+    },
+    {
+      "id": "CMP-270101-0306",
+      "title": "BE: 連絡先に追加できるメンバーの一覧 API に負の page / size を渡すと 500 になる",
+      "status": "not-started",
+      "statusLabel": "P4 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P4",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "`GET /api/v1/organizations/{id}/members/contactable` に `page=-1` や `size=-5` を渡しても 500 にならず、400 か既定値で返る。同じ作りのチーム版も同様にする",
+      "acceptance": [
+        "`GET /api/v1/organizations/{id}/members/contactable` に `page=-1` や `size=-5` を渡しても 500 にならず、400 か既定値で返る。同じ作りのチーム版も同様にする"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "CMP-261231-2005 の実機E2E・アリシゼーション（2026-12-31）で再現（組織版。チーム版はコードで同型）",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "CMP-261231-2005 の実機E2E・アリシゼーション（2026-12-31）で再現（組織版。チーム版はコードで同型）"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "—"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "BE",
+        "API",
+        "page",
+        "size",
+        "GET",
+        "api",
+        "v1",
+        "organizations",
+        "id",
+        "members",
+        "contactable",
+        "page",
+        "size"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [],
+      "github": []
+    },
+    {
+      "id": "CMP-270101-0850",
+      "title": "FE/BE/タイムライン: 投稿した動画が「処理中」のまま再生できない",
+      "status": "not-started",
+      "statusLabel": "P2 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P2",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "投稿した動画が、処理の完了後に見る側で再生できる。処理に失敗したときは、その旨が画面に出る。実際の保存先を使って確かめる",
+      "acceptance": [
+        "投稿した動画が、処理の完了後に見る側で再生できる。処理に失敗したときは、その旨が画面に出る。実際の保存先を使って確かめる"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "根拠（2027-01-01 に main のコードで確認）: `TimelinePostForm.vue` が `videoProcessingStatus: 'PENDING'` を送り、`TimelinePostService` がそのまま保存するが、`VideoProcessingStatus.READY` へ変える処理がリポジトリに無い。設計では Cloudflare Workers の役目。実際の再生は未確認。発見: PR #6841"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "FE",
+        "BE"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [
+        6841
+      ],
+      "github": [
+        {
+          "number": 6841,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "修正: タイムラインの動画添付が必ず失敗する不具合と、残る直書き文言6ファイルを直す（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6841",
+          "updatedAt": "2026-12-30T11:47:41Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CMP-270101-0853",
+      "title": "FE/イベント: 公開中のイベントの「受付終了」が必ず409になり、受付を始める操作も画面に無い",
+      "status": "not-started",
+      "statusLabel": "P2 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P2",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "画面から参加受付を開始・終了・再開でき、状態の絞り込みも BE の値と一致する",
+      "acceptance": [
+        "画面から参加受付を開始・終了・再開でき、状態の絞り込みも BE の値と一致する"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "根拠（コードで確認）: BE の締切は REGISTRATION_OPEN のときだけ通るが、`EventActionButtons.vue` は PUBLISHED で「受付終了」を出す。受付開始は BE に無い状態 `CLOSED` のときだけ出るため、表示されない。`EventList.vue` の絞り込みも `CLOSED` を送る。発見: PR #6422。IN_PROGRESS への遷移は別の行で実装中"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "FE",
+        "BE"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [
+        6422
+      ],
+      "github": [
+        {
+          "number": 6422,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "機能改善: イベント画面と部品を6言語で表示する（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6422",
+          "updatedAt": "2026-12-26T10:44:54Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CMP-270101-0852",
+      "title": "FE/BE/タイムライン: リポストの API がバックエンドに無く、必ず失敗する",
+      "status": "not-started",
+      "statusLabel": "P3 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P3",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "リポストと取り消しが画面からでき、元の投稿を読めない人に中身が出ない。作らないと決めるなら、画面の操作と呼び出しを外す",
+      "acceptance": [
+        "リポストと取り消しが画面からでき、元の投稿を読めない人に中身が出ない。作らないと決めるなら、画面の操作と呼び出しを外す"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "根拠（コードで確認）: `useTimelineApi.ts` が `/api/v1/timeline/posts/{id}/repost` を POST・DELETE で呼ぶが、対応する Controller が無い。発見: PR #6841"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "FE",
+        "BE",
+        "API"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [
+        6841
+      ],
+      "github": [
+        {
+          "number": 6841,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "修正: タイムラインの動画添付が必ず失敗する不具合と、残る直書き文言6ファイルを直す（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6841",
+          "updatedAt": "2026-12-30T11:47:41Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CMP-270101-0851",
+      "title": "FE/BE/タイムライン: 村のタイムラインで画像・動画の添付が必ず403になる（添付のボタンは出る）",
+      "status": "not-started",
+      "statusLabel": "P2 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P2",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "村に投稿できる人が画像と動画を付けて投稿でき、投稿できない人は拒否される。添付を認めない方針にするなら、村の投稿欄に添付のボタンを出さない",
+      "acceptance": [
+        "村に投稿できる人が画像と動画を付けて投稿でき、投稿できない人は拒否される。添付を認めない方針にするなら、村の投稿欄に添付のボタンを出さない"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "根拠（コードで確認）: `TimelineAttachmentAccessGuard.checkCanUpload` が VILLAGE を一律に COMMON_002 で拒む。画面は `scopeId` に 0 を送る。発見: PR #6841"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "FE",
+        "BE"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [
+        6841
+      ],
+      "github": [
+        {
+          "number": 6841,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "修正: タイムラインの動画添付が必ず失敗する不具合と、残る直書き文言6ファイルを直す（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6841",
+          "updatedAt": "2026-12-30T11:47:41Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CMP-270101-0854",
+      "title": "FE/BE/連絡先: 承認制の人の招待リンクを使うと「連絡先に追加しました」と出るが、連絡先にも申請にも残らない",
+      "status": "not-started",
+      "statusLabel": "P2 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P2",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "承認制の人の招待リンクを使うと申請が作られて相手が承認でき、画面には申請中と出る。自動承認の人では、これまでどおりすぐ追加される",
+      "acceptance": [
+        "承認制の人の招待リンクを使うと申請が作られて相手が承認でき、画面には申請中と出る。自動承認の人では、これまでどおりすぐ追加される"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "根拠（コードで確認）: `ContactInviteTokenService` の承認制の分岐は、通知を送って PENDING を返すだけで申請を保存しない。`contact-invite/[token].vue` は応答の状態を見ずに追加済みと表示する。発見: PR #6571"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "FE",
+        "BE"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [
+        6571
+      ],
+      "github": [
+        {
+          "number": 6571,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "改善: 連絡先まわりの画面を6言語で表示できるようにする（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6571",
+          "updatedAt": "2026-12-28T04:01:58Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CMP-270101-0855",
+      "title": "FE/連絡先: 一覧から DM を開けず、連絡先の削除もできない",
+      "status": "not-started",
+      "statusLabel": "P3 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P3",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "連絡先の一覧の「DMを開く」で相手との会話が開き、「︙」から連絡先を削除できる",
+      "acceptance": [
+        "連絡先の一覧の「DMを開く」で相手との会話が開き、「︙」から連絡先を削除できる"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "根拠（コードで確認）: `ContactList.vue` は `/chat?dm=…` へ移るが、`pages/chat/index.vue` は `channel` しか読まない。`ContactListItem.vue` の「︙」は `@click.stop` だけで何も開かない。発見: PR #6571"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "FE",
+        "DM",
+        "DM"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [
+        6571
+      ],
+      "github": [
+        {
+          "number": 6571,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "改善: 連絡先まわりの画面を6言語で表示できるようにする（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6571",
+          "updatedAt": "2026-12-28T04:01:58Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CMP-270101-0856",
+      "title": "FE/BE/順番待ち: チームの順番待ちで窓口の一覧が400になり、受付も窓口操作もできない",
+      "status": "not-started",
+      "statusLabel": "P2 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P2",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "チームの画面で待ち状況の数字が出て、受付と窓口の操作ができる。取得に失敗したときは「窓口が設定されていません」ではなく失敗と分かる",
+      "acceptance": [
+        "チームの画面で待ち状況の数字が出て、受付と窓口の操作ができる。取得に失敗したときは「窓口が設定されていません」ではなく失敗と分かる"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "根拠: `useQueueApi.ts` の `getCounters` は `categoryId` を送らないが、BE の `GET /teams/{teamId}/queue/counters` では必須（コードで確認）。待ち状況の応答の形の違いは PR #6306 での報告。組織の画面が 404 になる件は別の行にある"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "FE",
+        "BE"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [
+        6306
+      ],
+      "github": [
+        {
+          "number": 6306,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "i18n: 安否確認・順番待ち・ダイレクトメールの画面を6言語化（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6306",
+          "updatedAt": "2026-12-25T09:38:56Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CMP-270101-0857",
+      "title": "FE: 個人時間割の画面（/me/personal-timetable）への入口がどこにも無い",
+      "status": "not-started",
+      "statusLabel": "P2 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P2",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "ログイン後の画面から、URL を直接入力せずに個人時間割を開ける。先行リリースで閉じる機能にするなら、そう決めて記録する",
+      "acceptance": [
+        "ログイン後の画面から、URL を直接入力せずに個人時間割を開ける。先行リリースで閉じる機能にするなら、そう決めて記録する"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "根拠（コードで確認）: 個人時間割の画面どうし以外に、`/me/personal-timetable` を指すリンクが `frontend/app` に無い。`extendedScopeRoutes.generated.ts` に載っているので、入口を足す前に先行リリースの範囲を確かめる。発見: PR #6790"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "FE",
+        "me",
+        "personal-timetable",
+        "URL"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [
+        6790
+      ],
+      "github": [
+        {
+          "number": 6790,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "改善: 都道府県名・履歴書・個人時間割・修繕計画などの直書き文言を6言語化（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6790",
+          "updatedAt": "2026-12-29T19:37:51Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CMP-270101-0858",
+      "title": "FE: 履歴書の PDF プレビューが空白になる",
+      "status": "not-started",
+      "statusLabel": "P3 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P3",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "履歴書のプレビューが画面に表示され、CSP の許可は必要な範囲だけにとどまる",
+      "acceptance": [
+        "履歴書のプレビューが画面に表示され、CSP の許可は必要な範囲だけにとどまる"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "根拠: `pages/my/resume/[id]/preview.vue` は `blob:` の URL を iframe に入れるが、`nuxt.config.ts` の `frame-src` に `blob:` が無い（コードで確認。実機でも空白だった）。発見: PR #6790"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "FE",
+        "PDF",
+        "CSP"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [
+        6790
+      ],
+      "github": [
+        {
+          "number": 6790,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "改善: 都道府県名・履歴書・個人時間割・修繕計画などの直書き文言を6言語化（CMP-260905-2214）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/6790",
+          "updatedAt": "2026-12-29T19:37:51Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
+    },
+    {
+      "id": "CMP-270101-1011",
+      "title": "ダッシュボードの直近イベント API に大きな days を渡すと 500 になる",
+      "status": "not-started",
+      "statusLabel": "P4 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P4",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "`GET /api/v1/dashboard/upcoming-events` の days に範囲を決め、範囲外は 400 になる。IT がある",
+      "acceptance": [
+        "`GET /api/v1/dashboard/upcoming-events` の days に範囲を決め、範囲外は 400 になる。IT がある"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "2026-12-31 CMP-261227-0023 の実機で発見（以前から）。`DashboardController#getUpcomingEvents` に検証が無い。days=2147483647 で 500 `COMMON_999`（`shift_slots` の検索で Incorrect DATE value）、days=-1 は 200 の空配列。大きな値での負荷は測っていない"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "API",
+        "days",
+        "GET",
+        "api",
+        "v1",
+        "dashboard",
+        "upcoming-events",
+        "days",
+        "IT"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [],
+      "github": []
+    },
+    {
+      "id": "CMP-270101-1010",
+      "title": "サービス履歴サマリー: 合計件数と月別件数の対象期間がずれ、合計が合わない",
+      "status": "not-started",
+      "statusLabel": "P4 未着手",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P4",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "①合計・月別・担当者別が同じ期間を数え、合計と月別の和が一致する（期間を「今日から N か月前」と「当月を含む N か月」のどちらにするか決め、F07.1 に書く） ②F07.1 の応答例を実際の camelCase に直す ③月の途中の日付で IT がある",
+      "acceptance": [
+        "①合計・月別・担当者別が同じ期間を数え、合計と月別の和が一致する（期間を「今日から N か月前」と「当月を含む N か月」のどちらにするか決め、F07.1 に書く） ②F07.1 の応答例を実際の camelCase に直す ③月の途中の日付で IT がある"
+      ],
+      "blocker": "—",
+      "issues": [
+        {
+          "label": "—",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "—"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "2026-12-31 CMP-261227-0023 の検分と実機で発見（以前から）。`ServiceRecordService#getMemberSummary`。2026-12-31 に months=1 で呼ぶと、11/30 の記録が合計にだけ入り、合計2件・月別1件になった。この API を呼ぶ画面はまだ無い"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "F07",
+        "F07",
+        "camelCase",
+        "IT"
+      ],
+      "tags": [
+        "未着手"
+      ],
+      "githubRefs": [],
+      "github": []
+    },
+    {
+      "id": "CMP-270101-1152",
+      "title": "チームTODOの初回表示を安定化",
+      "status": "working",
+      "statusLabel": "P4 実装中",
+      "stage": "未設定",
+      "priority": "未設定",
+      "taskPriority": "P4",
+      "audiences": [],
+      "featureKey": null,
+      "updated": "未設定",
+      "summary": "task-list.mdの正本表から生成。",
+      "nextAction": "ログイン経由の認証済みチームTODOで初回表示・遅い側・ばらつきを本番相当で変更前後それぞれ複数回比較し、遅延要因を軽減し、表示内容と権限・テナント分離を維持する",
+      "acceptance": [
+        "ログイン経由の認証済みチームTODOで初回表示・遅い側・ばらつきを本番相当で変更前後それぞれ複数回比較し、遅延要因を軽減し、表示内容と権限・テナント分離を維持する"
+      ],
+      "blocker": "なし",
+      "issues": [
+        {
+          "label": "#7064 の本番相当比較では辞書区間は短縮したが、全体表示は4組中3組で変更後が遅く、初回表示の変動が残る",
+          "state": "unknown"
+        }
+      ],
+      "prs": [
+        "#7064 の本番相当比較では辞書区間は短縮したが、全体表示は4組中3組で変更後が遅く、初回表示の変動が残る"
+      ],
+      "ci": "正本に記載された証拠を確認してください。",
+      "refs": [
+        "2027-01-01-todo-stable"
+      ],
+      "source": "docs/task-list/2027-01.md",
+      "sourceTokens": [
+        "TODO",
+        "TODO"
+      ],
+      "tags": [
+        "進行中"
+      ],
+      "githubRefs": [
+        7064
+      ],
+      "github": [
+        {
+          "number": 7064,
+          "kind": "pull_request",
+          "state": "merged",
+          "title": "高速化: 初回の翻訳辞書をまとめて登録し書き込み負荷を削減（CMP-261231-1932）",
+          "url": "https://github.com/Mannschaft2026/mannschaft/pull/7064",
+          "updatedAt": "2026-12-31T20:59:03Z",
+          "ci": {
+            "status": "unavailable",
+            "reason": "終了済みPRのCIは同期対象外",
+            "checks": [],
+            "source": "GraphQL statusCheckRollup"
+          }
+        }
+      ]
     },
     {
       "id": "CMP-003",
@@ -187396,7 +188820,7 @@ window.BETA_INVENTORY_DATA = {
   "githubSync": {
     "schemaVersion": 1,
     "repository": "Mannschaft2026/mannschaft",
-    "synchronizedAt": "2027-01-01T02:39:32+00:00",
+    "synchronizedAt": "2027-01-01T10:30:06+00:00",
     "status": "synced",
     "error": null,
     "references": {
@@ -188983,8 +190407,8 @@ window.BETA_INVENTORY_DATA = {
       ],
       "CMP-261017-1315": [],
       "CMP-261017-1604": [
-        3946,
-        3948
+        3954,
+        4253
       ],
       "CMP-261017-1629": [
         3952
@@ -192476,7 +193900,18 @@ window.BETA_INVENTORY_DATA = {
         6245,
         6264,
         6265,
-        6277
+        6277,
+        6306,
+        6378,
+        6422,
+        6468,
+        6508,
+        6536,
+        6571,
+        6605,
+        6790,
+        6841,
+        7023
       ],
       "CMP-261224-1608": [
         6833
@@ -192872,10 +194307,17 @@ window.BETA_INVENTORY_DATA = {
       "CMP-261226-1807": [
         6480
       ],
-      "CMP-261226-1827": [],
+      "CMP-261226-1827": [
+        6461,
+        6462,
+        6473
+      ],
       "CMP-261226-1915": [],
       "CMP-261226-1923": [],
-      "CMP-261226-1953": [],
+      "CMP-261226-1953": [
+        6477,
+        6517
+      ],
       "CMP-261225-2116": [],
       "CMP-261226-2138": [
         6313
@@ -192968,7 +194410,8 @@ window.BETA_INVENTORY_DATA = {
         6519
       ],
       "CMP-261227-0023": [
-        6348
+        6348,
+        7040
       ],
       "CMP-261227-0406": [],
       "CMP-261227-0407": [],
@@ -193314,7 +194757,7 @@ window.BETA_INVENTORY_DATA = {
       "CMP-261230-0127": [],
       "CMP-261230-0125": [],
       "CMP-261230-0809": [
-        6785
+        7003
       ],
       "CMP-261230-0814": [
         6864
@@ -193333,7 +194776,7 @@ window.BETA_INVENTORY_DATA = {
         6951
       ],
       "CMP-261230-1333": [
-        6648
+        6931
       ],
       "CMP-261230-1411": [],
       "CMP-261230-1410": [],
@@ -193432,7 +194875,7 @@ window.BETA_INVENTORY_DATA = {
       "CMP-261231-1915": [],
       "CMP-261231-1914": [],
       "CMP-261231-1932": [
-        7003
+        7064
       ],
       "CMP-261231-1326": [],
       "CMP-261231-1324": [],
@@ -193503,7 +194946,9 @@ window.BETA_INVENTORY_DATA = {
       "CMP-270101-0913": [],
       "CMP-270101-0914": [],
       "CMP-270101-0921": [],
-      "CMP-270101-0924": [],
+      "CMP-270101-0924": [
+        7120
+      ],
       "CMP-270101-0930": [],
       "CMP-270101-0934": [],
       "CMP-270101-0931": [],
@@ -193512,6 +194957,48 @@ window.BETA_INVENTORY_DATA = {
       "CMP-270101-0937": [],
       "CMP-270101-0936": [],
       "CMP-270101-0935": [],
+      "CMP-270101-0109": [],
+      "CMP-270101-0111": [],
+      "CMP-270101-0110": [],
+      "CMP-270101-0112": [],
+      "CMP-270101-0304": [],
+      "CMP-270101-0301": [],
+      "CMP-270101-0302": [],
+      "CMP-270101-0303": [],
+      "CMP-270101-0305": [],
+      "CMP-270101-0306": [],
+      "CMP-270101-0850": [
+        6841
+      ],
+      "CMP-270101-0853": [
+        6422
+      ],
+      "CMP-270101-0852": [
+        6841
+      ],
+      "CMP-270101-0851": [
+        6841
+      ],
+      "CMP-270101-0854": [
+        6571
+      ],
+      "CMP-270101-0855": [
+        6571
+      ],
+      "CMP-270101-0856": [
+        6306
+      ],
+      "CMP-270101-0857": [
+        6790
+      ],
+      "CMP-270101-0858": [
+        6790
+      ],
+      "CMP-270101-1011": [],
+      "CMP-270101-1010": [],
+      "CMP-270101-1152": [
+        7064
+      ],
       "CMP-003": [
         2284,
         2424,
@@ -203003,34 +204490,6 @@ window.BETA_INVENTORY_DATA = {
           "source": "GraphQL statusCheckRollup"
         }
       },
-      "3946": {
-        "number": 3946,
-        "kind": "pull_request",
-        "state": "merged",
-        "title": "CMP-261017-0854 承認済み監査例外2件の期限を7日延長",
-        "url": "https://github.com/Mannschaft2026/mannschaft/pull/3946",
-        "updatedAt": "2026-10-17T06:14:45Z",
-        "ci": {
-          "status": "unavailable",
-          "reason": "終了済みPRのCIは同期対象外",
-          "checks": [],
-          "source": "GraphQL statusCheckRollup"
-        }
-      },
-      "3948": {
-        "number": 3948,
-        "kind": "pull_request",
-        "state": "merged",
-        "title": "台帳: node-forge監査例外の既知経路固定を事前登録",
-        "url": "https://github.com/Mannschaft2026/mannschaft/pull/3948",
-        "updatedAt": "2026-10-17T07:07:35Z",
-        "ci": {
-          "status": "unavailable",
-          "reason": "終了済みPRのCIは同期対象外",
-          "checks": [],
-          "source": "GraphQL statusCheckRollup"
-        }
-      },
       "3952": {
         "number": 3952,
         "kind": "pull_request",
@@ -203334,7 +204793,7 @@ window.BETA_INVENTORY_DATA = {
         "state": "open",
         "title": "CMP-261021-0017 境界負債の返済（レーン管理）",
         "url": "https://github.com/Mannschaft2026/mannschaft/issues/4022",
-        "updatedAt": "2027-01-01T02:19:18Z",
+        "updatedAt": "2027-01-01T09:56:21Z",
         "ci": null
       },
       "4023": {
@@ -214255,6 +215714,20 @@ window.BETA_INVENTORY_DATA = {
           "source": "GraphQL statusCheckRollup"
         }
       },
+      "6306": {
+        "number": 6306,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "i18n: 安否確認・順番待ち・ダイレクトメールの画面を6言語化（CMP-260905-2214）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6306",
+        "updatedAt": "2026-12-25T09:38:56Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
       "6307": {
         "number": 6307,
         "kind": "pull_request",
@@ -214787,6 +216260,20 @@ window.BETA_INVENTORY_DATA = {
           "source": "GraphQL statusCheckRollup"
         }
       },
+      "6422": {
+        "number": 6422,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "機能改善: イベント画面と部品を6言語で表示する（CMP-260905-2214）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6422",
+        "updatedAt": "2026-12-26T10:44:54Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
       "6423": {
         "number": 6423,
         "kind": "pull_request",
@@ -214913,6 +216400,34 @@ window.BETA_INVENTORY_DATA = {
           "source": "GraphQL statusCheckRollup"
         }
       },
+      "6461": {
+        "number": 6461,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "台帳: 修繕計画の申し送りタブでの取得エラーを記録（CMP-261226-1915）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6461",
+        "updatedAt": "2026-12-26T14:13:57Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
+      "6462": {
+        "number": 6462,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "台帳: 修繕長期計画の表示不備を記録（CMP-261226-1923）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6462",
+        "updatedAt": "2026-12-26T14:16:02Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
       "6464": {
         "number": 6464,
         "kind": "pull_request",
@@ -214941,6 +216456,20 @@ window.BETA_INVENTORY_DATA = {
           "source": "GraphQL statusCheckRollup"
         }
       },
+      "6473": {
+        "number": 6473,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "リファクタリング: APIクエリ生成と修繕計画のスコープ正規化を共通化（CMP-261226-1827）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6473",
+        "updatedAt": "2026-12-26T21:21:28Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
       "6476": {
         "number": 6476,
         "kind": "pull_request",
@@ -214948,6 +216477,20 @@ window.BETA_INVENTORY_DATA = {
         "title": "修正: CMP-261226-2306 同じ人・スコープ・joined_at の在籍をテストで作らない番人と、残っていた再加入の2行目",
         "url": "https://github.com/Mannschaft2026/mannschaft/pull/6476",
         "updatedAt": "2026-12-28T06:35:57Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
+      "6477": {
+        "number": 6477,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "共通化: スコープURL、村のエラー、ランキング期間、予定年度（CMP-261226-1953）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6477",
+        "updatedAt": "2026-12-26T22:34:12Z",
         "ci": {
           "status": "unavailable",
           "reason": "終了済みPRのCIは同期対象外",
@@ -215165,6 +216708,20 @@ window.BETA_INVENTORY_DATA = {
           "source": "GraphQL statusCheckRollup"
         }
       },
+      "6517": {
+        "number": 6517,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "共通化: 残り8か所のAPIクエリ生成（CMP-261226-1953）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6517",
+        "updatedAt": "2026-12-27T08:07:17Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
       "6519": {
         "number": 6519,
         "kind": "pull_request",
@@ -215199,6 +216756,20 @@ window.BETA_INVENTORY_DATA = {
         "state": "merged",
         "title": "修正: 組織の加盟設定 GET の SYSTEM_ADMIN 短絡を撤去し、直接昇格を守る試験を足す（CMP-261020-1558）",
         "url": "https://github.com/Mannschaft2026/mannschaft/pull/6532",
+        "updatedAt": "2026-12-27T20:51:49Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
+      "6536": {
+        "number": 6536,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "国際化: チームと組織の詳細画面の部品を6言語化（CMP-260905-2214）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6536",
         "updatedAt": "2026-12-27T20:51:49Z",
         "ci": {
           "status": "unavailable",
@@ -215333,6 +216904,20 @@ window.BETA_INVENTORY_DATA = {
           "source": "GraphQL statusCheckRollup"
         }
       },
+      "6571": {
+        "number": 6571,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "改善: 連絡先まわりの画面を6言語で表示できるようにする（CMP-260905-2214）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6571",
+        "updatedAt": "2026-12-28T04:01:58Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
       "6572": {
         "number": 6572,
         "kind": "pull_request",
@@ -215396,6 +216981,20 @@ window.BETA_INVENTORY_DATA = {
         "title": "修正: 下書きのまま削除したアンケートの専用掲示板スレッドを全員から隠す（CMP-261228-0814）",
         "url": "https://github.com/Mannschaft2026/mannschaft/pull/6596",
         "updatedAt": "2026-12-29T10:49:21Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
+      "6605": {
+        "number": 6605,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "i18n: 掲示板・回覧・電子印鑑の部品を6言語化（CMP-260905-2214）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6605",
+        "updatedAt": "2026-12-29T03:41:28Z",
         "ci": {
           "status": "unavailable",
           "reason": "終了済みPRのCIは同期対象外",
@@ -216180,12 +217779,13 @@ window.BETA_INVENTORY_DATA = {
       "6779": {
         "number": 6779,
         "kind": "pull_request",
-        "state": "open",
+        "state": "merged",
         "title": "試験: UTCからの起動でShedLock構成時のMySQL初回接続直前のゾーンを検査（CMP-261123-1335）",
         "url": "https://github.com/Mannschaft2026/mannschaft/pull/6779",
-        "updatedAt": "2026-12-29T04:38:21Z",
+        "updatedAt": "2027-01-01T04:55:25Z",
         "ci": {
-          "status": "success",
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
           "checks": [],
           "source": "GraphQL statusCheckRollup"
         }
@@ -216239,6 +217839,20 @@ window.BETA_INVENTORY_DATA = {
         "title": "サービス履歴: 本人に記録を見せる設定を画面から切り替えられるようにする（CMP-261226-1955）",
         "url": "https://github.com/Mannschaft2026/mannschaft/pull/6789",
         "updatedAt": "2026-12-29T18:17:46Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
+      "6790": {
+        "number": 6790,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "改善: 都道府県名・履歴書・個人時間割・修繕計画などの直書き文言を6言語化（CMP-260905-2214）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6790",
+        "updatedAt": "2026-12-29T19:37:51Z",
         "ci": {
           "status": "unavailable",
           "reason": "終了済みPRのCIは同期対象外",
@@ -216535,6 +218149,20 @@ window.BETA_INVENTORY_DATA = {
           "source": "GraphQL statusCheckRollup"
         }
       },
+      "6841": {
+        "number": 6841,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "修正: タイムラインの動画添付が必ず失敗する不具合と、残る直書き文言6ファイルを直す（CMP-260905-2214）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6841",
+        "updatedAt": "2026-12-30T11:47:41Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
       "6850": {
         "number": 6850,
         "kind": "pull_request",
@@ -216728,6 +218356,20 @@ window.BETA_INVENTORY_DATA = {
         "title": "CMP-261012-2340 段1: @Transactional の自己呼び出しの横断調査",
         "url": "https://github.com/Mannschaft2026/mannschaft/pull/6929",
         "updatedAt": "2026-12-30T14:14:03Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
+      "6931": {
+        "number": 6931,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "ビルド: Nitroの依存解決時のファイル上限超過を防ぐ（CMP-261230-1333）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/6931",
+        "updatedAt": "2026-12-30T15:28:11Z",
         "ci": {
           "status": "unavailable",
           "reason": "終了済みPRのCIは同期対象外",
@@ -217046,6 +218688,20 @@ window.BETA_INVENTORY_DATA = {
           "source": "GraphQL statusCheckRollup"
         }
       },
+      "7023": {
+        "number": 7023,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "i18n: 委員会の詳細画面に残る直書き3か所を6言語にする（CMP-260905-2214）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/7023",
+        "updatedAt": "2026-12-31T14:56:45Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
       "7039": {
         "number": 7039,
         "kind": "pull_request",
@@ -217053,6 +218709,20 @@ window.BETA_INVENTORY_DATA = {
         "title": "修正: PC の通知一覧で本文を省略せず全文を折り返す（CMP-261231-2018）",
         "url": "https://github.com/Mannschaft2026/mannschaft/pull/7039",
         "updatedAt": "2026-12-31T20:50:33Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
+      "7040": {
+        "number": 7040,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "修正: サービス履歴サマリーの months を 1〜24 に制限し、範囲外を 400 にする（CMP-261227-0023）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/7040",
+        "updatedAt": "2027-01-01T01:10:00Z",
         "ci": {
           "status": "unavailable",
           "reason": "終了済みPRのCIは同期対象外",
@@ -217119,6 +218789,20 @@ window.BETA_INVENTORY_DATA = {
           "source": "GraphQL statusCheckRollup"
         }
       },
+      "7064": {
+        "number": 7064,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "高速化: 初回の翻訳辞書をまとめて登録し書き込み負荷を削減（CMP-261231-1932）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/7064",
+        "updatedAt": "2026-12-31T20:59:03Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
+      },
       "7069": {
         "number": 7069,
         "kind": "pull_request",
@@ -217132,13 +218816,27 @@ window.BETA_INVENTORY_DATA = {
           "checks": [],
           "source": "GraphQL statusCheckRollup"
         }
+      },
+      "7120": {
+        "number": 7120,
+        "kind": "pull_request",
+        "state": "merged",
+        "title": "棚卸しボードの全体検査と累積記録の再生成を復旧（CMP-270101-0924）",
+        "url": "https://github.com/Mannschaft2026/mannschaft/pull/7120",
+        "updatedAt": "2027-01-01T10:27:03Z",
+        "ci": {
+          "status": "unavailable",
+          "reason": "終了済みPRのCIは同期対象外",
+          "checks": [],
+          "source": "GraphQL statusCheckRollup"
+        }
       }
     },
     "lastAttempt": {
       "status": "synced",
       "error": null,
-      "synchronizedAt": "2027-01-01T02:39:32+00:00",
-      "referenceCount": 1699
+      "synchronizedAt": "2027-01-01T10:30:06+00:00",
+      "referenceCount": 1714
     }
   }
 };

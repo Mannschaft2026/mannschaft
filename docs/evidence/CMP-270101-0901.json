@@ -1,0 +1,198 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-270101-0901",
+  "scope": "app",
+  "implementation": {
+    "pr": 7163,
+    "sha": "192a3cd008bbde017d4be1e5dd7dc855e02f4c42"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "何件保管しても、残りの項目が全ページを通して漏れ・重複なく並び順どおりに出る",
+      "tests": [
+        {
+          "name": "InboxFullReadIT: 新しい40件を保管しても残り63件が出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "InboxFullReadIT: 埋もれた古い緊急のお知らせ・確認通知が先頭に出る",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "実機: 41件保管後の全ページ",
+          "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "古い項目をスヌーズ・保管すると、スヌーズ中・保管庫に出て、解除すると戻る",
+      "tests": [
+        {
+          "name": "InboxFullReadIT: 150番目の古い通知のスヌーズ・保管・解除",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "実機: 最も古い通知のスヌーズと解除",
+          "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "優先度・種類・ラベルで絞っても、古い項目が漏れない",
+      "tests": [
+        {
+          "name": "InboxFullReadIT: 優先度・種類・ラベルの絞り込み",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "実機: 優先度4・種類5の絞り込み",
+          "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "500件より奥の相手ともまとまり、51件以上でもまとめて操作できる",
+      "tests": [
+        {
+          "name": "InboxFullReadIT: 500件より奥の相手とまとまる",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "InboxFullReadIT: 50件を超えるまとまりの操作",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "useInboxStore: 50件ずつの分割送信",
+          "evidence": "frontend/tests/unit/stores/useInboxStore.spec.ts"
+        },
+        {
+          "name": "実機: 120件がまとまったカードの操作",
+          "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "500件を超えても、タブ・種類・優先度の件数が一覧と一致する",
+      "tests": [
+        {
+          "name": "InboxFullReadIT: サマリと一覧の一致",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "実機: サマリと一覧の一致",
+          "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-6",
+      "description": "機能の閉鎖中も1ページ目が指定の件数まで埋まり、続きも欠けない（CMP-261209-1525）",
+      "tests": [
+        {
+          "name": "InboxFullReadIT: 閉鎖中に委員会の通知を除いても欠けない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "実機: 閉鎖中の1ページ目20件と全45件",
+          "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-7",
+      "description": "種類ごとの上限を超えたら、打ち切りを応答と画面で知らせる",
+      "tests": [
+        {
+          "name": "InboxFullReadIT: truncated",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "InboxList: 上限の案内",
+          "evidence": "frontend/tests/unit/components/inbox/InboxList.spec.ts"
+        },
+        {
+          "name": "実機: 2万件超の案内と警告の記録",
+          "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-8",
+      "description": "不正な page・size は 400 になる",
+      "tests": [
+        {
+          "name": "InboxFullReadIT: 不正な page・size",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "実機: 400 の確認",
+          "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-9",
+      "description": "SQL の本数が件数に比例せず、件数サマリは題名・本文・ラベルを読まない",
+      "tests": [
+        {
+          "name": "InboxFullReadIT: SQL の本数",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "InboxFullReadIT: サマリは題名・本文・ラベルを読まない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "実機: 2万件超の応答時間",
+          "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-10",
+      "description": "他人の項目・見えない項目は、どのタブにも出ない",
+      "tests": [
+        {
+          "name": "InboxFullReadIT: 他人・所属外・抜けたチーム・非公開の項目",
+          "evidence": "backend/src/test/java/com/mannschaft/app/inbox/InboxFullReadIT.java"
+        },
+        {
+          "name": "AnnouncementBulletinThreadDeletedSourceIT: 削除済みスレッドの告知は2段とも出ない",
+          "evidence": "backend/src/test/java/com/mannschaft/app/social/announcement/AnnouncementBulletinThreadDeletedSourceIT.java"
+        },
+        {
+          "name": "実機: 他人の項目の404と未ログインの401",
+          "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53153357571
+    },
+    {
+      "runId": 53153357621
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "https://github.com/Mannschaft2026/mannschaft/pull/7163"
+    },
+    "real": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+    },
+    "exploratory": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-270101-0901-real-exploratory.md"
+    }
+  },
+  "regressions": []
+}

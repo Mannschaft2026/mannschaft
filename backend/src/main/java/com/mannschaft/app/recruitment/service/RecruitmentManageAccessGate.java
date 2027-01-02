@@ -70,4 +70,31 @@ public class RecruitmentManageAccessGate {
         }
         return false;
     }
+
+    /**
+     * 自分が作った下書きを「見るだけ」できる在籍か（CMP-261217-1435。マスター御裁可）。作成者本人かどうかは呼び出し側が
+     * 照合する（本メソッドは在籍だけを見る）。
+     *
+     * <p>在籍はスコープの中身を読める在籍者（{@link ScopeContentAccessGate#canAccessScopeContentWithoutExemption}:
+     * {@code isMember}（SUPPORTER を含む）と、非公開チームでは正式メンバー以上の親チーム上限。SYSTEM_ADMIN の上限免除なし）。
+     * 管理の権限を失った作成者・サポーターに変わった作成者も在籍中なら真、在籍を失った作成者・上限を越える作成者は偽。
+     * {@link #canManage} より緩い（管理には MEMBER 種別の在籍を要求する）のは、見るだけの許可だから。</p>
+     *
+     * @param userId    利用者 ID（null は拒否）
+     * @param scopeType 募集のスコープ種別（TEAM / ORGANIZATION 以外は拒否）
+     * @param scopeId   スコープ ID（null は拒否）
+     * @return 在籍中なら true
+     */
+    public boolean isInScopeForOwnDraft(Long userId, RecruitmentScopeType scopeType, Long scopeId) {
+        if (userId == null || scopeId == null) {
+            return false;
+        }
+        if (scopeType == RecruitmentScopeType.TEAM) {
+            return scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, "TEAM");
+        }
+        if (scopeType == RecruitmentScopeType.ORGANIZATION) {
+            return scopeContentAccessGate.canAccessScopeContentWithoutExemption(userId, scopeId, "ORGANIZATION");
+        }
+        return false;
+    }
 }

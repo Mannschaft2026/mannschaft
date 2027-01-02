@@ -100,6 +100,18 @@ public class BulletinReplyWritePrecheck {
         return bulletinMapper.toReplyResponse(reply);
     }
 
+    /** 所属と対象を確認し、本人以外には既存のコンテンツ管理権限を要求する。 */
+    boolean precheckDelete(ScopeType scope, Long scopeId, Long threadId, Long replyId, Long userId) {
+        accessGuard.checkMembershipForWrite(userId, scope, scopeId);
+        threadService.findThreadOrThrow(scope, scopeId, threadId);
+        BulletinReplyEntity reply = findReplyOrThrow(threadId, replyId);
+        boolean isOwner = userId.equals(reply.getAuthorId());
+        if (!isOwner) {
+            accessGuard.requireManageContent(userId, scope, scopeId);
+        }
+        return isOwner;
+    }
+
     private BulletinReplyEntity findReplyByIdOrThrow(Long id) {
         return replyRepository.findById(id).orElseThrow(() -> new BusinessException(BulletinErrorCode.REPLY_NOT_FOUND));
     }

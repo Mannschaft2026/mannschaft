@@ -13,6 +13,7 @@ import com.mannschaft.app.event.dto.LateNoticeRequest;
 import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.service.EventAdvanceNoticeFacade;
 import com.mannschaft.app.event.service.EventRsvpService;
+import com.mannschaft.app.event.service.EventWriteFacade;
 import com.mannschaft.app.event.service.EventScopeAccessGuard;
 import io.swagger.v3.oas.annotations.Operation;
 import io.swagger.v3.oas.annotations.tags.Tag;
@@ -49,6 +50,7 @@ import java.util.List;
 public class EventRsvpController {
 
     private final EventRsvpService rsvpService;
+    private final EventWriteFacade eventWriteFacade;
     private final EventScopeAccessGuard eventScopeAccessGuard;
     /** 管理者向けの閲覧に親チーム上限を AND する共通の門（CMP-261124-0159 PR-W9）。 */
     private final ScopeContentAccessGate scopeContentAccessGate;
@@ -84,8 +86,8 @@ public class EventRsvpController {
             @PathVariable Long eventId,
             @Valid @RequestBody EventRsvpRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireScopeMember(userId, EventScopeType.ORGANIZATION, orgId, eventId);
-        EventRsvpResponseDto dto = rsvpService.submitRsvp(eventId, userId, request);
+        EventRsvpResponseDto dto = eventWriteFacade.submitRsvp(
+                EventScopeType.ORGANIZATION, orgId, eventId, userId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(dto));
     }
 
@@ -100,8 +102,8 @@ public class EventRsvpController {
             @PathVariable Long eventId,
             @Valid @RequestBody EventRsvpRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireScopeMember(userId, EventScopeType.ORGANIZATION, orgId, eventId);
-        EventRsvpResponseDto dto = rsvpService.updateRsvp(eventId, userId, request);
+        EventRsvpResponseDto dto = eventWriteFacade.updateRsvp(
+                EventScopeType.ORGANIZATION, orgId, eventId, userId, request);
         return ResponseEntity.ok(ApiResponse.of(dto));
     }
 
@@ -150,8 +152,8 @@ public class EventRsvpController {
             @PathVariable Long eventId,
             @Valid @RequestBody EventRsvpRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireScopeMember(userId, EventScopeType.TEAM, teamId, eventId);
-        EventRsvpResponseDto dto = rsvpService.submitRsvp(eventId, userId, request);
+        EventRsvpResponseDto dto = eventWriteFacade.submitRsvp(
+                EventScopeType.TEAM, teamId, eventId, userId, request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(dto));
     }
 
@@ -166,8 +168,8 @@ public class EventRsvpController {
             @PathVariable Long eventId,
             @Valid @RequestBody EventRsvpRequest request) {
         Long userId = SecurityUtils.getCurrentUserId();
-        eventScopeAccessGuard.requireScopeMember(userId, EventScopeType.TEAM, teamId, eventId);
-        EventRsvpResponseDto dto = rsvpService.updateRsvp(eventId, userId, request);
+        EventRsvpResponseDto dto = eventWriteFacade.updateRsvp(
+                EventScopeType.TEAM, teamId, eventId, userId, request);
         return ResponseEntity.ok(ApiResponse.of(dto));
     }
 

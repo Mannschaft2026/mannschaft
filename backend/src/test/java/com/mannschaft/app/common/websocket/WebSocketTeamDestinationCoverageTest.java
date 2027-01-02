@@ -59,6 +59,7 @@ class WebSocketTeamDestinationCoverageTest {
             "/topic/villages/{uuid}/lobby/presence", "VILLAGE スコープ（チームに帰属しない）",
             "/topic/signage/{id}/emergency", "サイネージは SignageDeliveryInterceptor が配送ごとに DB で照合（AC-0159-26b）",
             "/topic/signage/{id}/update", "サイネージは SignageDeliveryInterceptor が配送ごとに DB で照合（AC-0159-26b）",
+            "/user/queue/chat-unread", "本人専用の空通知。team識別子を含まず、配送時にChatUnreadLocalDelivery/ChatUnreadNotificationListenerが現在の参加行・閲覧ACLを照合（F04.2）",
             "/user/queue/notifications", "本人宛て。送り元が非公開チームの通知は作成時点で宛先を絞る（F00 §20.5.4）",
             "/user/queue/errors", "メンテナンス中に送信を止めたことを送信元のセッションだけへ知らせる（チームの中身を含まない）");
 

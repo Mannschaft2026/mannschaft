@@ -8,6 +8,7 @@ import com.mannschaft.app.cms.dto.CreateBlogPostRequest;
 import com.mannschaft.app.cms.dto.PublishRequest;
 import com.mannschaft.app.cms.dto.SelfReviewRequest;
 import com.mannschaft.app.cms.dto.UpdateBlogSettingsRequest;
+import com.mannschaft.app.cms.service.BlogPostDirectWriteFacade;
 import com.mannschaft.app.cms.service.BlogPostService;
 import com.mannschaft.app.cms.service.BlogPostScopeSlugResolver;
 import com.mannschaft.app.cms.service.BlogReactionService;
@@ -46,6 +47,7 @@ import com.mannschaft.app.common.security.SelfScopedEndpoint;
 public class PersonalBlogController {
 
     private final BlogPostService postService;
+    private final BlogPostDirectWriteFacade postWrites;
     private final com.mannschaft.app.cms.service.BlogRanchNativeOperationFacade ranchNative;
     private final UserBlogSettingsService settingsService;
     private final BlogReactionService reactionService;
@@ -134,7 +136,7 @@ public class PersonalBlogController {
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "201", description = "作成成功")
     public ResponseEntity<ApiResponse<BlogPostResponse>> createPost(
             @Valid @RequestBody CreateBlogPostRequest request) {
-        BlogPostResponse response = postService.createPost(SecurityUtils.getCurrentUserId(), request);
+        BlogPostResponse response = postWrites.createPost(SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 
@@ -147,7 +149,7 @@ public class PersonalBlogController {
     public ResponseEntity<ApiResponse<BlogPostResponse>> updatePost(
             @PathVariable Long id,
             @Valid @RequestBody com.mannschaft.app.cms.dto.UpdateBlogPostRequest request) {
-        BlogPostResponse response = postService.updatePost(id, SecurityUtils.getCurrentUserId(), request);
+        BlogPostResponse response = postWrites.updatePost(id, SecurityUtils.getCurrentUserId(), request);
         return ResponseEntity.ok(ApiResponse.of(scopeSlugResolver.attach(response)));
     }
 
@@ -158,7 +160,7 @@ public class PersonalBlogController {
     @Operation(summary = "個人ブログ記事削除")
     @io.swagger.v3.oas.annotations.responses.ApiResponse(responseCode = "204", description = "削除成功")
     public ResponseEntity<Void> deletePost(@PathVariable Long id) {
-        postService.deletePost(id, SecurityUtils.getCurrentUserId());
+        postWrites.deletePost(id, SecurityUtils.getCurrentUserId());
         return ResponseEntity.noContent().build();
     }
 

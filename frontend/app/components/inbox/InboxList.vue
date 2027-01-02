@@ -529,6 +529,17 @@ const snoozePresets: SnoozePresetDef[] = [
       </button>
     </div>
 
+    <!-- 件数が上限を超えたときの案内 -->
+    <Message
+      v-if="inboxStore.truncated"
+      severity="warn"
+      :closable="false"
+      class="mb-4"
+      data-testid="inbox-truncated-notice"
+    >
+      {{ t('inbox.truncated') }}
+    </Message>
+
     <!-- ローディング -->
     <div v-if="inboxStore.loading && inboxStore.items.length === 0" class="py-8 text-center">
       <i class="pi pi-spin pi-spinner text-2xl text-primary" />

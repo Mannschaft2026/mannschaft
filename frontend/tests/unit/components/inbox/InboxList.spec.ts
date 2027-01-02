@@ -25,6 +25,7 @@ const storeMock = {
   summaryLoading: false,
   labelsLoading: false,
   hasMore: false,
+  truncated: false,
   totalEstimated: 0,
   page: 0,
   error: null as string | null,
@@ -389,6 +390,14 @@ describe('InboxList.vue', () => {
       await clickUnsnooze(true)
       expect(badge().value).toBe(3)
     })
+  })
+
+  it.each([true, false])('CMP-270101-0901: 全件を読めていないとき（truncated=%s）だけ案内を出す', async (truncated) => {
+    storeMock.truncated = truncated
+    const wrapper = await mountSuspended(InboxList)
+    storeMock.truncated = false
+
+    expect(wrapper.find('[data-testid="inbox-truncated-notice"]').exists()).toBe(truncated)
   })
 
   it('CMP-261231-2120: 一覧が空でも続きがあれば「もっと読む」を出し、「通知はありません」とは言わない', async () => {

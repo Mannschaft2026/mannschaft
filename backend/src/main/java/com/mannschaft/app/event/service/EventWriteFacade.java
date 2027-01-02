@@ -7,8 +7,16 @@ import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService.Expect
 import com.mannschaft.app.event.EventErrorCode;
 import com.mannschaft.app.event.EventScopeType;
 import com.mannschaft.app.event.dto.CreateEventRequest;
+import com.mannschaft.app.event.dto.CreateRegistrationRequest;
 import com.mannschaft.app.event.dto.EventDetailResponse;
+import com.mannschaft.app.event.dto.EventRsvpRequest;
+import com.mannschaft.app.event.dto.EventRsvpResponseDto;
+import com.mannschaft.app.event.dto.RegistrationResponse;
 import com.mannschaft.app.event.dto.UpdateEventRequest;
+import com.mannschaft.app.event.dto.CreateTicketTypeRequest;
+import com.mannschaft.app.event.dto.TicketResponse;
+import com.mannschaft.app.event.dto.TicketTypeResponse;
+import com.mannschaft.app.event.dto.UpdateTicketTypeRequest;
 import com.mannschaft.app.organization.service.OrganizationWaiverScopeLifecycleQuery;
 import com.mannschaft.app.team.service.TeamWaiverScopeLifecycleQuery;
 import lombok.RequiredArgsConstructor;
@@ -27,8 +35,12 @@ public class EventWriteFacade {
     private final ScopeLifecycleLockService locks;
     private final TeamWaiverScopeLifecycleQuery teams;
     private final OrganizationWaiverScopeLifecycleQuery organizations;
+    private final EventTicketTypeService ticketTypes;
+    private final EventTicketService tickets;
     private final EventWriteTransaction writeTransaction;
     private final EventService events;
+    private final EventRegistrationService registrations;
+    private final EventRsvpService rsvp;
 
     ExpectedGeneration captureTeam(Long teamId) {
         return capture(EventScopeType.TEAM, teamId);
@@ -67,9 +79,61 @@ public class EventWriteFacade {
         });
     }
 
+    /** スコープをURLに持たない会員参加登録は、イベント自身の変更されない所属を使う。 */
+    public RegistrationResponse createMemberRegistration(Long eventId, Long userId, CreateRegistrationRequest request) {
+        var event = events.findEventOrThrow(eventId);
+        var scope = capture(event.getScopeType(), event.getScopeId());
+        accessGuard.requireMemberByEventId(userId, eventId);
+        requireLiveParent(scope);
+        return writeTransaction.execute(scope, () -> registrations.createRegistration(eventId, userId, request));
+    }
+
+    public EventRsvpResponseDto submitRsvp(EventScopeType type, Long scopeId, Long eventId, Long userId,
+            EventRsvpRequest request) {
+        var scope = authorizeMemberWrite(type, scopeId, eventId, userId);
+        return writeTransaction.execute(scope, () -> rsvp.submitRsvp(eventId, userId, request));
+    }
+
+    public EventRsvpResponseDto updateRsvp(EventScopeType type, Long scopeId, Long eventId, Long userId,
+            EventRsvpRequest request) {
+        var scope = authorizeMemberWrite(type, scopeId, eventId, userId);
+        return writeTransaction.execute(scope, () -> rsvp.updateRsvp(eventId, userId, request));
+    }
+
+    private ExpectedGeneration authorizeMemberWrite(EventScopeType type, Long scopeId, Long eventId, Long userId) {
+        var scope = capture(type, scopeId);
+        accessGuard.requireScopeMember(userId, type, scopeId, eventId);
+        requireLiveParent(scope);
+        return scope;
+    }
+
     private ExpectedGeneration authorizeWrite(EventScopeType type, Long scopeId, Long eventId, Long userId) {
         ExpectedGeneration scope = capture(type, scopeId);
         accessGuard.requireScopeAdmin(userId, type, scopeId, eventId);
+        requireLiveParent(scope);
+        return scope;
+    }
+
+    public TicketTypeResponse createTicketType(Long eventId, Long userId, CreateTicketTypeRequest request) {
+        var scope = authorizeTicketWrite(eventId, userId);
+        return writeTransaction.execute(scope, () -> ticketTypes.createTicketType(eventId, request));
+    }
+
+    public TicketTypeResponse updateTicketType(
+            Long eventId, Long ticketTypeId, Long userId, UpdateTicketTypeRequest request) {
+        var scope = authorizeTicketWrite(eventId, userId);
+        return writeTransaction.execute(scope, () -> ticketTypes.updateTicketType(eventId, ticketTypeId, request));
+    }
+
+    public TicketResponse cancelTicket(Long eventId, Long ticketId, Long userId) {
+        var scope = authorizeTicketWrite(eventId, userId);
+        return writeTransaction.execute(scope, () -> tickets.cancelTicket(eventId, ticketId));
+    }
+
+    private ExpectedGeneration authorizeTicketWrite(Long eventId, Long userId) {
+        var event = events.findEventOrThrow(eventId);
+        var scope = capture(event.getScopeType(), event.getScopeId());
+        accessGuard.requireAdminByEventId(userId, eventId);
         requireLiveParent(scope);
         return scope;
     }
@@ -87,5 +151,10 @@ public class EventWriteFacade {
         if (parent.isEmpty() || parent.get().deleted()) {
             throw new BusinessException(scope.rejectionCode());
         }
+    }
+
+    ExpectedGeneration captureEvent(Long eventId) {
+        var event = events.findEventOrThrow(eventId);
+        return capture(event.getScopeType(), event.getScopeId());
     }
 }

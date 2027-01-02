@@ -1,0 +1,92 @@
+{
+  "schemaVersion": 1,
+  "cmpId": "CMP-261021-1340",
+  "scope": "test-only",
+  "implementation": {
+    "pr": 7123,
+    "sha": "d20becb80b1e9525a85f47cdd1e5209da66c175d"
+  },
+  "acceptanceCriteria": [
+    {
+      "id": "AC-1",
+      "description": "対象 MFA 操作と成功監査・本人宛 Outbox の対応を点検する",
+      "tests": [
+        {
+          "name": "対象操作とトランザクション境界の照合",
+          "evidence": "docs/evidence/CMP-261021-1340/transaction-map.md"
+        }
+      ]
+    },
+    {
+      "id": "AC-2",
+      "description": "コミット前には成功副作用が見えず、コミット後に対象操作の契約どおり、成功監査と必要な本人宛通知が重複なく生成される",
+      "tests": [
+        {
+          "name": "独立した実 MySQL 接続からコミット前後を比較",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/mfa/MfaTransactionBoundaryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-3",
+      "description": "明示ロールバックで永続状態が復元され、成功監査と対象 Outbox が増加しない",
+      "tests": [
+        {
+          "name": "同一利用者のロールバックとコミット対照",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/mfa/MfaTransactionBoundaryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-4",
+      "description": "通知できない場合も確定済みの状態と成功監査を保持し、配信成功として記録しない",
+      "tests": [
+        {
+          "name": "通知対象からの除外、enqueue 拒否、配送境界の一時失敗",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/mfa/MfaTransactionBoundaryIT.java"
+        }
+      ]
+    },
+    {
+      "id": "AC-5",
+      "description": "コミットとロールバックで実 MySQL と実 Valkey の状態を別々に観測する",
+      "tests": [
+        {
+          "name": "専用 Valkey の期限付き状態を実 Lettuce 接続から確認",
+          "evidence": "backend/src/test/java/com/mannschaft/app/auth/mfa/MfaValkeyTransactionObservationIT.java"
+        }
+      ]
+    }
+  ],
+  "ci": [
+    {
+      "runId": 53079060661
+    },
+    {
+      "runId": 53079060664
+    },
+    {
+      "runId": 53079060688
+    },
+    {
+      "runId": 53079060669
+    }
+  ],
+  "stages": {
+    "review": {
+      "status": "passed",
+      "evidence": "docs/evidence/CMP-261021-1340/verification.md"
+    },
+    "real": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "差分は結合試験のみで、画面や公開 API の実機検証は適用外。実 MySQL・実 Valkey での観測は verification.md に記録した。"
+    },
+    "exploratory": {
+      "status": "not-applicable",
+      "scope": "test-only",
+      "reason": "差分は結合試験のみで、画面や公開 API の操作を対象とする探索は適用外。"
+    }
+  },
+  "regressions": []
+}

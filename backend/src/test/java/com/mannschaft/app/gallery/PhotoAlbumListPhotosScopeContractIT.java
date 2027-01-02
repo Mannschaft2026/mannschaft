@@ -49,10 +49,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * で保護する（同ドメイン既存 {@code getAlbumDownloadUrl}/{@code getPhotoDownloadUrl} と同じ手本）。</p>
  *
  * <p>金型: {@code GalleryScopeContractIT}（Wave3-B5・{@code @AutoConfigureMockMvc(addFilters=false)} +
- * 実 MySQL）。gallery は ID-only エンドポイントのため、越境は 404 ではなく 403 に畳み込まれる
- * （{@code GalleryScopeContractIT} の updateAlbum/deleteAlbum と同じ既存パターンを listPhotos にも適用。
- * path に scope が無く entity 由来判定のため BOLA 存在秘匿は不要 — 非会員には album 自体の存在を
- * 教えない設計は行わず、単に 403 で拒否する）。</p>
+ * 実 MySQL）。見られないアルバムへの越境は、アルバムが無いときと同じ 404（GALLERY_001）で、
+ * 有無を教えない（CMP-261230-0622。それ以前は 403 だった）。見られる人の権限不足は 403 のまま。</p>
  *
  * <p><b>追加確認（依頼文）:</b> {@code getMediaUploadUrl}（POST /{id}/media/upload-url）は
  * {@code GalleryMediaUploadService#generateUploadUrl} が uploadPhotos と同一の
@@ -130,21 +128,21 @@ class PhotoAlbumListPhotosScopeContractIT extends AbstractMySqlIntegrationTest {
     class ListPhotos {
 
         @Test
-        @DisplayName("非メンバーの写真一覧取得は403（checkMembership）")
-        void 非メンバーの写真一覧は403() throws Exception {
+        @DisplayName("非メンバーの写真一覧取得は、アルバムが無いときと同じ404（GALLERY_001・CMP-261230-0622）")
+        void 非メンバーの写真一覧は404() throws Exception {
             setAuthentication(outsiderId);
             mockMvc.perform(get("/api/v1/gallery/albums/{id}/photos", albumTeamAId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("GALLERY_001"));
         }
 
         @Test
-        @DisplayName("他チームADMINの写真一覧取得は403（entity由来scopeで認可判定・ID-onlyのため404ではなく403）")
-        void 他チームADMINの写真一覧は403() throws Exception {
+        @DisplayName("他チームADMINの写真一覧取得は、アルバムが無いときと同じ404（GALLERY_001・CMP-261230-0622）")
+        void 他チームADMINの写真一覧は404() throws Exception {
             setAuthentication(adminBId);
             mockMvc.perform(get("/api/v1/gallery/albums/{id}/photos", albumTeamAId))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("GALLERY_001"));
         }
 
         @Test
@@ -182,14 +180,14 @@ class PhotoAlbumListPhotosScopeContractIT extends AbstractMySqlIntegrationTest {
     class GetMediaUploadUrl {
 
         @Test
-        @DisplayName("非メンバーのURL発行は403（checkMembership・既存実装済み）")
-        void 非メンバーのURL発行は403() throws Exception {
+        @DisplayName("非メンバーのURL発行は、アルバムが無いときと同じ404（GALLERY_001・CMP-261230-0622）")
+        void 非メンバーのURL発行は404() throws Exception {
             setAuthentication(outsiderId);
             mockMvc.perform(post("/api/v1/gallery/albums/{id}/media/upload-url", albumTeamAId)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(uploadUrlBody())))
-                    .andExpect(status().isForbidden())
-                    .andExpect(jsonPath("$.error.code").value("COMMON_002"));
+                    .andExpect(status().isNotFound())
+                    .andExpect(jsonPath("$.error.code").value("GALLERY_001"));
         }
 
         @Test

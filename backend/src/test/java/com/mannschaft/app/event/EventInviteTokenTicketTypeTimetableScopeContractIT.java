@@ -14,8 +14,10 @@ import com.mannschaft.app.membership.domain.RoleKind;
 import com.mannschaft.app.membership.domain.ScopeType;
 import com.mannschaft.app.support.test.AbstractMySqlIntegrationTest;
 import com.mannschaft.app.support.test.MembershipTestHelper;
+import com.mannschaft.app.support.test.TeamOrgFixtureHelper;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -27,6 +29,7 @@ import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
@@ -82,6 +85,9 @@ class EventInviteTokenTicketTypeTimetableScopeContractIT extends AbstractMySqlIn
 
     @PersistenceContext
     private EntityManager em;
+
+    @Autowired private PlatformTransactionManager transactionManager;
+    private final List<TeamOrgFixtureHelper.CommittedTeam> committedTeams = new java.util.ArrayList<>();
 
     private Long teamAId;
 
@@ -598,15 +604,13 @@ class EventInviteTokenTicketTypeTimetableScopeContractIT extends AbstractMySqlIn
     }
 
     private Long insertTeam(String name) {
-        em.createNativeQuery(
-                        "INSERT INTO teams (name, visibility, supporter_enabled, version, member_count, slug, "
-                                + "created_at, updated_at) "
-                                + "VALUES (:name, 'PUBLIC', 1, 0, 0, "
-                                + "CONCAT('s-', LEFT(REPLACE(UUID(),'-',''),8)), NOW(), NOW())")
-                .setParameter("name", name)
-                .executeUpdate();
-        return ((Number) em.createNativeQuery("SELECT id FROM teams WHERE name = :name")
-                .setParameter("name", name)
-                .getSingleResult()).longValue();
+        var team = TeamOrgFixtureHelper.commitTeam(transactionManager, em, name);
+        committedTeams.add(team);
+        return team.id();
+    }
+
+    @AfterEach
+    void removeCommittedTeams() {
+        committedTeams.forEach(team -> team.rollbackAndDelete(transactionManager, em));
     }
 }
