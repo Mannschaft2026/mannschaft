@@ -1,5 +1,10 @@
 package com.mannschaft.app.facility.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleKind;
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard.AuthorizedScope;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard.AuthorizedFacility;
+
 import com.mannschaft.app.common.BusinessException;
 import com.mannschaft.app.facility.FacilityMapper;
 import com.mannschaft.app.facility.dto.CreateEquipmentRequest;
@@ -40,6 +45,9 @@ class FacilityEquipmentServiceTest {
     @Mock
     private FacilityMapper facilityMapper;
 
+    @Mock
+    private ScopeLifecycleLockService scopeLifecycleLockService;
+
     @InjectMocks
     private FacilityEquipmentService equipmentService;
 
@@ -48,6 +56,8 @@ class FacilityEquipmentServiceTest {
     // ========================================
 
     private static final Long FACILITY_ID = 1L;
+    private static final AuthorizedFacility AUTHORIZED_FACILITY =
+            new AuthorizedFacility(new AuthorizedScope(ScopeLifecycleKind.TEAM, 91L, 0L), FACILITY_ID);
     private static final Long EQUIPMENT_ID = 10L;
 
     private FacilityEquipmentEntity createEquipmentEntity() {
@@ -124,7 +134,7 @@ class FacilityEquipmentServiceTest {
                     .willReturn(mock(EquipmentResponse.class));
 
             // When
-            EquipmentResponse result = equipmentService.createEquipment(FACILITY_ID, request);
+            EquipmentResponse result = equipmentService.createEquipment(AUTHORIZED_FACILITY, request);
 
             // Then
             assertThat(result).isNotNull();
@@ -150,7 +160,7 @@ class FacilityEquipmentServiceTest {
                     .willReturn(mock(EquipmentResponse.class));
 
             // When
-            EquipmentResponse result = equipmentService.createEquipment(FACILITY_ID, request);
+            EquipmentResponse result = equipmentService.createEquipment(AUTHORIZED_FACILITY, request);
 
             // Then
             assertThat(result).isNotNull();
@@ -166,7 +176,7 @@ class FacilityEquipmentServiceTest {
                     .willReturn(true);
 
             // When / Then
-            assertThatThrownBy(() -> equipmentService.createEquipment(FACILITY_ID, request))
+            assertThatThrownBy(() -> equipmentService.createEquipment(AUTHORIZED_FACILITY, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("FACILITY_004"));
@@ -194,7 +204,7 @@ class FacilityEquipmentServiceTest {
             given(facilityMapper.toEquipmentResponse(entity)).willReturn(mock(EquipmentResponse.class));
 
             // When
-            EquipmentResponse result = equipmentService.updateEquipment(FACILITY_ID, EQUIPMENT_ID, request);
+            EquipmentResponse result = equipmentService.updateEquipment(AUTHORIZED_FACILITY, EQUIPMENT_ID, request);
 
             // Then
             assertThat(result).isNotNull();
@@ -212,7 +222,7 @@ class FacilityEquipmentServiceTest {
             given(facilityMapper.toEquipmentResponse(entity)).willReturn(mock(EquipmentResponse.class));
 
             // When
-            EquipmentResponse result = equipmentService.updateEquipment(FACILITY_ID, EQUIPMENT_ID, request);
+            EquipmentResponse result = equipmentService.updateEquipment(AUTHORIZED_FACILITY, EQUIPMENT_ID, request);
 
             // Then
             assertThat(result).isNotNull();
@@ -228,7 +238,7 @@ class FacilityEquipmentServiceTest {
                     .willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> equipmentService.updateEquipment(FACILITY_ID, EQUIPMENT_ID, request))
+            assertThatThrownBy(() -> equipmentService.updateEquipment(AUTHORIZED_FACILITY, EQUIPMENT_ID, request))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("FACILITY_003"));
@@ -252,7 +262,7 @@ class FacilityEquipmentServiceTest {
                     .willReturn(Optional.of(entity));
 
             // When
-            equipmentService.deleteEquipment(FACILITY_ID, EQUIPMENT_ID);
+            equipmentService.deleteEquipment(AUTHORIZED_FACILITY, EQUIPMENT_ID);
 
             // Then
             assertThat(entity.getDeletedAt()).isNotNull();
@@ -266,7 +276,7 @@ class FacilityEquipmentServiceTest {
                     .willReturn(Optional.empty());
 
             // When / Then
-            assertThatThrownBy(() -> equipmentService.deleteEquipment(FACILITY_ID, EQUIPMENT_ID))
+            assertThatThrownBy(() -> equipmentService.deleteEquipment(AUTHORIZED_FACILITY, EQUIPMENT_ID))
                     .isInstanceOf(BusinessException.class)
                     .satisfies(ex -> assertThat(((BusinessException) ex).getErrorCode().getCode())
                             .isEqualTo("FACILITY_003"));

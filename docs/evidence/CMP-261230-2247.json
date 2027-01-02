@@ -3,7 +3,8 @@
   "cmpId": "CMP-261230-2247",
   "scope": "app",
   "implementation": {
-    "sha": "5d10c4985352c90eaaaaf02e2db3a670a76c430e"
+    "pr": 7073,
+    "sha": "334bf57823d40604c3c5244a029bc332de2a1812"
   },
   "acceptanceCriteria": [
     {
@@ -277,7 +278,32 @@
       ]
     }
   ],
-  "ci": [],
+  "ci": [
+    {
+      "runId": 53015314127
+    },
+    {
+      "runId": 53015314123
+    },
+    {
+      "runId": 53015314131
+    },
+    {
+      "runId": 53015314142
+    },
+    {
+      "runId": 53015314121
+    },
+    {
+      "runId": 53015314152
+    },
+    {
+      "runId": 53015314138
+    },
+    {
+      "runId": 53015314133
+    }
+  ],
   "stages": {
     "review": {
       "status": "passed",
@@ -300,5 +326,5 @@
       "greenEvidence": "docs/evidence/CMP-261230-2247/test-results.md"
     }
   ],
-  "note": "下書き（完了証拠としてはまだ使えない）。作成時点で実装 PR が無いため implementation.pr が無く、CI も未実行のため ci は空。implementation.pr、implementation.sha（実装 PR の head）、ci の runId を記入してから docs/evidence/CMP-261230-2247.json へ移す（移すまでは検査器の対象外。未記入のまま移すと completion-evidence.test.mjs の全件検査が失敗する）。実機の FE は 5d10c4985 で再確認中（real.md）"
+  "note": "実装 PR #7073 は 2027-01-01T09:05:50Z にマージ（merge commit 64da99a7953e26993945d08e513f1876ed973d7b）。merge queue の Backend — CI (run 53109805322) は success（head が merge commit のため、実装 head の run を照合する ci[] には載せない）。sha と ci は PR head 334bf578 のもの。Backend — CI (run 53015314127) は初回試行が ReceiptMyScopeContractIT の年越し境界の試験1件で失敗した（#7073 が原因ではない。台帳 CMP-270101-0308）ため、00:00 UTC より後に失敗ジョブを再実行し、再実行（attempt 2）は success。実機の FE は 5d10c4985 で再確認して合格（real.md）"
 }

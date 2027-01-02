@@ -17,6 +17,7 @@ import com.mannschaft.app.bulletin.service.BulletinReplyResponseEnricher;
 import com.mannschaft.app.bulletin.service.BulletinReplyService;
 import com.mannschaft.app.bulletin.service.BulletinScopeIdResolver;
 import com.mannschaft.app.bulletin.service.BulletinThreadService;
+import com.mannschaft.app.bulletin.service.BulletinThreadWriteFacade;
 import com.mannschaft.app.bulletin.service.BulletinReadFacade;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.NameResolverService;
@@ -205,6 +206,9 @@ class BulletinControllerTest {
 
         @Mock
         private BulletinThreadService threadService;
+
+        @Mock
+        private BulletinThreadWriteFacade threadWrites;
         @Mock private com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck writePrecheck;
 
         private final com.mannschaft.app.common.i18n.SharedAuthorWithdrawalLookup writeLookup =
@@ -340,7 +344,7 @@ class BulletinControllerTest {
             CreateThreadRequest request = new CreateThreadRequest(
                     CATEGORY_ID, "タイトル", "本文", "INFO", "COUNT_ONLY", null, null);
             given(scopeIdResolver.resolve(any(), eq(SCOPE_ID_STR))).willReturn(SCOPE_ID);
-            given(threadService.createThread(any(), eq(SCOPE_ID), eq(USER_ID), eq(request)))
+            given(threadWrites.createThread(any(), eq(SCOPE_ID), eq(USER_ID), eq(request)))
                     .willReturn(createThreadResponse());
 
             // When
@@ -358,7 +362,7 @@ class BulletinControllerTest {
             // Given
             UpdateThreadRequest request = new UpdateThreadRequest("更新タイトル", "更新本文", "IMPORTANT");
             given(scopeIdResolver.resolve(any(), eq(SCOPE_ID_STR))).willReturn(SCOPE_ID);
-            given(threadService.updateThread(any(), eq(SCOPE_ID), eq(THREAD_ID), eq(USER_ID), eq(request)))
+            given(threadWrites.updateThread(any(), eq(SCOPE_ID), eq(THREAD_ID), eq(USER_ID), eq(request)))
                     .willReturn(createThreadResponse());
 
             // When

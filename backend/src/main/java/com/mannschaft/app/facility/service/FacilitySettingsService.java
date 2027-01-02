@@ -1,5 +1,8 @@
 package com.mannschaft.app.facility.service;
 
+import com.mannschaft.app.common.scopelifecycle.ScopeLifecycleLockService;
+import com.mannschaft.app.facility.service.FacilityAdminAccessGuard.AuthorizedScope;
+
 import com.mannschaft.app.facility.FacilityMapper;
 import com.mannschaft.app.facility.dto.FacilitySettingsResponse;
 import com.mannschaft.app.facility.dto.UpdateSettingsRequest;
@@ -19,6 +22,7 @@ import org.springframework.transaction.annotation.Transactional;
 @Transactional(readOnly = true)
 public class FacilitySettingsService {
 
+    private final ScopeLifecycleLockService scopeLifecycleLockService;
     private final FacilitySettingsRepository settingsRepository;
     private final FacilityMapper facilityMapper;
 
@@ -37,8 +41,10 @@ public class FacilitySettingsService {
      * 設定を更新する。
      */
     @Transactional
-    public FacilitySettingsResponse updateSettings(String scopeType, Long scopeId,
-                                                    UpdateSettingsRequest request) {
+    public FacilitySettingsResponse updateSettings(AuthorizedScope scope, UpdateSettingsRequest request) {
+        scope.lock(scopeLifecycleLockService);
+        String scopeType = scope.kind().name();
+        Long scopeId = scope.id();
         FacilitySettingsEntity entity = settingsRepository
                 .findByScopeTypeAndScopeId(scopeType, scopeId)
                 .orElseGet(() -> createDefaultSettings(scopeType, scopeId));

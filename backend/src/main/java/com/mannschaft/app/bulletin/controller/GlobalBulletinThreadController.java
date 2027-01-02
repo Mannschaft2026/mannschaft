@@ -16,6 +16,7 @@ import com.mannschaft.app.bulletin.service.BulletinReadStatusService;
 import com.mannschaft.app.bulletin.service.BulletinScopeIdResolver;
 import com.mannschaft.app.bulletin.service.BulletinTournamentScopeAccessGuard;
 import com.mannschaft.app.bulletin.service.BulletinThreadService;
+import com.mannschaft.app.bulletin.service.BulletinThreadWriteFacade;
 import com.mannschaft.app.bulletin.service.BulletinReadFacade;
 import com.mannschaft.app.common.ApiResponse;
 import com.mannschaft.app.common.BusinessException;
@@ -82,6 +83,7 @@ import java.util.UUID;
 public class GlobalBulletinThreadController {
 
     private final BulletinThreadService threadService;
+    private final BulletinThreadWriteFacade threadWrites;
     private final com.mannschaft.app.bulletin.service.BulletinThreadWriteAuthor writeAuthor;
     private final com.mannschaft.app.bulletin.service.BulletinThreadWritePrecheck writePrecheck;
     private final com.mannschaft.app.bulletin.service.BulletinThreadAuthorMasker authorMasker;
@@ -173,8 +175,7 @@ public class GlobalBulletinThreadController {
      * @return 作成されたスレッド（{@code { data: {...} }}・201）
      *
      * <p><b>認可方式（{@link AuthorizedInService} メソッド付与）</b>:
-     * {@code createThreadGlobal} は既存の {@code createThread}（VILLAGE/ORG/TEAM/PERSONAL の
-     * 認可・投稿主体検証を内包）へ委譲する。認可根治戦役 Wave6 監査済。</p>
+     * {@code doCreate} からスレッド作成のファサードへ委譲し、既存の各スコープの認可・投稿主体検証を通す。</p>
      */
     @AuthorizedInService
     @PostMapping(consumes = MediaType.APPLICATION_JSON_VALUE)
@@ -198,8 +199,7 @@ public class GlobalBulletinThreadController {
      * @return 作成されたスレッド（{@code { data: {...} }}・201）
      *
      * <p><b>認可方式（{@link AuthorizedInService} メソッド付与）</b>:
-     * {@code doCreate} 経由で {@code createThreadGlobal}（＝既存 {@code createThread}）に委譲する。
-     * 認可根治戦役 Wave6 監査済。</p>
+     * {@code doCreate} を通じ、JSON と同じファサードへ委譲する。</p>
      */
     @AuthorizedInService
     @PostMapping(consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
@@ -237,7 +237,7 @@ public class GlobalBulletinThreadController {
         // 大会/ディビジョンの投稿認可（閲覧権なし・スペース不在は 404 TOUR_029、閲覧可・投稿不可は 403 TOUR_031）。
         // 取引外（D-3T）でサービス呼び出しの前に通す。大会以外のスコープは何もしない。
         tournamentScopeAccessGuard.checkScopePost(type, scopeId, currentUserId);
-        ThreadResponse response = threadService.createThreadGlobal(
+        ThreadResponse response = threadWrites.createThread(
                 type, scopeId, currentUserId, request.toCreateThreadRequest());
         return ResponseEntity.status(HttpStatus.CREATED).body(ApiResponse.of(response));
     }
@@ -257,9 +257,8 @@ public class GlobalBulletinThreadController {
             @Valid @RequestBody UpdateThreadRequest request) {
         Long currentUserId = SecurityUtils.getCurrentUserId();
         tournamentScopeAccessGuard.checkThreadAuthorOrPost(threadId, currentUserId);
-        var withdrawn = writeAuthor.prepare(() -> writePrecheck.global(threadId, currentUserId, true));
-        ThreadResponse response = threadService.updateThreadGlobal(threadId, currentUserId, request);
-        return ResponseEntity.ok(ApiResponse.of(writeAuthor.mask(response, withdrawn)));
+        ThreadResponse response = threadWrites.updateThreadGlobal(threadId, currentUserId, request);
+        return ResponseEntity.ok(ApiResponse.of(response));
     }
 
     /**
