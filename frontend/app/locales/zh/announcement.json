@@ -156,6 +156,9 @@
       }
     },
     "target_mode_all": "所有团队",
+    "teams_empty": "该组织还没有加入的团队。如需通知整个组织，请选择“所有团队”。",
+    "teams_open_member_teams": "查看所属团队（在新标签页中打开）",
+    "teams_load_failed": "无法加载所属团队列表。",
     "target_mode_teams": "选择团队",
     "target_mode_groups": "按团队组选择",
     "target_groups_label": "团队组",

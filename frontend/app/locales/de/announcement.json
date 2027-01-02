@@ -156,6 +156,9 @@
       }
     },
     "target_mode_all": "Alle Teams",
+    "teams_empty": "Dieser Organisation gehören keine Teams an. Um die gesamte Organisation zu benachrichtigen, wähle „Alle Teams“.",
+    "teams_open_member_teams": "Mitgliedsteams anzeigen (öffnet einen neuen Tab)",
+    "teams_load_failed": "Die Mitgliedsteams konnten nicht geladen werden.",
     "target_mode_teams": "Teams auswählen",
     "target_mode_groups": "Nach Teamgruppe auswählen",
     "target_groups_label": "Teamgruppen",

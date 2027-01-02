@@ -156,6 +156,9 @@
       }
     },
     "target_mode_all": "Todos los equipos",
+    "teams_empty": "Esta organización no tiene equipos afiliados. Para avisar a toda la organización, selecciona «Todos los equipos».",
+    "teams_open_member_teams": "Ver equipos afiliados (se abre en una pestaña nueva)",
+    "teams_load_failed": "No se pudo cargar la lista de equipos afiliados.",
     "target_mode_teams": "Elegir equipos",
     "target_mode_groups": "Elegir por grupo de equipos",
     "target_groups_label": "Grupos de equipos",

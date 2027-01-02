@@ -156,6 +156,9 @@
       }
     },
     "target_mode_all": "すべてのチーム",
+    "teams_empty": "この組織には加盟チームがありません。組織全体に送る場合は「すべてのチーム」を選んでください。",
+    "teams_open_member_teams": "所属チームを確認する（新しいタブ）",
+    "teams_load_failed": "加盟チームの一覧を取得できませんでした。",
     "target_mode_teams": "チームを選ぶ",
     "target_mode_groups": "チームグループで選ぶ",
     "target_groups_label": "チームグループ",

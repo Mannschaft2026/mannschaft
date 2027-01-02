@@ -156,6 +156,9 @@
       }
     },
     "target_mode_all": "All teams",
+    "teams_empty": "No teams belong to this organization. To notify the entire organization, select “All teams”.",
+    "teams_open_member_teams": "View member teams (opens in a new tab)",
+    "teams_load_failed": "Could not load the member teams.",
     "target_mode_teams": "Choose teams",
     "target_mode_groups": "Choose by team group",
     "target_groups_label": "Team groups",
