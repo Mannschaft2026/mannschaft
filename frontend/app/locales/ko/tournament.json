@@ -558,11 +558,13 @@
       "matrixHeading": "대전표",
       "bracketHeading": "토너먼트 표",
       "bracketEmpty": "아직 토너먼트 표가 없습니다",
+      "hiddenTeam": "표시되지 않는 팀",
       "divisionLoadFailedTitle": "이 부문의 정보를 가져오지 못했습니다",
       "prev": "이전",
       "next": "다음",
       "page": "{page} / {total}"
-    }
+    },
+    "scrollHint": "옆으로 스크롤하면 더 볼 수 있습니다"
   },
   "dashboard_widgets": {
     "team_record_title": "대회 성적",

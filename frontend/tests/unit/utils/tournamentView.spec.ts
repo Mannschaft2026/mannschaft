@@ -135,7 +135,7 @@ describe('A 不戦勝（BYE）の表示モデル', () => {
 })
 
 describe('B 名前を解決できないチームの表示', () => {
-  const hidden = { participantId: 17, displayName: null }
+  const hidden = { participantId: 17, displayName: undefined }
 
   it('試合の枠: チームはいるが名前が null なら「—」ではなく「非表示のチーム」（枠が空なら未定のまま）', () => {
     expect(publicSlotName(hidden, labels)).toBe('Hidden team')
@@ -158,7 +158,7 @@ describe('B 名前を解決できないチームの表示', () => {
   it('順位表: 名前が null の行は「非表示のチーム」（リンクは出さない）', () => {
     const rows: PublicStanding[] = [
       { rank: 1, team: { participantId: 1, displayName: 'T1', teamSlug: 't1' } },
-      { rank: 2, team: { participantId: 17, displayName: null, teamSlug: null } },
+      { rank: 2, team: { participantId: 17, displayName: undefined, teamSlug: undefined } },
     ]
     const view = standingRowsFromPublic(rows, labels.hiddenTeam)
     expect(view.map(r => r.teamName)).toEqual(['T1', 'Hidden team'])
@@ -167,7 +167,7 @@ describe('B 名前を解決できないチームの表示', () => {
 
   it('対戦表: 名前が null の参加枠は「非表示のチーム」', () => {
     const matrix: PublicMatrix = {
-      participants: [{ participantId: 1, displayName: 'T1' }, { participantId: 17, displayName: null }],
+      participants: [{ participantId: 1, displayName: 'T1' }, { participantId: 17, displayName: undefined }],
       cells: {},
     }
     expect(matrixSourceFromPublic(matrix, labels.hiddenTeam).participants.map(p => p.teamName)).toEqual(['T1', 'Hidden team'])
