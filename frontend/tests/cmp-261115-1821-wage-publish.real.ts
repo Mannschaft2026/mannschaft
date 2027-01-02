@@ -172,7 +172,7 @@ test('時給未設定は公開を拒否し、設定後に同じシフトを公�
   expect(body.error.details.missingHourlyRates).toEqual(expect.arrayContaining([expect.objectContaining({ userId: state.member.id, slotDate: date })]))
   const dialog = page.getByTestId('shift-publish-error-dialog')
   await expect(dialog.getByTestId('shift-publish-error-missing-list')).toContainText(state.member.nickname)
-  await expect(dialog.getByTestId('shift-publish-error-missing-list')).toContainText(date)
+  await expect(dialog.getByTestId('shift-publish-error-missing-list')).toContainText(date.replaceAll('-', '/'))
   expect(sql(`SELECT status FROM shift_schedules WHERE id=${state.schedule};`)).toBe('ADJUSTING')
   expect(Number(sql(`SELECT COUNT(*) FROM shift_budget_consumptions WHERE shift_id=${state.schedule} AND deleted_at IS NULL;`))).toBe(0)
   expect(Number(sql(`SELECT consumed_amount FROM shift_budget_allocations WHERE id=${state.allocation};`))).toBe(0)

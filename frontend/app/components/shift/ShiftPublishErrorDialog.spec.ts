@@ -43,9 +43,44 @@ describe('ShiftPublishErrorDialog', () => {
     })
     await flushPromises()
     expect(body()).toContain('山田太郎')
-    expect(body()).toContain('2026-11-20')
+    expect(body()).toContain('2026/11/20')
     expect(body()).toContain('8')
     expect(document.querySelector('[data-testid="shift-publish-error-settings-link"]')).not.toBeNull()
+  })
+
+  it.each([
+    ['ja', '2026/12/15, 2027/01/02'],
+    ['en', '12/15/2026, 01/02/2027'],
+    ['zh', '2026/12/15, 2027/01/02'],
+    ['ko', '2026. 12. 15., 2027. 01. 02.'],
+    ['es', '15/12/2026, 02/01/2027'],
+    ['de', '15.12.2026, 02.01.2027'],
+  ] as const)('%s の勤務日を重複なく暦日順に表示する', async (locale, expected) => {
+    const i18n = useNuxtApp().$i18n
+    const original = i18n.locale.value
+    try {
+      await i18n.setLocale(locale)
+      await mountSuspended(ShiftPublishErrorDialog, {
+        props: {
+          info: {
+            kind: 'hourlyRateMissing',
+            missing: [
+              { userId: 7, slotDate: '2027-01-02' },
+              { userId: 7, slotDate: '2026-12-15' },
+              { userId: 7, slotDate: '2027-01-02' },
+            ],
+          },
+          teamSlug: 'team-12',
+        },
+      })
+      await flushPromises()
+
+      const rows = document.querySelectorAll('[data-testid="shift-publish-error-missing-list"] li')
+      expect(rows).toHaveLength(1)
+      expect(rows[0]?.textContent).toBe(`山田太郎: ${expected}`)
+    } finally {
+      await i18n.setLocale(original)
+    }
   })
 
   it('シフト管理の権限（ADMIN / MANAGE_SHIFTS 付き副管理者）が無ければ設定画面への導線を出さない', async () => {

@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { formatNumericLocalDate } from '~/utils/localDate'
 import { groupMissingByUser, type ShiftPublishErrorInfo } from '~/utils/shiftPublishError'
 
 /**
@@ -15,7 +16,7 @@ const props = defineProps<{
 }>()
 const emit = defineEmits<{ close: [] }>()
 
-const { t } = useI18n()
+const { t, locale } = useI18n()
 const { handleApiError } = useErrorHandler()
 const { getAllMembers } = useTeamApi()
 
@@ -38,6 +39,10 @@ const groups = computed(() =>
 
 function nameOf(userId: number): string {
   return names.value[userId] ?? t('shift.publishError.hourlyRateMissing.unknownUser', { id: userId })
+}
+
+function formatWorkDates(dates: string[]): string {
+  return dates.map(date => formatNumericLocalDate(date, locale.value) || date).join(', ')
 }
 
 watch(
@@ -89,7 +94,7 @@ watch(
       <ul class="flex flex-col gap-2" data-testid="shift-publish-error-missing-list">
         <li v-for="g in groups" :key="g.userId" class="text-sm">
           <span class="font-semibold">{{ nameOf(g.userId) }}</span>
-          <span class="text-surface-500">: {{ g.dates.join(', ') }}</span>
+          <span class="text-surface-500">: {{ formatWorkDates(g.dates) }}</span>
         </li>
       </ul>
     </template>
