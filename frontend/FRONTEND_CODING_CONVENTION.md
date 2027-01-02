@@ -139,6 +139,7 @@ BE の門と同じ判定値を `/me/permissions` が返す資格（`scopeAdminOr
 - `nuxt.config.ts` は SSR を有効にし、`/activities/**` など一部の経路に `ssr: false` を指定する。チームの請求設定は Nitro で閉鎖状態と旧 slug のリダイレクトを判定し、ブラウザ側で描画する（CMP-261221-0954）。ページ種別ごとの全体方針は `docs/refactoring/proposals/` の提案 P6 で扱う（台帳 CMP-261117-1026）
 - 先行リリースの範囲外ルート（閉鎖表 `app/constants/extendedScopeRoutes.generated.ts`）は、`feature-gate.global.ts` が **SSR でも**閉鎖キーを公開フラグ API（`GET /api/v1/public/feature-flags`。匿名可）から取って判定し、閉鎖中は HTTP 404 の全画面表示（`error.vue` の `data.reason === 'FEATURE_DISABLED'`）を返す（先行リリース A4-1。`docs/features/early_release/README.md` の「A4-1」節）。`ssr: false` の経路でも 404 にするため、閉鎖表に当たるページ要求は Nitro のサーバー middleware（`server/middleware/extended-scope-closure.ts`）が先に判定する。SSR で取得できたら pinia の state でクライアントへ引き継ぎ、取り直さない。ルートの照合は大文字小文字を区別しない（vue-router に合わせる）。ほかの未公開機能（`GATE_ROUTE_MAP`）の判定は従来どおりクライアントだけで行う
 - どのページを「公開ページ」として SSR の対象にするかの一覧は未整備である（`docs/testing/public-pages.md` として作る予定。台帳 CMP-261117-1026）。未ログインで開けるのは、`middleware: 'auth'` を付けていないページである。新しい公開ページを足すときは、SSR が要るか（検索エンジンに載せるか、共有時に見出しを出すか）を仕様書に書く
+- **SSR とクライアントで同じ文字列を出す（hydration mismatch を出さない）。** 日時・乱数・クライアントだけの状態に加え、`Intl` の出力も実行環境の ICU の版で変わることがある（例: `formatRange` の区切り「–」の前後が Node の ICU 78 では細いスペース U+2009、ブラウザでは通常の空白）。公開ページで使う整形は `utils/localDate.ts` を通し、ICU の版で変わる空白はそこでそろえる（CMP-261216-1827。番人 `tests/unit/utils/localDate.spec.ts`）
 
 ### チーム配下画面の 403 / 404 表示（CMP-261124-0159）
 

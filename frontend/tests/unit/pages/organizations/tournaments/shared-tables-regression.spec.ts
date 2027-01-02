@@ -105,7 +105,9 @@ describe('ログイン後の対戦表（共通部品へ切り出した後も同�
     getParticipants.mockResolvedValue({ data: [{ id: 101, teamId: 10, displayName: 'ホームFC' }, { id: 102, teamId: 20, teamName: 'アウェイSC' }] })
     getMatchdays.mockResolvedValue({
       data: [{
-        id: 501, divisionId: 11, roundNumber: 1, matchDate: null,
+        // BE の MatchdayResponse の形（節の番号は matchdayNumber。roundNumber は返らない。アリシゼーション ⑦）
+        // 節の名前は BE で必須（自動生成は日本語の「第1節」）。見出しは名前ではなく番号から UI の言語で作る
+        id: 501, divisionId: 11, matchdayNumber: 1, name: '第1節', scheduledDate: null, status: 'SCHEDULED',
         matches: [
           { id: 9001, participants: { homeParticipantId: 101, awayParticipantId: 102 }, score: { homeScore: 2, awayScore: 1 }, info: { venue: '第1競技場', scheduledDatetime: '2026-05-01T10:00:00', status: 'COMPLETED' } },
           { id: 9002, participants: { homeParticipantId: 102 }, score: {}, info: { status: 'SCHEDULED' } },
@@ -117,15 +119,38 @@ describe('ログイン後の対戦表（共通部品へ切り出した後も同�
     const text = w.text()
     // テスト環境の UI 言語は en
     expect(text).toContain('Round 1')
+    // 節の見出しに番号が入る（「Round 」と番号が抜けない）。BE の日本語の名前は英語の画面に出さない
+    expect(w.find('[data-testid="tournament-matchday-results"] h2 span').text()).toBe('Round 1')
+    expect(text).not.toContain('第1節')
     expect(text).toContain('1部')
     expect(text).toContain('第1競技場')
     expect(text).toContain('Venue TBD')
     expect(text).toContain('Date TBD')
     expect(text).toContain('ホームFC2 - 1アウェイSCFinished')
-    expect(text).toContain('アウェイSCScheduledTBDScheduled')
+    // 未戦は状態を札だけに出し、得点の位置は対戦の区切り（アリシゼーション ⑥）
+    expect(text).toContain('アウェイSCvsTBDScheduled')
     const buttons = w.findAll('button').filter(b => b.text().includes('Record'))
     expect(buttons).toHaveLength(2)
     expect(buttons.every(b => b.attributes('disabled') !== undefined)).toBe(true)
+    w.unmount()
+  })
+
+  it('節が複数・部門が複数: 節の番号の昇順（同じ番号は部門の順）に並ぶ（トーナメントは 1回戦=1 … 決勝=回戦数。CMP-261216-1827）', async () => {
+    apiMock.mockResolvedValue({ data: [] })
+    getDivisions.mockResolvedValue({ data: [{ id: 11, name: '1部' }, { id: 12, name: '2部' }] })
+    getParticipants.mockResolvedValue({ data: [] })
+    const md = (id: number, divisionId: number, n: number, name: string) => ({
+      id, divisionId, matchdayNumber: n, name, scheduledDate: null, status: 'SCHEDULED',
+      matches: [{ id: id * 10, participants: {}, score: {}, info: { status: 'SCHEDULED' } }],
+    })
+    getMatchdays.mockImplementation(async (_o: string, _t: number, divId: number) => ({
+      // 応答の順に依らず番号で並べることを確かめるため、1部は番号の降順で返す
+      data: divId === 11 ? [md(503, 11, 3, '決勝'), md(502, 11, 2, '準決勝'), md(501, 11, 1, '1回戦')] : [md(601, 12, 1, '第1節')],
+    }))
+    const w = await mountSuspended(FixturesPage)
+    await flush()
+    const headings = w.findAll('[data-testid="tournament-matchday-results"] h2').map(h => h.findAll('span').map(s => s.text()).join(' / '))
+    expect(headings).toEqual(['Round 1 / 1部', 'Round 1 / 2部', 'Round 2 / 1部', 'Round 3 / 1部'])
     w.unmount()
   })
 })

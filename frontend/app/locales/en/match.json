@@ -482,7 +482,7 @@
       "venue_tbd": "Venue TBD",
       "date_tbd": "Date TBD",
       "tbd_participant": "TBD",
-      "no_score": "Scheduled",
+      "versus": "vs",
       "empty": "No fixtures yet",
       "load_failed": "Failed to load fixtures",
       "record_not_participant": "Your team is not in this fixture, so it cannot be recorded",

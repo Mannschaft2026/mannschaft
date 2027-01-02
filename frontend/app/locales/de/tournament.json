@@ -310,12 +310,6 @@
       "back": "Zurück zum Turnier",
       "rank": "Pl.",
       "team": "Team",
-      "played": "Sp.",
-      "winDrawLoss": "S/U/N",
-      "goalDiff": "Diff.",
-      "setsWonLost": "Sätze G/V",
-      "points": "Pkt.",
-      "form": "Aktuelle Form",
       "recalculate": "Neu berechnen",
       "recalculated": "Tabelle neu berechnet",
       "recalculateFailed": "Tabelle konnte nicht neu berechnet werden",
@@ -323,7 +317,28 @@
       "pdfFailed": "PDF-Export fehlgeschlagen",
       "empty": "Keine Tabellendaten",
       "noDivisions": "Keine Divisionen registriert",
-      "loadFailed": "Tabelle konnte nicht geladen werden"
+      "loadFailed": "Tabelle konnte nicht geladen werden",
+      "short": {
+        "played": "Sp.",
+        "winDrawLoss": "S/U/N",
+        "goalDiff": "Diff.",
+        "setsWonLost": "SG/SV",
+        "points": "Pkt.",
+        "form": "Form"
+      },
+      "full": {
+        "played": "Spiele",
+        "winDrawLoss": "Siege/Unentschieden/Niederlagen",
+        "goalDiff": "Tordifferenz",
+        "setsWonLost": "Sätze gewonnen/verloren",
+        "points": "Punkte",
+        "form": "Aktuelle Form"
+      },
+      "formLetter": {
+        "W": "Sieg",
+        "D": "Unentschieden",
+        "L": "Niederlage"
+      }
     },
     "rankings": {
       "title": "Ranglisten",
